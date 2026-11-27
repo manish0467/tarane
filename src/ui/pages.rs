@@ -2459,13 +2459,24 @@ fn settings_videos(app: &mut App, ui: &mut Ui) {
     });
 }
 
+/// Ask for a new folder (the system picker, on its own thread).
+fn pick_download_folder(ctx: &egui::Context) {
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        if let Some(dir) = rfd::FileDialog::new().set_title(crate::tr!("settings-download-folder")).set_directory(crate::downloads::folder()).pick_folder() {
+            crate::downloads::set_folder(dir);
+            ctx.request_repaint();
+        }
+    });
+}
+
 /// Settings › Downloads.
 fn settings_downloads(app: &mut App, ui: &mut Ui) {
     settings_section(ui, tr!("settings-downloads"), None, Some(tr!("settings-downloads-note")), |ui| {
         let folder = crate::downloads::folder().display().to_string();
         setting_row(ui, tr!("settings-download-folder"), Some(&folder), |ui| {
             if pill(ui, tr!("settings-change"), None, false).clicked() {
-                crate::downloads::pick_folder(ui.ctx());
+                pick_download_folder(ui.ctx());
             }
             ui.add_space(6.0);
             if pill(ui, tr!("settings-open"), Some(icon::FOLDER_OPEN), false).clicked() {
