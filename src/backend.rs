@@ -4,7 +4,7 @@
 //! Playback resolution also lives here: resolve stream → start progressive download →
 //! build the decoder on a blocking thread → hand it to the audio engine.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -18,15 +18,8 @@ use crate::link::Link;
 use crate::lyrics::{self, LyricsSet};
 use crate::model::{self, ArtistPage, Card, Collection, Target, Thumb, Track, sized};
 use crate::stream::{self, Shared};
+use crate::ytm::{LIKE_GAP, LIKES, UnlikeVersions};
 use crate::{innertube, jsc, webmusic, ytdlp, ytm, ytmapi};
-
-#[derive(Default)]
-pub struct UnlikeVersions {
-    /// The known music videos that Liked Music lists as their audio versions.
-    pub stand_ins: HashMap<String, String>,
-    /// Uploads that received a new rating while these unlikes were pending.
-    pub keep: HashSet<String>,
-}
 
 pub enum Req {
     /// Home feed, optionally filtered by a mood chip's params.
@@ -452,145 +445,7 @@ fn search_in(found: ytm::ScopedResults, query: String, scope: ytm::Scope) -> Sea
     r
 }
 
-/// Likes and unlikes go one after another, this far apart. YouTube Music answers faster
-/// ones as taken and then drops many: on a test account 9 of 20 unlikes sent back to back
-/// stayed liked, against 1 of 20 sent 400 ms apart; on a limited account 576 of 1,296
-/// likes sent back to back were dropped, and liking those again took as long as pacing.
-pub const LIKE_GAP: std::time::Duration = std::time::Duration::from_millis(400);
-
-/// One run of many likes at a time (a selection here, or a Spotify transfer): run side by
-/// side, one undoes the other (a transfer skips songs as liked that an unlike run then
-/// takes out).
-pub static LIKES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static PLAYLIST_MOVES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-
-/// How long one like or unlike may take. Taken ones answer in about a quarter second;
-/// ones YouTube Music refuses while it limits the account are held 8–9 s before the 403
-/// (two of ten unlikes cost 17 of 27 s; in a transfer one like in six or so hangs).
-/// Sending it again is harmless (liking a liked song changes nothing) and usually goes
-/// straight through.
-pub const LIKE_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
-
-/// Like or unlike one song; whether YouTube Music took it. Refusals are retried by the
-/// API (after its shared pause while the account is limited); one that hangs or fails is
-/// sent again, up to three times in all. An unlike removes the counterpart's like too,
-/// unless that version received a new rating.
-async fn like_one(api: &ytmapi::Api, id: &str, like: bool, versions: &UnlikeVersions, others: &mut Vec<String>) -> bool {
-    let epoch = api.epoch();
-    for tries in 0..3 {
-        match tokio::time::timeout(LIKE_WAIT, ytm::set_like(api, id, like)).await {
-            Ok(Ok(())) => {
-                // Outside that wait: it takes longer, and checking Liked Music afterwards
-                // catches a like that's still there.
-                if !like {
-                    let other = match versions.stand_ins.get(id) {
-                        Some(video) if versions.keep.contains(video) => Ok(None),
-                        Some(video) => {
-                            tokio::time::sleep(LIKE_GAP).await;
-                            ytm::set_like(api, video, false).await.map(|()| Some(video.clone()))
-                        }
-                        None => ytm::remove_other_half_like(api, id, epoch, &versions.keep).await,
-                    };
-                    match other {
-                        Ok(other) => others.extend(other),
-                        // Maybe that's the one holding the like: not done, then.
-                        Err(e) => {
-                            log::warn!("removing the like of {id}'s other version: {e:#}");
-                            return false;
-                        }
-                    }
-                }
-                return true;
-            }
-            Ok(Err(e)) => log::debug!("like={like} {id}: {e:#}"),
-            // Not refused yet: again right away.
-            Err(_) => {
-                log::debug!("like={like} {id}: no answer in {LIKE_WAIT:?}; sending it again");
-                continue;
-            }
-        }
-        if tries < 2 {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        }
-    }
-    false
-}
-
-/// Like or unlike a selection, one at a time (paced, see `LIKE_GAP`), then check
-/// Liked Music and try again what didn't take. `progress(taken, tried)` after each song.
-/// Returns the ones taken and the ones refused; unlikes still listed once checking stops
-/// getting anywhere count as refused, likes don't (songs that can't be played are liked but not listed).
-/// One run at a time, transfers included (`LIKES`); `progress(None, 0)` while waiting its turn.
-/// Third: the other versions whose likes went with the unlikes (`ytm::remove_other_half_like`,
-/// or the known stand-ins in Liked Music).
-pub async fn like_many(
-    api: &ytmapi::Api,
-    ids: Vec<String>,
-    like: bool,
-    versions: &UnlikeVersions,
-    mut progress: impl FnMut(Option<&str>, usize),
-) -> (Vec<String>, Vec<String>, Vec<String>) {
-    let epoch = api.epoch();
-    let _turn = match LIKES.try_lock() {
-        Ok(turn) => turn,
-        Err(_) => {
-            progress(None, 0);
-            LIKES.lock().await
-        }
-    };
-    // A channel switch went first: these were picked in the other channel's lists.
-    if api.epoch() != epoch {
-        log::info!("likes: {} not sent, the account or channel changed while they waited", ids.len());
-        return (Vec::new(), ids, Vec::new());
-    }
-    let total = ids.len();
-    let mut failed = Vec::new();
-    let mut others = Vec::new();
-    for (i, id) in ids.iter().enumerate() {
-        let taken = like_one(api, id, like, versions, &mut others).await;
-        if !taken {
-            failed.push(id.clone());
-        }
-        progress(taken.then_some(id.as_str()), i + 1);
-        tokio::time::sleep(LIKE_GAP).await;
-    }
-    // Check and try again while it gets anywhere: a throttled account takes a few rounds.
-    let (mut before, mut stuck) = (usize::MAX, 0);
-    for round in 0..10 {
-        if total < 2 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-        let listed: std::collections::HashSet<String> = match ytm::playlist(api, "LM", true, None).await {
-            Ok(lm) => lm.tracks.into_iter().map(|t| t.id).collect(),
-            Err(e) => {
-                log::warn!("checking likes: {e:#}");
-                break;
-            }
-        };
-        let left: Vec<String> = ids.iter().filter(|id| listed.contains(*id) != like && !failed.contains(*id)).cloned().collect();
-        log::debug!("like={like} check {round}: Liked Music lists {}, {} of {total} not taken yet", listed.len(), left.len());
-        if left.is_empty() {
-            break;
-        }
-        stuck = if left.len() < before { 0 } else { stuck + 1 };
-        before = left.len();
-        if stuck == 2 || round == 9 {
-            if !like {
-                failed.extend(left);
-            }
-            break;
-        }
-        // The second go is paced either way.
-        for id in &left {
-            like_one(api, id, like, versions, &mut others).await;
-            tokio::time::sleep(LIKE_GAP).await;
-        }
-    }
-    let done: Vec<String> = ids.into_iter().filter(|id| !failed.contains(id)).collect();
-    (done, failed, others)
-}
 
 /// Songs of an album or playlist downloaded at once (each over `stream::WORKERS`
 /// connections, behind the playing song).
@@ -2765,7 +2620,7 @@ impl Backend {
     /// counted so (songs that can't be played are liked but not listed).
     async fn like_many(&self, ids: Vec<String>, like: bool, versions: UnlikeVersions) -> anyhow::Result<Resp> {
         let total = ids.len();
-        let (done, failed, others) = like_many(&self.api, ids, like, &versions, |taken, n| {
+        let (done, failed, others) = ytm::like_many(&self.api, ids, like, &versions, |taken, n| {
             let _ = self.tx.send(Resp::LikeProgress { taken: taken.into_iter().map(str::to_owned).collect(), done: n, total, like });
             self.wake();
         })

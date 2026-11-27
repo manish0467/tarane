@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use crate::backend::{LinkUse, Req, UnlikeVersions};
+use crate::backend::{LinkUse, Req};
+use crate::ytm::UnlikeVersions;
 use crate::link::Link;
 use crate::model::{Target, Track};
 
