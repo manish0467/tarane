@@ -5,8 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use crate::backend::{Collection, PlaylistSort};
-use crate::model::Track;
+use crate::model::{Collection, PlaylistSort, Track};
 
 /// Liked Music's playlist id.
 pub const LIKED_MUSIC: &str = "LM";

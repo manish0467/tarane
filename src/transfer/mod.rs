@@ -1572,7 +1572,7 @@ mod live {
         let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
         let api = crate::ytmapi::Api::new(&dir);
         assert!(api.account().is_some(), "no session in the vault");
-        async fn liked(api: &crate::ytmapi::Api) -> crate::backend::Collection {
+        async fn liked(api: &crate::ytmapi::Api) -> crate::model::Collection {
             crate::ytm::playlist(api, "LM", true, None).await.unwrap()
         }
         async fn watch(api: &crate::ytmapi::Api, ids: &[String], t: Instant) {

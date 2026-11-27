@@ -57,11 +57,11 @@ use egui::{Color32, Ui};
 use souvlaki::MediaControlEvent;
 
 use crate::audio::{AudioEvent, AudioHandle};
-use crate::backend::{ArtistPage, Backend, Explore, Library, Req, Resp, SearchResults};
+use crate::backend::{Backend, Explore, Library, Req, Resp, SearchResults};
 use crate::link::Link;
 use crate::lyrics::LyricsSet;
 use crate::media::Media;
-use crate::model::{Card, Chip, Shelf, Target, Track};
+use crate::model::{ArtistPage, Card, Chip, Shelf, Target, Track};
 use crate::shader::Background;
 use crate::theme;
 use crate::ytm::Scope;

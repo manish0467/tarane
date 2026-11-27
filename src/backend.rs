@@ -16,7 +16,7 @@ use crate::art::Art;
 use crate::audio::{AudioCmd, AudioHandle};
 use crate::link::Link;
 use crate::lyrics::{self, LyricsSet};
-use crate::model::{self, Card, Target, Thumb, Track, sized};
+use crate::model::{self, ArtistPage, Card, Collection, Target, Thumb, Track, sized};
 use crate::stream::{self, Shared};
 use crate::{innertube, jsc, webmusic, ytdlp, ytm, ytmapi};
 
@@ -127,7 +127,7 @@ pub enum Req {
     CreatePlaylist { title: String, video_ids: Vec<String> },
     /// `cover`: its picture changed too.
     EditPlaylist { id: String, title: String, description: String, privacy: Option<String>, cover: Option<CoverChange> },
-    /// Save one of your playlist's sort orders to it ([`PlaylistSort::actions`]).
+    /// Save one of your playlist's sort orders to it ([`model::PlaylistSort::actions`]).
     SortPlaylist { id: String, actions: serde_json::Value },
     AddToPlaylist { playlist_id: String, tracks: Vec<Track>, duplicates: ytm::Duplicates },
     /// `(videoId, setVideoId)` entries to take out of the playlist.
@@ -252,122 +252,6 @@ pub struct SearchResults {
     /// Podcast shows and episodes, when podcasts are shown.
     pub podcasts: Vec<Card>,
     pub episodes: Vec<Track>,
-}
-
-/// An album or playlist page.
-pub struct Collection {
-    pub id: String,
-    pub is_album: bool,
-    /// Album's playlist ID for saving it to the account library.
-    pub save_id: Option<String>,
-    pub title: String,
-    pub subtitle: String,
-    /// Album artists / playlist owner named in the subtitle, clickable.
-    pub artists: Vec<model::Link>,
-    pub description: Option<String>,
-    pub thumbs: Vec<Thumb>,
-    pub tracks: Vec<Track>,
-    /// Each track's playlist entry id (`setVideoId`), for removing it; empty for albums.
-    pub set_ids: Vec<Option<String>>,
-    /// How many songs the playlist's header counts (unplayable ones too, so it can be more
-    /// than `tracks`); kept in step with removals and unlikes made here.
-    pub count: Option<u64>,
-    /// The account's own playlist (editable), not one saved from someone else.
-    pub owned: bool,
-    /// Your own playlist's sort orders, from YouTube Music's menu. Empty for anything else.
-    pub sorts: Vec<PlaylistSort>,
-}
-
-/// One of YouTube Music's orders for your own playlist. Picking one saves it to the
-/// playlist, as YouTube Music does, so it loads in that order everywhere. Manual ordering
-/// brings the custom order back as it was.
-pub struct PlaylistSort {
-    pub name: String,
-    /// The order it loads in now.
-    pub on: bool,
-    /// The custom order, the one songs can be dragged around in.
-    pub manual: bool,
-    /// What picking it sends to `browse/edit_playlist`.
-    pub actions: serde_json::Value,
-}
-
-impl Collection {
-    /// A podcast show: its page lists episodes.
-    pub fn is_show(&self) -> bool {
-        ytm::list_id(&self.id) != self.id
-    }
-
-    /// The number of tracks or episodes in this collection.
-    pub fn item_count(&self, count: u64) -> String {
-        if self.is_show() {
-            crate::tr!("status-episodes", count = count)
-        } else {
-            crate::tr!("status-songs", count = count)
-        }
-    }
-
-    /// The subtitle, with the song count for a playlist.
-    pub fn byline(&self) -> String {
-        match self.count {
-            Some(n) if self.subtitle.is_empty() => self.item_count(n),
-            Some(n) => format!("{} • {}", self.subtitle, self.item_count(n)),
-            None => self.subtitle.clone(),
-        }
-    }
-
-    /// Move row `from` to the gap `gap` between rows (0 is above the first), both counted
-    /// before the move. Returns the entry moved and the one now after it (`None` at the
-    /// end), which is how YouTube Music takes a move; `None`, with nothing moved, when
-    /// they're out of range or it didn't say which entries they are.
-    pub fn move_row(&mut self, from: usize, gap: usize) -> Option<(String, Option<String>)> {
-        let n = self.tracks.len();
-        if from >= n || gap > n || self.set_ids.len() != n {
-            return None;
-        }
-        let entry = self.set_ids[from].clone()?;
-        let next = if gap < n { Some(self.set_ids[gap].clone()?) } else { None };
-        let to = if gap > from { gap - 1 } else { gap };
-        let (t, set) = (self.tracks.remove(from), self.set_ids.remove(from));
-        self.tracks.insert(to, t);
-        self.set_ids.insert(to, set);
-        Some((entry, next))
-    }
-
-    /// Take rows out (sorted indices), and out of the count.
-    pub fn remove_rows(&mut self, rows: &[usize]) {
-        for &i in rows.iter().rev() {
-            if i < self.tracks.len() {
-                self.tracks.remove(i);
-                if i < self.set_ids.len() {
-                    self.set_ids.remove(i);
-                }
-                self.count = self.count.map(|n| n.saturating_sub(1));
-            }
-        }
-    }
-}
-
-pub struct ArtistPage {
-    pub id: String,
-    pub name: String,
-    pub banner: Vec<Thumb>,
-    pub subscribers: Option<u64>,
-    /// The account subscribes to it (false signed out).
-    pub subscribed: bool,
-    /// What subscribing takes; it isn't always the page's id.
-    pub channel_id: Option<String>,
-    /// When it was asked for: a subscribe change answered since outranks `subscribed`.
-    pub asked: std::time::Instant,
-    pub description: Option<String>,
-    pub top: Vec<Track>,
-    /// "Top songs" playlist behind the shelf's Show all button.
-    pub top_playlist: Option<String>,
-    pub albums: Vec<Card>,
-    pub videos: Vec<Card>,
-    /// Their songs in your library ("From your library"); signed in only.
-    pub library: Vec<Card>,
-    pub playlists: Vec<Card>,
-    pub similar: Vec<Card>,
 }
 
 pub struct Library {

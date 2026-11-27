@@ -3,8 +3,8 @@
 
 use std::collections::HashSet;
 
-use crate::backend::{Collection, Req};
-use crate::model::{Card, ShelfKind, Target, Track};
+use crate::backend::Req;
+use crate::model::{Card, Collection, ShelfKind, Target, Track};
 use crate::ytm::Duplicates;
 
 use super::lists::{Arrival, Done, LIBRARY_SONGS, LIKED_MUSIC, Opened, Start};

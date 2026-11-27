@@ -11,8 +11,8 @@ use super::widgets::{self, RowOpts, card, chip, h_scroll, named, paint_cover, pi
 use super::find::{ListFind, Sort};
 use super::row_drag::{self, RowDrag};
 use super::{Action, App, LibTab, Page, Selection};
-use crate::backend::{PlaylistSort, SearchResults, compact};
-use crate::model::{Card, ShelfKind, Target, Track};
+use crate::backend::{SearchResults, compact};
+use crate::model::{Card, PlaylistSort, ShelfKind, Target, Track};
 use crate::theme::{self, icon};
 use crate::ytm::Scope;
 

@@ -6,8 +6,7 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
-use crate::backend::{ArtistPage, Collection};
-use crate::model::{Card, Chip, Link, Shelf, ShelfKind, Target, Thumb, Track};
+use crate::model::{ArtistPage, Card, Chip, Collection, Link, PlaylistSort, Shelf, ShelfKind, Target, Thumb, Track};
 use crate::ytmapi::Api;
 
 pub struct HomePage {
@@ -906,13 +905,13 @@ fn parse_playlist(v: &Value, id: &str) -> Option<(Collection, Option<String>, Op
 
 /// Your own playlist's sort menu, with what each order sends to save it. Other lists'
 /// menus (Liked Music's, others' playlists') can't be saved, so they're left out.
-fn sorts(shelf: &Value) -> Vec<crate::backend::PlaylistSort> {
+fn sorts(shelf: &Value) -> Vec<PlaylistSort> {
     let menu = &shelf["header"]["musicSideAlignedItemRenderer"]["startItems"][0]["sortFilterSubMenuRenderer"]["subMenuItems"];
     arr(menu)
         .iter()
         .filter_map(|item| {
             let actions = &item["serviceEndpoint"]["playlistEditEndpoint"]["actions"];
-            Some(crate::backend::PlaylistSort {
+            Some(PlaylistSort {
                 name: item["title"].as_str()?.to_owned(),
                 on: item["selected"].as_bool() == Some(true),
                 manual: actions[0]["playlistVideoOrder"] == 0,
@@ -922,7 +921,7 @@ fn sorts(shelf: &Value) -> Vec<crate::backend::PlaylistSort> {
         .collect()
 }
 
-/// Save one of a playlist's sort orders to it (see [`crate::backend::PlaylistSort`]).
+/// Save one of a playlist's sort orders to it (see [`PlaylistSort`]).
 pub async fn sort_playlist(api: &Api, id: &str, actions: Value) -> anyhow::Result<()> {
     let answer = write(api, "browse/edit_playlist", json!({"playlistId": id, "actions": actions})).await?;
     anyhow::ensure!(answer["status"].as_str().is_some_and(|s| s.contains("SUCCEEDED")), "YouTube Music didn't confirm the order");
