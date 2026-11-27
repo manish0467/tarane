@@ -106,7 +106,7 @@ impl Recognizer {
 
     /// Records what plays from `skip` on (our own pause fading out before then). False when
     /// it doesn't listen: busy already, or Shazam asked to wait.
-    pub fn start(self: &Arc<Self>, rt: &crate::backend::Backend, skip: Duration) -> bool {
+    pub fn start(self: &Arc<Self>, rt: &tokio::runtime::Handle, api: Arc<crate::ytmapi::Api>, http: reqwest::Client, wake: Arc<dyn Fn() + Send + Sync>, skip: Duration) -> bool {
         let mut s = self.state.lock().unwrap();
         if matches!(s.phase, Some(Phase::Listening { .. } | Phase::Identifying)) {
             return false;
@@ -129,13 +129,13 @@ impl Recognizer {
             self.finish(run, Phase::Failed(Problem::Unsupported));
             return true;
         }
-        let (this, api, http, backend) = (self.clone(), rt.api(), rt.http(), rt.clone());
+        let this = self.clone();
         rt.spawn(async move {
             // The recording ends with this, however it ends.
             let _stop = StopOnDrop(stop.clone());
             let phase = this.listen(run, rx, skip, &stop, &api, &http).await;
             this.finish(run, phase);
-            backend.wake();
+            wake();
         });
         true
     }

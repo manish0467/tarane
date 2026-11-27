@@ -66,7 +66,8 @@ pub(super) fn start(app: &mut App) {
     let settling = pause || kept.as_ref().is_some_and(|p| !p.settled);
     app.recognizing = Recognizing { paused: kept, ..Default::default() };
     let skip = if settling { PAUSE_SETTLES } else { Duration::ZERO };
-    if !app.recognize.start(&app.backend, skip) {
+    let backend = &app.backend;
+    if !app.recognize.start(backend.runtime_handle(), backend.api(), backend.http(), backend.wake_callback(), skip) {
         return;
     }
     if let Some(id) = app.current_id().filter(|_| pause) {
