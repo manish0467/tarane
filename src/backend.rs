@@ -16,7 +16,7 @@ use crate::art::Art;
 use crate::audio::{AudioCmd, AudioHandle};
 use crate::link::Link;
 use crate::lyrics::{self, LyricsSet};
-use crate::model::{self, ArtistPage, Card, Collection, Target, Thumb, Track, sized};
+use crate::model::{self, ArtistPage, Card, Collection, Target, Track, sized};
 use crate::stream::{self, Shared};
 use crate::ytm::{LIKE_GAP, LIKES, UnlikeVersions};
 use crate::{innertube, jsc, webmusic, ytdlp, ytm, ytmapi};
@@ -2862,7 +2862,7 @@ mod artist_pic_tests {
     use super::*;
 
     fn artist(name: &str, id: &str, url: &str) -> Card {
-        let thumbs = vec![Thumb { url: url.into(), width: 120, height: 120 }];
+        let thumbs = vec![model::Thumb { url: url.into(), width: 120, height: 120 }];
         Card { title: name.into(), subtitle: String::new(), thumbs, target: Target::Artist(id.into()), round: true, links: Vec::new() }
     }
 
