@@ -14,6 +14,8 @@ These prompts follow the milestones in [PLAN.md](PLAN.md).
 
 Rule of thumb: plan each milestone on Astra, build it on Sol, and switch back to Astra when Sol fails twice on the same bug.
 
+Usage limits: the M0 spike on Astra at high effort used about 73% of a 5-hour limit. Default to Sol at medium effort, use Astra at medium only where noted, keep each prompt to one session's worth of work, and skip emulator runs unless the task needs them.
+
 ## Prompts
 
 ### 1. Spike, M0 (Astra, high)
@@ -28,18 +30,51 @@ Goal: a throwaway spike proving the risky parts before any refactor. Work on a b
 Report: what built, what played, exact errors, APK size, and resolve latency on the emulator. Don't touch src/ or the desktop build.
 ```
 
-### 2. Workspace split, M1 (Astra, high)
+M0 is done: streams (progressive and HLS) played through ExoPlayer on a phone, and WebView sign-in returned the youtube.com cookies (`cookies=true, SID=true, HttpOnly=true`). The spike stays on the `android-spike` branch for reference; it isn't merged.
+
+### 2. Workspace split, M1, in three sessions
+
+Start each session fresh, and commit before moving on to the next one.
+
+#### Session 1: decouple (GPT-6.2-Sol, medium)
 
 ```
-Read docs/android/PLAN.md, section "Step 0". Restructure into a Cargo workspace: crates/ytm-core, crates/ytm-desktop (current app), crates/ytm-ffi (empty stub for now).
-Constraints:
-- The desktop app must build and behave identically; run `cargo test` and `cargo clippy` for the workspace before and after, and compare.
-- Move types that ytm.rs, jam.rs and transfer/ import from backend.rs into ytm-core::model.
-- Introduce traits in ytm-core for SecretStore (replaces vault), DataDirs, ProxyConfig, WebChallenge (turnstile/login) and a translation hook for tr!; desktop implements them with the existing code.
-- ytm-core must not depend on egui, eframe, rodio, wry, tao, tray-icon, keyring, souvlaki, global-hotkey, openh264, cpal or wgpu.
-- Keep vendor/ patches working.
-Do it in small commits, one concern each. Finish by proving `cargo ndk -t arm64-v8a build -p ytm-core` succeeds.
+Read docs/android/PLAN.md "Step 0". This is part 1 of 3 of M1. Create branch `m1-decouple` from main.
+Goal: the core modules stop depending on backend.rs and egui. No crate moves yet; desktop must behave identically.
+Known couplings to remove:
+- src/ytm.rs imports backend::{ArtistPage, Collection, PlaylistSort} and backend::LIKE_GAP.
+- src/transfer/mod.rs uses backend::{Backend, Collection, like_many, LIKES, LIKE_GAP, LIKE_WAIT}.
+- src/jam.rs takes a &backend::Backend.
+- src/model.rs (square_uv returns egui::Rect) and src/downloads.rs (pick_folder takes egui::Context).
+Do: move ArtistPage, Collection, PlaylistSort into model.rs; move like_many and the LIKE* constants into ytm.rs (or a new likes.rs); replace the &Backend parameters in jam.rs and transfer/ with the narrow things they actually use (an Api/handle or a small trait); make square_uv return plain [f32; 4] (convert at the call sites in ui/); move pick_folder into ui/.
+Don't run the emulator or touch android/. Run `cargo build`, `cargo test` and `cargo clippy` before and after, and report any difference. Small commits, one concern each; don't push.
 ```
+
+#### Session 2: platform traits (GPT-6.2-Sol, medium)
+
+```
+Read docs/android/PLAN.md "Step 0". Part 2 of 3 of M1, on branch `m1-decouple` (continue from its last commit).
+Goal: platform traits so core code no longer calls desktop-only services directly. Add a src/platform.rs with:
+- SecretStore (get/set/delete by name), implemented for desktop by the current vault.rs;
+- DataDirs (data, cache, downloads paths), implemented with `directories`;
+- ProxyConfig, implemented by proxy.rs;
+- WebChallenge (run a sign-in or Turnstile page and return cookies/token), implemented by login.rs and turnstile.rs;
+- a translation hook so ytmapi, jam, lastfm, listenbrainz, proxy, transfer and downloads don't need the tr! macro directly.
+Pass these in (one Platform struct of Arc<dyn …> is fine) instead of calling vault/login/turnstile/directories from webmusic, lyrics, scrobble_store, transfer, proxy and ytmapi.
+Desktop behaviour must not change. cargo build/test/clippy before and after; report differences. Small commits; don't push. No emulator.
+```
+
+#### Session 3: workspace (GPT-6.2-Astra, medium)
+
+```
+Read docs/android/PLAN.md "Step 0". Part 3 of 3 of M1, on branch `m1-decouple`.
+Goal: a Cargo workspace: crates/ytm-core (ytmapi, ytm, innertube, webmusic, jsc, model, lyrics, sponsorblock, translate, jam, lastfm, listenbrainz, scrobble_store, transfer, recognize/{shazam,signature}, downloads tagging, locale, link, platform traits), crates/ytm-desktop (everything else, the current binary), crates/ytm-ffi (empty stub). Keep server/ separate as now.
+Use `git mv` so history follows. Keep the vendor/ [patch.crates-io] entries working at the workspace root, keep assets/ and locales/ paths working (build.rs, include_bytes!), and keep .github/workflows building the same artifacts.
+ytm-core must not depend on egui, eframe, rodio, wry, tao, tray-icon, keyring, souvlaki, global-hotkey, openh264, cpal, wgpu, rfd or discord-rich-presence. Give ytm-core a `rustls` feature used for Android.
+Verify: `cargo build --release -p ytm-desktop`, workspace `cargo test` and `cargo clippy` match before/after, and `cargo ndk -t arm64-v8a build -p ytm-core --features rustls` succeeds. No emulator. Small commits; don't push. Report anything that didn't fit cleanly.
+```
+
+After session 3, have the `m1-decouple` diff reviewed before merging it into `main`.
 
 ### 3. FFI API, M2a (Astra to design, then Sol to implement)
 
