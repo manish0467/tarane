@@ -6,7 +6,7 @@
 //! guests follow it. Guests' requests (add a song, and pause/skip/seek when the host
 //! allows it) go to the host, which applies them and sends the new state.
 //!
-//! The socket lives on the backend's tokio runtime; the UI talks to it through
+//! The socket lives on the supplied Tokio runtime; the UI talks to it through
 //! channels and is woken when something arrives.
 
 use std::collections::HashMap;
@@ -163,12 +163,11 @@ impl Jam {
     }
 
     /// Connect to room `code`: `create` starts it (we're the host), otherwise join.
-    pub fn start(backend: &crate::backend::Backend, code: String, create: bool, name: String) -> Jam {
+    pub fn start(rt: &tokio::runtime::Handle, wake: Arc<dyn Fn() + Send + Sync>, code: String, create: bool, name: String) -> Jam {
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let (ev_tx, ev_rx) = unbounded();
-        let wake = backend.clone();
-        let task = Conn { code: code.clone(), create, name, events: ev_tx, wake: Arc::new(move || wake.wake()), offset: Arc::new(AtomicI64::new(0)) };
-        backend.spawn(task.run(out_rx));
+        let task = Conn { code: code.clone(), create, name, events: ev_tx, wake, offset: Arc::new(AtomicI64::new(0)) };
+        rt.spawn(task.run(out_rx));
         Jam { code, out: out_tx, events: ev_rx }
     }
 

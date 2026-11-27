@@ -57,7 +57,7 @@ impl App {
         let (backend, ctx) = (self.backend.clone(), ctx.clone());
         crate::login::spawn(crate::login::Site::Spotify, xfer.spotify_profile(), move |outcome| {
             match outcome {
-                crate::login::Outcome::Cookie(c) => xfer.set_cookie(Some(c), &backend),
+                crate::login::Outcome::Cookie(c) => xfer.set_cookie(Some(c), backend.runtime_handle()),
                 crate::login::Outcome::Cancelled => {}
                 crate::login::Outcome::Failed(e) => backend.report_error(crate::tr!("login-spotify-failed", error = e.as_str())),
             }

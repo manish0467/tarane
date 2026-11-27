@@ -285,7 +285,7 @@ impl Transfer {
     }
 
     /// Sign the Spotify side in or out; `None` signs out.
-    pub fn set_cookie(self: &Arc<Self>, sp_dc: Option<String>, rt: &crate::backend::Backend) {
+    pub fn set_cookie(self: &Arc<Self>, sp_dc: Option<String>, rt: &tokio::runtime::Handle) {
         match sp_dc {
             Some(c) => {
                 if let Err(e) = crate::vault::set(VAULT, &self.data_dir, c.as_bytes()) {
@@ -313,7 +313,7 @@ impl Transfer {
     }
 
     /// Read the signed-in Spotify account and its playlists.
-    pub fn load_account(self: &Arc<Self>, rt: &crate::backend::Backend) {
+    pub fn load_account(self: &Arc<Self>, rt: &tokio::runtime::Handle) {
         let Some(cookie) = self.cookie() else {
             *self.account.lock().unwrap() = Account::SignedOut;
             return;
@@ -348,14 +348,14 @@ impl Transfer {
     }
 
     /// Read the account the first time something shows it.
-    pub fn ensure_account(self: &Arc<Self>, rt: &crate::backend::Backend) {
+    pub fn ensure_account(self: &Arc<Self>, rt: &tokio::runtime::Handle) {
         if matches!(*self.account.lock().unwrap(), Account::Unknown) {
             self.load_account(rt);
         }
     }
 
     /// Look up a pasted playlist link (once per link), so the page can show what it is.
-    pub fn look_up(self: &Arc<Self>, rt: &crate::backend::Backend, link: &str) {
+    pub fn look_up(self: &Arc<Self>, rt: &tokio::runtime::Handle, link: &str) {
         let link = link.trim().to_owned();
         {
             let mut slot = self.lookup.lock().unwrap();
@@ -454,7 +454,7 @@ impl Transfer {
     /// Open a song that matched for a change: it joins the review (its current match is
     /// kept unless another is picked) and its alternatives are searched. Returns its place
     /// in the review.
-    pub fn edit_match(self: &Arc<Self>, rt: &crate::backend::Backend, index: usize) -> Option<usize> {
+    pub fn edit_match(self: &Arc<Self>, rt: &tokio::runtime::Handle, api: Arc<Api>, index: usize) -> Option<usize> {
         let track = {
             let mut guard = self.job.lock().unwrap();
             let job = guard.as_mut()?;
@@ -464,7 +464,7 @@ impl Transfer {
             job.doubts.push(Doubt { index, candidates: Vec::new(), videos: Vec::new(), decision: None, loading: true });
             job.tracks.get(index)?.clone()
         };
-        let (this, api) = (self.clone(), rt.api());
+        let this = self.clone();
         rt.spawn(async move {
             let found = candidates(&api, &track).await.unwrap_or_default();
             if let Some(job) = this.job.lock().unwrap().as_mut()
@@ -490,7 +490,7 @@ impl Transfer {
 
     /// Start a transfer; `resume` picks up the saved progress for the same source and
     /// destination, otherwise it starts over.
-    pub fn start(self: &Arc<Self>, rt: &crate::backend::Backend, source: Source, dest: Dest, resume: bool) {
+    pub fn start(self: &Arc<Self>, rt: &tokio::runtime::Handle, api: Arc<Api>, source: Source, dest: Dest, resume: bool) {
         if self.running() {
             return;
         }
@@ -522,7 +522,7 @@ impl Transfer {
             liked: 0,
             reviewed: false,
         });
-        let (this, api) = (self.clone(), rt.api());
+        let this = self.clone();
         *self.pinned.lock().unwrap() = Some((api.clone(), api.epoch()));
         rt.spawn(async move {
             let res = this.run(&api).await;

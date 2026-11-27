@@ -171,7 +171,7 @@ fn fmt_secs(s: u64) -> String {
 
 pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     let xfer = app.transfer.clone();
-    xfer.ensure_account(&app.backend);
+    xfer.ensure_account(app.backend.runtime_handle());
     let avail = ui.available_width();
     let w = avail.min(1080.0);
     ui.horizontal(|ui| {
@@ -244,7 +244,7 @@ fn setup(app: &mut App, ui: &mut Ui) {
             go = Some(true);
         }
         match go {
-            Some(true) => xfer.start(&app.backend, r.source, r.dest, true),
+            Some(true) => xfer.start(app.backend.runtime_handle(), app.backend.api(), r.source, r.dest, true),
             Some(false) => xfer.discard_saved(&r.source),
             None => {}
         }
@@ -259,7 +259,7 @@ fn setup(app: &mut App, ui: &mut Ui) {
     // The pasted link, once looked up, is a choice like the library's.
     let link_entry = {
         if !app.xfer.link.trim().is_empty() {
-            xfer.look_up(&app.backend, &app.xfer.link);
+            xfer.look_up(app.backend.runtime_handle(), &app.xfer.link);
         }
         xfer.lookup.lock().unwrap().clone().filter(|(l, _)| *l == app.xfer.link.trim())
     };
@@ -408,7 +408,7 @@ fn setup(app: &mut App, ui: &mut Ui) {
         // (YTM_TRANSFER_START=liked tests Liked Music with any playlist.)
         let liked = app.xfer.to_liked && (likes_like(&c) || super::dev_var("YTM_TRANSFER_START") == Some("liked"));
         let dest = if liked { Dest::Liked } else { Dest::Playlist(app.xfer.name.trim().to_owned()) };
-        xfer.start(&app.backend, c.source.clone(), dest, false);
+        xfer.start(app.backend.runtime_handle(), app.backend.api(), c.source.clone(), dest, false);
         app.xfer.tab = Tab::All;
         app.xfer.pick = None;
         app.xfer.focus = None;
@@ -492,7 +492,7 @@ fn spotify_account_row(app: &mut App, ui: &mut Ui, account: &Account, compact: b
         dim(ui, crate::tr!("settings-sign-in-finish"));
     }
     if sign_out {
-        xfer.set_cookie(None, &app.backend);
+        xfer.set_cookie(None, app.backend.runtime_handle());
         app.xfer.picked = None;
         // "Change" signs straight in again.
         if compact {
@@ -1121,7 +1121,7 @@ fn review(app: &mut App, ui: &mut Ui) {
         return;
     }
     if let Some(i) = edit {
-        app.xfer.focus = xfer.edit_match(&app.backend, i);
+        app.xfer.focus = xfer.edit_match(app.backend.runtime_handle(), app.backend.api(), i);
         app.xfer.pick = None;
         app.xfer.show_matched = false;
         return;
@@ -1396,7 +1396,7 @@ fn failed(app: &mut App, ui: &mut Ui, e: &str) {
     });
     if retry && let Some(r) = resumable {
         xfer.dismiss();
-        xfer.start(&app.backend, r.source, r.dest, true);
+        xfer.start(app.backend.runtime_handle(), app.backend.api(), r.source, r.dest, true);
     } else if close {
         xfer.dismiss();
     }
@@ -1407,7 +1407,7 @@ fn failed(app: &mut App, ui: &mut Ui, e: &str) {
 /// Settings › Import.
 pub fn settings_section(app: &mut App, ui: &mut Ui) {
     let xfer = app.transfer.clone();
-    xfer.ensure_account(&app.backend);
+    xfer.ensure_account(app.backend.runtime_handle());
     let account = xfer.account.lock().unwrap().clone();
     let mut open = false;
     section(ui, crate::tr!("transfer-import"), None, None, |ui| {

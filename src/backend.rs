@@ -831,6 +831,14 @@ impl Backend {
         self.rt.spawn(f);
     }
 
+    pub fn runtime_handle(&self) -> &tokio::runtime::Handle {
+        self.rt.handle()
+    }
+
+    pub fn wake_callback(&self) -> Arc<dyn Fn() + Send + Sync> {
+        self.wake.clone()
+    }
+
     pub fn wake(&self) {
         (self.wake)()
     }
