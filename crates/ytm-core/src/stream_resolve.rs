@@ -163,6 +163,7 @@ pub struct Player<'a> {
     solver: &'a jsc::Solver,
     proxied: bool,
     premium: Arc<OnceCell<bool>>,
+    range_supported: Arc<OnceCell<bool>>,
     tried_web: std::sync::atomic::AtomicBool,
 }
 
@@ -173,6 +174,7 @@ impl<'a> Player<'a> {
             solver,
             proxied,
             premium: Default::default(),
+            range_supported: Default::default(),
             tried_web: Default::default(),
         }
     }
@@ -180,6 +182,12 @@ impl<'a> Player<'a> {
     /// Share status across requests for one account epoch.
     pub fn with_premium_status(mut self, status: Arc<OnceCell<bool>>) -> Self {
         self.premium = status;
+        self
+    }
+
+    /// Share the visionOS range probe result across requests using one client route.
+    pub fn with_range_status(mut self, status: Arc<OnceCell<bool>>) -> Self {
+        self.range_supported = status;
         self
     }
 
@@ -299,16 +307,20 @@ impl Player<'_> {
         {
             log::warn!("solver warm-up failed: {error:#}");
         }
-        let primary = match ResolverHost::resolve(self, video_id, false, high_quality, false).await
-        {
-            Ok((_, audio)) => return Ok(audio),
-            Err(error) => error,
-        };
+        let prefer_hls = self.range_supported.get() == Some(&false);
+        let primary =
+            match ResolverHost::resolve(self, video_id, false, high_quality, prefer_hls).await {
+                Ok((_, audio)) => return Ok(audio),
+                Err(error) => error,
+            };
         if !self.tried_web.load(std::sync::atomic::Ordering::Relaxed)
             && self.api.account().is_some()
             && let Ok(stream) = self.resolve_from(Source::WebMusic, video_id, true).await
         {
             return Ok(stream);
+        }
+        if prefer_hls {
+            return Err(primary);
         }
         self.source(Source::VisionOsHls, video_id, false)
             .await
@@ -354,20 +366,22 @@ impl ResolverHost for Player<'_> {
             && stream.size > 1 << 20
         {
             // Some networks can read the first MiB but reject subsequent ranges.
-            let response = self
-                .http()
-                .get(&stream.url)
-                .header(reqwest::header::USER_AGENT, *user_agent)
-                .header(reqwest::header::RANGE, "bytes=1048576-1048576")
-                .timeout(std::time::Duration::from_secs(8))
-                .send()
-                .await
-                .map_err(reqwest::Error::without_url)?;
-            anyhow::ensure!(
-                response.status() == reqwest::StatusCode::PARTIAL_CONTENT,
-                "visionOS range request returned {}",
-                response.status()
-            );
+            let supported = self
+                .range_supported
+                .get_or_init(|| async {
+                    self.http()
+                        .get(&stream.url)
+                        .header(reqwest::header::USER_AGENT, *user_agent)
+                        .header(reqwest::header::RANGE, "bytes=1048576-1048576")
+                        .timeout(std::time::Duration::from_secs(8))
+                        .send()
+                        .await
+                        .is_ok_and(|response| {
+                            response.status() == reqwest::StatusCode::PARTIAL_CONTENT
+                        })
+                })
+                .await;
+            anyhow::ensure!(*supported, "visionOS file cannot be read beyond 1 MiB");
         }
         Ok(audio)
     }

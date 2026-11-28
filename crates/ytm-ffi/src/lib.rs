@@ -110,6 +110,7 @@ pub struct YtmClient {
     api: ytmapi::Api,
     solver: jsc::Solver,
     premium: std::sync::Mutex<(u64, Arc<tokio::sync::OnceCell<bool>>)>,
+    range_supported: Arc<tokio::sync::OnceCell<bool>>,
     proxy: Arc<Proxy>,
     _dirs: Dirs,
     _web: Box<dyn WebChallenge>,
@@ -275,6 +276,7 @@ impl YtmClient {
                 api,
                 solver,
                 premium: Default::default(),
+                range_supported: Default::default(),
                 proxy,
                 _dirs: dirs,
                 _web: web,
@@ -439,6 +441,7 @@ impl YtmClient {
         }
         stream_resolve::Player::new(&self.api, &self.solver, self.proxy.routed())
             .with_premium_status(premium.1.clone())
+            .with_range_status(self.range_supported.clone())
     }
 
     fn auth(&self) -> bool {
