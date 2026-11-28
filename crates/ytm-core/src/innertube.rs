@@ -15,6 +15,8 @@ use crate::locale::ENGLISH;
 pub const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 
 pub struct Stream {
+    pub mime: Option<String>,
+    pub itag: Option<u32>,
     pub url: String,
     pub size: u64,
     pub duration_ms: u64,
@@ -84,6 +86,8 @@ pub async fn audio_stream(http: &reqwest::Client, video_id: &str, visitor_data: 
             let f = formats.iter().find(|f| f["itag"] == *itag)?;
             log::info!("visionOS: {video_id} itag {itag} ({} kbps)", f["averageBitrate"].as_u64().or(f["bitrate"].as_u64()).unwrap_or(0) / 1000);
             Some(Stream {
+                mime: f["mimeType"].as_str().map(str::to_owned),
+                itag: Some(*itag as u32),
                 url: f["url"].as_str()?.to_owned(),
                 size: f["contentLength"].as_str()?.parse().ok()?,
                 duration_ms: f["approxDurationMs"].as_str().and_then(|d| d.parse().ok()).unwrap_or(0),
@@ -97,6 +101,8 @@ pub async fn audio_stream(http: &reqwest::Client, video_id: &str, visitor_data: 
 /// The AAC stream as HLS segments: what plays where YouTube cuts the visionOS player's
 /// progressive URLs off at 1 MiB without a PO token (see `hls.rs`).
 pub struct HlsStream {
+    pub manifest_url: String,
+    pub itag: u32,
     /// Each segment's start (s) and URL.
     pub segments: Vec<(f64, String)>,
     pub duration_ms: u64,
@@ -114,13 +120,13 @@ pub async fn hls_audio(http: &reqwest::Client, video_id: &str, visitor_data: &st
     };
     let master = get(master_url.to_owned()).await?;
     let media_url = hls_audio_playlist(&master, "234").ok_or_else(|| anyhow::anyhow!("no AAC audio (234) in the HLS manifest"))?;
-    let (segments, listed) = hls_segments(&get(media_url).await?);
+    let (segments, listed) = hls_segments(&get(media_url.clone()).await?);
     anyhow::ensure!(!segments.is_empty(), "empty HLS audio playlist");
     let formats = resp["streamingData"]["adaptiveFormats"].as_array().map(Vec::as_slice).unwrap_or_default();
     let aac = formats.iter().find(|f| f["itag"] == 140);
     let duration_ms = aac.and_then(|f| f["approxDurationMs"].as_str()?.parse().ok()).unwrap_or((listed * 1000.0) as u64);
     log::info!("visionOS: {video_id} HLS itag 234 ({} segments)", segments.len());
-    Ok(HlsStream { segments, duration_ms, loudness_db: loudness(&resp, aac.unwrap_or(&Value::Null)) })
+    Ok(HlsStream { manifest_url: media_url, itag: 234, segments, duration_ms, loudness_db: loudness(&resp, aac.unwrap_or(&Value::Null)) })
 }
 
 /// The URI of an HLS master playlist's audio rendition in `group`.
