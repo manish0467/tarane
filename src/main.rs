@@ -31,6 +31,8 @@ mod lastfm;
 mod scrobble_store;
 #[cfg(test)]
 mod scrobble_tests;
+#[cfg(test)]
+mod test_platform;
 mod login;
 mod link;
 mod listenbrainz;

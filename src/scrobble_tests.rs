@@ -1,62 +1,8 @@
-use std::path::PathBuf;
-use std::sync::{Mutex, atomic::{AtomicU64, Ordering}};
-
-use crate::platform::SecretStore;
-
-#[derive(Default)]
-pub(super) struct MemoryCredentials {
-    secret: Mutex<Option<Vec<u8>>>,
-    after_set: Option<Box<dyn Fn() + Send + Sync>>,
-}
-
-impl MemoryCredentials {
-    pub(super) fn checking_set(check: impl Fn() + Send + Sync + 'static) -> Self {
-        Self { after_set: Some(Box::new(check)), ..Self::default() }
-    }
-}
-
-impl SecretStore for MemoryCredentials {
-    fn get(&self, _: &str) -> Option<Vec<u8>> {
-        self.secret.lock().unwrap().clone()
-    }
-    fn set(&self, _: &str, secret: &[u8]) -> anyhow::Result<()> {
-        *self.secret.lock().unwrap() = Some(secret.to_vec());
-        if let Some(check) = &self.after_set {
-            check();
-        }
-        Ok(())
-    }
-    fn delete(&self, _: &str) {
-        *self.secret.lock().unwrap() = None;
-    }
-}
-
-pub(super) struct Profile(pub PathBuf);
-
-impl Profile {
-    pub(super) fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let path = std::env::temp_dir().canonicalize().unwrap().join(format!("ytm-scrobble-{}-{at}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-        std::fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for Profile {
-    fn drop(&mut self) {
-        let path = self.0.canonicalize().unwrap();
-        assert_eq!(path, self.0);
-        assert_eq!(path.parent(), Some(std::env::temp_dir().canonicalize().unwrap().as_path()));
-        std::fs::remove_dir_all(path).unwrap();
-    }
-}
-
 // Expand inside each service so the tests can exercise private session and transport boundaries.
 macro_rules! service_tests {
     ($send:ident, $secret:ident, $file:literal, $revoked:literal, $ok:expr, $drops_400:literal, $item:ident { $($extra:tt)* }) => {
         use super::*;
-        use crate::scrobble_tests::{MemoryCredentials, Profile};
+        use crate::test_platform::{MemoryCredentials, Profile};
         use std::{fs, future::ready, task::{Context, Waker}};
 
         fn item(track: &str) -> $item {

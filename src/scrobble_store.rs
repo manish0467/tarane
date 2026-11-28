@@ -133,7 +133,7 @@ impl QueueFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scrobble_tests::Profile;
+    use crate::test_platform::Profile;
 
     #[test]
     fn sign_in_discards_foreign_unknown_and_malformed_queues() {

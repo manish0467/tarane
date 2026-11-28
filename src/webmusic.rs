@@ -556,8 +556,9 @@ mod tests {
 
     #[test]
     fn carries_over_and_forgets_an_older_versions_session() {
-        let dir = std::env::temp_dir().join(format!("ytm-rs-session-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        use crate::platform::DataDirs;
+        let profile = crate::test_platform::Profile::new();
+        let dir = profile.data();
         let legacy = json!({
             "clients": {"desktop_music": {"data": {"version": "1.0"}}},
             "auth_cookie": {"cookie": "SAPISID=abc; SID=x", "session_index": "1", "channel_syncid": "brand"}
@@ -565,8 +566,8 @@ mod tests {
         std::fs::write(dir.join(LEGACY), legacy.to_string()).unwrap();
 
         use crate::platform::SecretStore;
-        let secrets = crate::vault::DesktopVault(dir.clone());
-        let s = Session::load(&dir, &secrets).unwrap();
+        let secrets = crate::test_platform::MemoryCredentials::default();
+        let s = Session::load(dir, &secrets).unwrap();
         assert_eq!((s.cookie.as_str(), s.session_index, s.page_id.as_deref()), ("SAPISID=abc; SID=x", 1, Some("brand")));
         // Kept in the credential store only.
         assert!(!dir.join(FILE).exists());
@@ -576,14 +577,13 @@ mod tests {
         // A plain account.json from 0.2.12 moves into the store too.
         std::fs::write(dir.join(FILE), serde_json::to_vec(&s).unwrap()).unwrap();
         secrets.delete(VAULT);
-        assert_eq!(Session::load(&dir, &secrets).unwrap().cookie, s.cookie);
+        assert_eq!(Session::load(dir, &secrets).unwrap().cookie, s.cookie);
         assert!(!dir.join(FILE).exists());
 
-        Session::remove(&dir, &secrets);
-        assert!(Session::load(&dir, &secrets).is_none());
+        Session::remove(dir, &secrets);
+        assert!(Session::load(dir, &secrets).is_none());
         assert!(secrets.get(VAULT).is_none());
         let left: Value = serde_json::from_slice(&std::fs::read(dir.join(LEGACY)).unwrap()).unwrap();
         assert!(left.get("auth_cookie").is_none() && left.get("clients").is_some());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -643,9 +643,9 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn spotify_live() {
-        let dir = std::env::temp_dir().join("ytm-rs-spotify-test");
-        std::fs::create_dir_all(&dir).unwrap();
-        let c = Client::connect(None, &dir, &crate::proxy::DesktopProxy).await.unwrap();
+        use crate::platform::DataDirs;
+        let profile = crate::test_platform::Profile::new();
+        let c = Client::connect(None, profile.data(), &crate::test_platform::Direct).await.unwrap();
         let p = c.playlist("37i9dQZF1DXcBWIGoYBM5M", |_, _| {}).await.unwrap();
         println!("{}: {} songs, first {} by {:?} art {:?}", p.name, p.tracks.len(), p.tracks[0].name, p.tracks[0].artists, p.tracks[0].art);
         assert!(p.tracks.len() > 20);
@@ -656,13 +656,14 @@ mod tests {
 
 #[cfg(test)]
 mod library_live {
-    /// `cargo test --release -- --ignored library_live --nocapture` (uses the saved Spotify sign-in)
+    /// `cargo test --release -- --ignored library_live --nocapture` (set SPOTIFY_SP_DC to run)
     #[tokio::test]
     #[ignore]
     async fn library_live() {
-        let dir = directories::ProjectDirs::from("", "", "ytm-rs").unwrap().data_dir().to_path_buf();
-        let cookie = String::from_utf8(crate::vault::get("spotify sp_dc", &dir).expect("signed in")).unwrap();
-        let c = super::Client::connect(Some(&cookie), &dir, &crate::proxy::DesktopProxy).await.unwrap();
+        use crate::platform::DataDirs;
+        let profile = crate::test_platform::Profile::new();
+        let cookie = std::env::var("SPOTIFY_SP_DC").expect("set SPOTIFY_SP_DC for this live test");
+        let c = super::Client::connect(Some(&cookie), profile.data(), &crate::test_platform::Direct).await.unwrap();
         let body = c
             .query("libraryV3", serde_json::json!({"filters": ["Playlists"], "order": null, "textFilter": null, "features": ["LIKED_SONGS"], "limit": 50, "offset": 0, "flatten": true, "folderUri": null, "includeFoldersWhenFlattening": true}))
             .await
