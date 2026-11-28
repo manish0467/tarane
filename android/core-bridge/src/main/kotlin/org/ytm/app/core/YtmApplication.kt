@@ -21,7 +21,7 @@ import uniffi.ytm_ffi.ClientEvents
 import uniffi.ytm_ffi.ProxyRoute
 import uniffi.ytm_ffi.StreamQuality
 import uniffi.ytm_ffi.StreamSource
-import uniffi.ytm_ffi.Track
+import uniffi.ytm_ffi.StreamInfo
 import uniffi.ytm_ffi.YtmClient
 import java.io.File
 
@@ -71,22 +71,29 @@ class MusicRepository internal constructor(private val application: Application)
         ).also { opened = it }
     }
 
+    private val networks = MutableStateFlow(0L)
+    val networkRevision = networks.asStateFlow()
+
     internal fun networkChanged() {
         opened?.networkChanged()
+        networks.update { it + 1 }
     }
 
     fun accountChanged() {
         revisions.update { it + 1 }
     }
 
-    suspend fun resolve(track: Track) {
+    suspend fun resolve(track: uniffi.ytm_ffi.Track) = resolve(track.id)
+
+    suspend fun resolve(videoId: String): StreamInfo {
         val client = client()
         val start = SystemClock.elapsedRealtime()
         try {
-            val result = client.resolveStream(track.id, StreamQuality.STANDARD)
+            val result = client.resolveStream(videoId, StreamQuality.STANDARD)
             val elapsed = SystemClock.elapsedRealtime() - start
             val hls = result.source is StreamSource.Hls
             Log.i("YtmApp", "resolve mime=${result.mime} itag=${result.itag} hls=$hls latencyMs=$elapsed")
+            return result
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             val elapsed = SystemClock.elapsedRealtime() - start

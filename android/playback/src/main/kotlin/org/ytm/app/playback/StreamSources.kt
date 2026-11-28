@@ -1,0 +1,141 @@
+package org.ytm.app.playback
+
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.LruCache
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Timeline
+import androidx.media3.datasource.*
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.*
+import androidx.media3.exoplayer.upstream.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.OkHttpClient
+import org.ytm.app.core.MusicRepository
+import uniffi.ytm_ffi.StreamInfo
+import uniffi.ytm_ffi.StreamSource
+import java.io.IOException
+
+internal val MediaItem.videoId get() = mediaId.substringBefore('/')
+internal class RefreshStream : IOException("The stream address changed")
+
+internal class Streams(private val music: MusicRepository) {
+    private data class Entry(val network: Long, val account: Long, val info: StreamInfo)
+    private val entries = LruCache<String, Entry>(12)
+    private val locks = Array(16) { Mutex() }
+
+    private fun current(id: String): StreamInfo? = entries.get(id)?.takeIf {
+        it.network == music.networkRevision.value && it.account == music.accountRevision.value &&
+            (it.info.expiresAtMs?.toLong() ?: Long.MAX_VALUE) > System.currentTimeMillis() + 60_000
+    }?.info
+
+    fun loudness(id: String) = current(id)?.loudnessDb
+
+    suspend fun get(id: String): StreamInfo = locks[id.hashCode() and 15].withLock {
+        current(id) ?: run {
+            val network = music.networkRevision.value
+            val account = music.accountRevision.value
+            music.resolve(id).also { entries.put(id, Entry(network, account, it)) }
+        }
+    }
+
+    fun rejected(id: String, info: StreamInfo) = synchronized(entries) {
+        if (entries.get(id)?.info === info) entries.remove(id)
+    }
+}
+
+internal class SongSources(private val streams: Streams) : MediaSource.Factory {
+    private val http = OkHttpDataSource.Factory(OkHttpClient())
+    private val retry = object : DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+            if (info.exception is RefreshStream) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+    }
+
+    override fun getSupportedTypes() = intArrayOf(C.CONTENT_TYPE_OTHER, C.CONTENT_TYPE_HLS)
+    override fun setDrmSessionManagerProvider(provider: DrmSessionManagerProvider) = this
+    override fun setLoadErrorHandlingPolicy(policy: LoadErrorHandlingPolicy) = this
+
+    override fun createMediaSource(mediaItem: MediaItem): MediaSource = LazySong(mediaItem) {
+        val id = mediaItem.videoId
+        val initial = streams.get(id)
+        val hls = initial.source is StreamSource.Hls
+        val data = DataSource.Factory {
+            var used = initial
+            val upstream = http.createDataSource()
+            val checked = object : DataSource by upstream {
+                override fun open(spec: DataSpec): Long = try {
+                    upstream.open(spec)
+                } catch (error: HttpDataSource.InvalidResponseCodeException) {
+                    if (error.responseCode !in listOf(403, 410)) throw error
+                    streams.rejected(id, used)
+                    throw RefreshStream()
+                }
+            }
+            ResolvingDataSource(checked) { spec ->
+                // Media3 calls this on a loader thread for each range, playlist and segment.
+                used = try { runBlocking { streams.get(id) } } catch (e: Exception) { throw IOException(e) }
+                val source = used.source
+                if ((source is StreamSource.Hls) != hls || used.itag != initial.itag || used.mime != initial.mime ||
+                    (hls && initial !== used)) throw RefreshStream()
+                val uri = if (spec.uri.scheme == "ytm") Uri.parse(when (source) {
+                    is StreamSource.Hls -> source.manifestUrl
+                    is StreamSource.Progressive -> source.url
+                }) else spec.uri
+                spec.withUri(uri).withAdditionalHeaders(used.headers)
+            }
+        }
+        if (hls) HlsMediaSource.Factory(data).setLoadErrorHandlingPolicy(retry).createMediaSource(mediaItem)
+        else ProgressiveMediaSource.Factory(data).setLoadErrorHandlingPolicy(retry).createMediaSource(mediaItem)
+    }
+}
+
+/** Resolve the protocol only when ExoPlayer prepares this window. The outer masking
+ * source holds seeks/period creation until the selected child publishes its timeline. */
+private class LazySong(
+    private val song: MediaItem,
+    private val resolve: suspend () -> MediaSource,
+) : CompositeMediaSource<Unit>() {
+    private var child: MediaSource? = null
+    private var request: Job? = null
+    private var error: IOException? = null
+
+    override fun getMediaItem() = song
+    override fun prepareSourceInternal(listener: TransferListener?) {
+        super.prepareSourceInternal(listener)
+        val dispatcher = Handler(checkNotNull(Looper.myLooper())).asCoroutineDispatcher()
+        request = CoroutineScope(dispatcher).launch {
+            try {
+                val source = resolve()
+                child = source
+                prepareChildSource(Unit, source)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                error = IOException("Could not resolve song", e)
+            }
+        }
+    }
+
+    override fun onChildSourceInfoRefreshed(id: Unit, source: MediaSource, timeline: Timeline) =
+        refreshSourceInfo(timeline)
+    override fun createPeriod(id: MediaSource.MediaPeriodId, allocator: Allocator, startPositionUs: Long) =
+        checkNotNull(child).createPeriod(id, allocator, startPositionUs)
+    override fun releasePeriod(period: MediaPeriod) = checkNotNull(child).releasePeriod(period)
+    override fun maybeThrowSourceInfoRefreshError() {
+        error?.let { throw it }
+        super.maybeThrowSourceInfoRefreshError()
+    }
+    override fun releaseSourceInternal() {
+        request?.cancel()
+        super.releaseSourceInternal()
+        child = null
+        error = null
+    }
+}
