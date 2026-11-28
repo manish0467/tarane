@@ -272,7 +272,7 @@ impl YtmClient {
             let hl = locale::language(&locale).map_or(language.as_str(), |entry| entry.0);
             api.set_locale(locale::Locale::from_codes(Some(hl), region.as_deref()));
             let solver = jsc::Solver::new(dirs.cache());
-            Ok(Arc::new(Self {
+            let client = Arc::new(Self {
                 api,
                 solver,
                 premium: Default::default(),
@@ -282,7 +282,9 @@ impl YtmClient {
                 _web: web,
                 events,
                 identity: Arc::new(()),
-            }))
+            });
+            client.warm_signed_in();
+            Ok(client)
         })
         .await
     }
@@ -433,6 +435,18 @@ impl YtmClient {
 }
 
 impl YtmClient {
+    fn warm_signed_in(self: &Arc<Self>) {
+        let epoch = self.api.epoch();
+        if let Some(session) = self.api.account() {
+            let client = self.clone();
+            tokio::spawn(async move {
+                if client.api.epoch() == epoch {
+                    client.player().warm_if_premium(&session, epoch).await;
+                }
+            });
+        }
+    }
+
     fn player(&self) -> stream_resolve::Player<'_> {
         let mut premium = self.premium.lock().unwrap();
         let epoch = self.api.epoch();

@@ -296,17 +296,20 @@ impl Player<'_> {
         }
     }
 
-    /// Portable playback: try the configured audio source order, then HLS if
-    /// progressive playback cannot be resolved.
-    pub async fn resolve(&self, video_id: &str, high_quality: bool) -> anyhow::Result<AudioSource> {
-        if high_quality
-            && !self.solver.ready()
-            && let Some(session) = self.api.account()
-            && self.is_premium(&session).await
+    /// Prepare the signed-in player ahead of playback on the host runtime.
+    pub async fn warm_if_premium(&self, session: &webmusic::Session, epoch: u64) {
+        if self.is_premium(session).await
+            && self.api.epoch() == epoch
             && let Err(error) = self.solver.warm(&self.http()).await
         {
             log::warn!("solver warm-up failed: {error:#}");
         }
+    }
+
+    /// Portable playback: try the configured audio source order, then HLS if
+    /// progressive playback cannot be resolved.
+    pub async fn resolve(&self, video_id: &str, high_quality: bool) -> anyhow::Result<AudioSource> {
+        let high_quality = high_quality && self.premium.get() == Some(&true) && self.solver.ready();
         let prefer_hls = self.range_supported.get() == Some(&false);
         let primary =
             match ResolverHost::resolve(self, video_id, false, high_quality, prefer_hls).await {
