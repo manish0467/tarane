@@ -65,7 +65,7 @@ macro_rules! service_tests {
 
         fn login(st: &mut State, name: &str) {
             let session = Session { name: name.into(), $secret: "secret".into() };
-            let queue = save_session(&st.data_dir, st.credentials.as_ref(), &session).unwrap();
+            let queue = save_session(&st.data_dir, st.credentials.as_deref().unwrap(), &session).unwrap();
             use_session(st, session, queue);
         }
 

@@ -962,7 +962,23 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ytm-rs-downloads-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        init(&dir, &dir.join("music").display().to_string(), false, FileLyrics::Synced);
+        struct TestDirs {
+            data: PathBuf,
+            downloads: PathBuf,
+        }
+        impl crate::platform::DataDirs for TestDirs {
+            fn data(&self) -> &Path {
+                &self.data
+            }
+            fn cache(&self) -> &Path {
+                &self.data
+            }
+            fn downloads(&self) -> &Path {
+                &self.downloads
+            }
+        }
+        let dirs = TestDirs { data: dir.clone(), downloads: dir.join("music") };
+        init(&dirs, "", false, FileLyrics::Synced);
         let song = |id: &str, title: &str| Track { id: id.into(), title: title.into(), ..Default::default() };
         let from = saves();
 
