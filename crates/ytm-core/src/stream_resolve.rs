@@ -2,6 +2,8 @@
 
 use crate::{innertube, jsc, webmusic, ytmapi};
 use std::future::Future;
+use std::sync::Arc;
+use tokio::sync::OnceCell;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Source {
@@ -160,7 +162,7 @@ pub struct Player<'a> {
     api: &'a ytmapi::Api,
     solver: &'a jsc::Solver,
     proxied: bool,
-    premium: tokio::sync::OnceCell<bool>,
+    premium: Arc<OnceCell<bool>>,
     tried_web: std::sync::atomic::AtomicBool,
 }
 
@@ -173,6 +175,12 @@ impl<'a> Player<'a> {
             premium: Default::default(),
             tried_web: Default::default(),
         }
+    }
+
+    /// Share status across requests for one account epoch.
+    pub fn with_premium_status(mut self, status: Arc<OnceCell<bool>>) -> Self {
+        self.premium = status;
+        self
     }
 
     fn http(&self) -> reqwest::Client {
@@ -323,15 +331,11 @@ impl ResolverHost for Player<'_> {
     }
 
     async fn is_premium(&self, session: &webmusic::Session) -> bool {
-        *self
-            .premium
-            .get_or_init(|| async {
-                session
-                    .is_premium(&self.http(), self.proxied)
-                    .await
-                    .unwrap_or(false)
-            })
+        self.premium
+            .get_or_try_init(|| async { session.is_premium(&self.http(), self.proxied).await })
             .await
+            .copied()
+            .unwrap_or(false)
     }
 
     async fn resolve_from(

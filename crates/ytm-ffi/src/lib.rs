@@ -109,6 +109,7 @@ impl From<anyhow::Error> for YtmError {
 pub struct YtmClient {
     api: ytmapi::Api,
     solver: jsc::Solver,
+    premium: std::sync::Mutex<(u64, Arc<tokio::sync::OnceCell<bool>>)>,
     proxy: Arc<Proxy>,
     _dirs: Dirs,
     _web: Box<dyn WebChallenge>,
@@ -273,6 +274,7 @@ impl YtmClient {
             Ok(Arc::new(Self {
                 api,
                 solver,
+                premium: Default::default(),
                 proxy,
                 _dirs: dirs,
                 _web: web,
@@ -416,7 +418,7 @@ impl YtmClient {
             {
                 return Err(YtmError::InvalidArgument);
             }
-            let player = stream_resolve::Player::new(&self.api, &self.solver, self.proxy.routed());
+            let player = self.player();
             self.finish(
                 player
                     .resolve(&video_id, matches!(quality, StreamQuality::High))
@@ -429,6 +431,16 @@ impl YtmClient {
 }
 
 impl YtmClient {
+    fn player(&self) -> stream_resolve::Player<'_> {
+        let mut premium = self.premium.lock().unwrap();
+        let epoch = self.api.epoch();
+        if premium.0 != epoch {
+            *premium = (epoch, Arc::default());
+        }
+        stream_resolve::Player::new(&self.api, &self.solver, self.proxy.routed())
+            .with_premium_status(premium.1.clone())
+    }
+
     fn auth(&self) -> bool {
         self.api.account().is_some()
     }
