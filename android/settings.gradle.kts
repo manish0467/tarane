@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "YtmAndroid"
 include(":app", ":core-bridge", ":feature-home", ":feature-search", ":feature-collection", ":feature-account")
+include(":playback")

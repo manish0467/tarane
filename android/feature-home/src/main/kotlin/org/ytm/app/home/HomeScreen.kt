@@ -32,7 +32,6 @@ import org.ytm.app.core.load
 import uniffi.ytm_ffi.HomePage
 import uniffi.ytm_ffi.ShelfKind
 import uniffi.ytm_ffi.Target
-import uniffi.ytm_ffi.Track
 
 private data class HomeState(
     val content: LoadState<HomePage> = LoadState.Loading,
@@ -83,7 +82,7 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
 }
 
 @Composable
-fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, onSong: (Track) -> Unit) {
+fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
     val model = viewModel { HomeViewModel(music) }
     val state by model.state.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -113,7 +112,7 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, onSong: (Trac
                         }
                         is ShelfKind.Songs -> if (kind.tracks.isNotEmpty()) {
                             item { SectionTitle(shelf.title) }
-                            items(kind.tracks) { TrackRow(it, onSong) }
+                            items(kind.tracks.size) { index -> TrackRow(kind.tracks, index) }
                         }
                     }
                 }

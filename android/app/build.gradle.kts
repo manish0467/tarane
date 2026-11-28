@@ -17,6 +17,8 @@ android {
 }
 dependencies {
     implementation(project(":core-bridge"))
+    implementation(project(":playback"))
+    implementation("io.coil-kt:coil-compose:2.7.0")
     implementation(project(":feature-home"))
     implementation(project(":feature-search"))
     implementation(project(":feature-collection"))

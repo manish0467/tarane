@@ -158,7 +158,6 @@ fun CollectionScreen(
     kind: CollectionKind,
     id: String,
     onTarget: (Target) -> Unit,
-    onSong: (Track) -> Unit,
 ) {
     val model = viewModel(key = "${kind.name}:$id") { CollectionViewModel(music, kind, id) }
     val state by model.state.collectAsStateWithLifecycle()
@@ -179,7 +178,7 @@ fun CollectionScreen(
                 }
                 if (details.tracks.isNotEmpty()) {
                     item { SectionTitle(details.tracksTitle) }
-                    items(details.tracks) { TrackRow(it, onSong) }
+                    items(details.tracks.size) { index -> TrackRow(details.tracks, index, id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore }) }
                 }
                 details.topPlaylist?.let { id ->
                     item {

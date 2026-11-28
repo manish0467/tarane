@@ -40,7 +40,6 @@ import uniffi.ytm_ffi.SearchResults
 import uniffi.ytm_ffi.SearchScope
 import uniffi.ytm_ffi.Suggestions
 import uniffi.ytm_ffi.Target
-import uniffi.ytm_ffi.Track
 
 private data class SearchState(
     val query: String = "",
@@ -84,7 +83,7 @@ private class SearchViewModel(private val music: MusicRepository) : ViewModel() 
 }
 
 @Composable
-fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, onSong: (Track) -> Unit) {
+fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
     val model = viewModel { SearchViewModel(music) }
     val state by model.state.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -121,7 +120,7 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, onSong: (Tr
                 }
                 trackGroups.filter { it.second.isNotEmpty() }.forEach { (title, tracks) ->
                     item { SectionTitle(title) }
-                    items(tracks) { TrackRow(it, onSong) }
+                    items(tracks.size) { index -> TrackRow(tracks, index) }
                 }
                 cardGroups.filter { it.second.isNotEmpty() }.forEach { (title, cards) ->
                     item { CardShelf(title, cards, onTarget) }

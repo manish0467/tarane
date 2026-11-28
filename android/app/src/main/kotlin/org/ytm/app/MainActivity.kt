@@ -26,6 +26,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import org.ytm.app.core.LocalSongActions
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,8 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -46,21 +46,16 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 import org.ytm.app.account.AccountScreen
 import org.ytm.app.collection.CollectionKind
 import org.ytm.app.collection.CollectionScreen
 import org.ytm.app.collection.LibraryScreen
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.YtmApplication
-import org.ytm.app.core.readableMessage
 import org.ytm.app.home.HomeScreen
 import org.ytm.app.search.SearchScreen
 import uniffi.ytm_ffi.Target
-import uniffi.ytm_ffi.Track
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,26 +91,9 @@ private enum class Tab(val route: String, val title: String, val icon: ImageVect
     ACCOUNT("account", "Account", Icons.Outlined.Person),
 }
 
-private class AppViewModel(private val music: MusicRepository) : ViewModel() {
-    val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
-
-    fun song(track: Track) {
-        messages.tryEmit(track.title)
-        viewModelScope.launch {
-            try {
-                music.resolve(track)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                messages.emit(error.readableMessage())
-            }
-        }
-    }
-}
-
 @Composable
 private fun App(music: MusicRepository) {
-    val model = viewModel { AppViewModel(music) }
+    val model: PlayerModel = viewModel()
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -135,54 +113,60 @@ private fun App(music: MusicRepository) {
 
     fun target(target: Target) {
         when (target) {
-            is Target.Song -> model.song(target.track)
+            is Target.Song -> model.play(listOf(target.track), 0)
             is Target.Album -> detail(CollectionKind.ALBUM, target.id)
             is Target.Playlist -> detail(CollectionKind.PLAYLIST, target.id)
             is Target.Artist -> detail(CollectionKind.ARTIST, target.id)
         }
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbars) },
-        bottomBar = {
-            NavigationBar {
-                Tab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = selected == tab.route,
-                        onClick = {
-                            if (route != tab.route) nav.navigate(tab.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(tab.icon, contentDescription = null) },
-                        label = { Text(tab.title) },
-                    )
-                }
-            }
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            NavHost(nav, startDestination = Tab.HOME.route) {
-                composable(Tab.HOME.route) { HomeScreen(music, ::target, model::song) }
-                composable(Tab.SEARCH.route) { SearchScreen(music, ::target, model::song) }
-                composable(Tab.LIBRARY.route) { LibraryScreen(music, ::target) }
-                composable(Tab.ACCOUNT.route) { AccountScreen(music) }
-                composable(
-                    route = "collection/{kind}/{id}",
-                    arguments = listOf(
-                        navArgument("kind") { type = NavType.StringType },
-                        navArgument("id") { type = NavType.StringType },
-                    ),
-                ) { detail ->
-                    val kind = CollectionKind.valueOf(requireNotNull(detail.arguments?.getString("kind")))
-                    val id = requireNotNull(detail.arguments?.getString("id"))
-                    Column {
-                        IconButton(onClick = { nav.popBackStack() }) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+    CompositionLocalProvider(LocalSongActions provides model) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbars) },
+            bottomBar = {
+                if (route != "playing") Column {
+                    MiniPlayer(model) { nav.navigate("playing") { launchSingleTop = true } }
+                    NavigationBar {
+                        Tab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = selected == tab.route,
+                                onClick = {
+                                    if (route != tab.route) nav.navigate(tab.route) {
+                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = { Icon(tab.icon, contentDescription = null) },
+                                label = { Text(tab.title) },
+                            )
                         }
-                        CollectionScreen(music, kind, id, ::target, model::song)
+                    }
+                }
+            },
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                NavHost(nav, startDestination = Tab.HOME.route) {
+                    composable("playing") { PlayerScreen(model) { nav.popBackStack() } }
+                    composable(Tab.HOME.route) { HomeScreen(music, ::target) }
+                    composable(Tab.SEARCH.route) { SearchScreen(music, ::target) }
+                    composable(Tab.LIBRARY.route) { LibraryScreen(music, ::target) }
+                    composable(Tab.ACCOUNT.route) { AccountScreen(music) }
+                    composable(
+                        route = "collection/{kind}/{id}",
+                        arguments = listOf(
+                            navArgument("kind") { type = NavType.StringType },
+                            navArgument("id") { type = NavType.StringType },
+                        ),
+                    ) { detail ->
+                        val kind = CollectionKind.valueOf(requireNotNull(detail.arguments?.getString("kind")))
+                        val id = requireNotNull(detail.arguments?.getString("id"))
+                        Column {
+                            IconButton(onClick = { nav.popBackStack() }) {
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                            }
+                            CollectionScreen(music, kind, id, ::target)
+                        }
                     }
                 }
             }
