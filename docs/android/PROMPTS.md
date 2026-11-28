@@ -74,18 +74,24 @@ ytm-core must not depend on egui, eframe, rodio, wry, tao, tray-icon, keyring, s
 Verify: `cargo build --release -p ytm-desktop`, workspace `cargo test` and `cargo clippy` match before/after, and `cargo ndk -t arm64-v8a build -p ytm-core --features rustls` succeeds. No emulator. Small commits; don't push. Report anything that didn't fit cleanly.
 ```
 
-After session 3, have the `m1-decouple` diff reviewed before merging it into `main`.
+M1 is done (`m1-decouple`, merged by pull request). The workspace has `crates/ytm-core`, `crates/ytm-desktop` (the `ytm-rs` binary) and an empty `crates/ytm-ffi`. All 787 tests match `main`, and `cargo ndk -t arm64-v8a build -p ytm-core --features rustls` builds. The session 3 run first fixed three leftovers from session 2: `Collection::item_count` used `tr!`, `link::pasted` took egui events, and core tests used the desktop vault.
+
+Notes for later milestones:
+- `ytm-core` has no TLS by default. Desktop turns on `native-tls`; `ytm-ffi` must turn on `rustls`.
+- On Android, rquickjs generates its bindings from the NDK headers (the `bindgen` feature, set only for Android).
+- The desktop's Rust sources are now under `crates/ytm-desktop/src/`, and the reusable ones under `crates/ytm-core/src/`.
 
 ### 3. FFI API, M2a (Astra to design, then Sol to implement)
 
-Design (Astra):
+Design (GPT-6.2-Astra, medium):
 
 ```
-Read docs/android/PLAN.md "Step 1" and the Req/Resp enums in crates/ytm-desktop backend.rs.
+Read docs/android/PLAN.md "Step 1", crates/ytm-core/src/lib.rs and platform.rs, and the Req/Resp enums in crates/ytm-desktop/src/backend.rs.
+ytm-ffi depends on ytm-core with the `rustls` feature (ytm-core has no TLS by default). Android supplies the platform traits (SecretStore, DataDirs, ProxyConfig, WebChallenge, translation hook) through UniFFI callback interfaces.
 First, propose (don't write code yet) a UniFFI API for crates/ytm-ffi: an async YtmClient object, records mirroring ytm-core::model, the error type, and callback interfaces for SecretStore and events. Group methods by screen (home, search, album, playlist, artist, library, playback resolve, lyrics). Wait for my approval.
 ```
 
-Implementation, after approval (Sol):
+Implementation, after approval (GPT-6.2-Sol, medium):
 
 ```
 Implement the approved ytm-ffi API. Generate Kotlin bindings into android/core-bridge via a Gradle task that runs cargo-ndk for arm64-v8a, armeabi-v7a, x86_64. Add a Rust test per method using recorded responses where the existing tests do.
