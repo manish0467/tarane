@@ -83,8 +83,6 @@ class MusicRepository internal constructor(private val application: Application)
         revisions.update { it + 1 }
     }
 
-    suspend fun resolve(track: uniffi.ytm_ffi.Track) = resolve(track.id)
-
     suspend fun resolve(videoId: String): StreamInfo {
         val client = client()
         val start = SystemClock.elapsedRealtime()

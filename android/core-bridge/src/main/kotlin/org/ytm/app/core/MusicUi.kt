@@ -18,7 +18,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,10 +112,34 @@ fun Artwork(thumbs: List<Thumb>, modifier: Modifier, round: Boolean = false) {
     )
 }
 
+interface SongActions {
+    fun play(songs: List<Track>, index: Int, playlist: String? = null)
+    fun enqueue(track: Track, next: Boolean)
+    fun radio(track: Track)
+}
+
+val LocalSongActions = staticCompositionLocalOf<SongActions> { error("Missing song actions") }
+
 @Composable
-fun TrackRow(track: Track, onSong: (Track) -> Unit) {
+private fun SongMenu(track: Track) {
+    val actions = LocalSongActions.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) { Text("More") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Play next") }, onClick = { open = false; actions.enqueue(track, true) })
+            DropdownMenuItem(text = { Text("Add to queue") }, onClick = { open = false; actions.enqueue(track, false) })
+            DropdownMenuItem(text = { Text("Start radio") }, onClick = { open = false; actions.radio(track) })
+        }
+    }
+}
+
+@Composable
+fun TrackRow(songs: List<Track>, index: Int, playlist: String? = null) {
+    val track = songs[index]
+    val actions = LocalSongActions.current
     Row(
-        Modifier.fillMaxWidth().clickable { onSong(track) }.padding(horizontal = 20.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().clickable { actions.play(songs, index, playlist) }.padding(horizontal = 20.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -125,27 +151,33 @@ fun TrackRow(track: Track, onSong: (Track) -> Unit) {
                 Text(artists, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        SongMenu(track)
     }
 }
 
 @Composable
 fun CardShelf(title: String, cards: List<Card>, onTarget: (Target) -> Unit) {
     if (cards.isEmpty()) return
+    val actions = LocalSongActions.current
+    val songs = remember(cards) { cards.mapNotNull { (it.target as? Target.Song)?.track } }
+    val songIndices = remember(cards) { var index = 0; cards.map { if (it.target is Target.Song) index++ else -1 } }
     Column {
         SectionTitle(title)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(cards) { card ->
+            items(cards.size) { index ->
+                val card = cards[index]
                 val shape = RoundedCornerShape(12.dp)
                 Column(
-                    Modifier.size(width = 144.dp, height = 201.dp).clip(shape)
-                        .clickable { onTarget(card.target) },
+                    Modifier.size(width = 144.dp, height = if (card.target is Target.Song) 247.dp else 201.dp).clip(shape)
+                        .clickable { if (songIndices[index] >= 0) actions.play(songs, songIndices[index]) else onTarget(card.target) },
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Artwork(card.thumbs, Modifier.size(144.dp), round = card.round)
                     Text(card.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                    (card.target as? Target.Song)?.let { SongMenu(it.track) }
                     if (card.subtitle.isNotBlank()) {
                         Text(card.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

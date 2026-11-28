@@ -1,0 +1,125 @@
+package org.ytm.app
+
+import android.app.Application
+import android.content.ComponentName
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.*
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import org.ytm.app.core.*
+import org.ytm.app.playback.PlaybackService
+import org.ytm.app.playback.asMediaItem
+import uniffi.ytm_ffi.Track
+import uniffi.ytm_ffi.SongRating
+import androidx.core.content.ContextCompat
+
+internal data class Playing(
+    val queue: List<MediaItem> = emptyList(),
+    val index: Int = 0,
+    val playing: Boolean = false,
+    val shuffled: Boolean = false,
+    val repeat: Int = Player.REPEAT_MODE_OFF,
+    val duration: Long = 0,
+    val failed: Boolean = false,
+) {
+    val current get() = queue.getOrNull(index)
+}
+
+internal class PlayerModel(app: Application) : AndroidViewModel(app), SongActions {
+    private val music = (app as YtmApplication).music
+    private val future = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
+    private val connected = CompletableDeferred<MediaController>()
+    private var player: MediaController? = null
+    val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val mutable = MutableStateFlow(Playing())
+    val state = mutable.asStateFlow()
+    fun position() = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) = update()
+        override fun onPlayerError(error: PlaybackException) {
+            messages.tryEmit("Playback interrupted. Tap Play to retry.")
+        }
+    }
+
+    init {
+        future.addListener({
+            try {
+                val controller = future.get()
+                player = controller
+                controller.addListener(listener)
+                update()
+                connected.complete(controller)
+            } catch (e: Exception) { connected.completeExceptionally(e) }
+        }, ContextCompat.getMainExecutor(app))
+    }
+
+    private fun update() {
+        val p = player ?: return
+        mutable.value = Playing(List(p.mediaItemCount, p::getMediaItemAt), p.currentMediaItemIndex,
+            p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playerError == null,
+            p.shuffleModeEnabled, p.repeatMode, p.duration.coerceAtLeast(0), p.playerError != null)
+    }
+
+    private fun command(action: suspend (MediaController) -> Unit) = viewModelScope.launch {
+        try { action(connected.await()) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { messages.emit(e.readableMessage()) }
+    }
+
+    override fun play(songs: List<Track>, index: Int, playlist: String?) {
+        command { p ->
+            p.setMediaItems(songs.map { it.asMediaItem(playlist) }, index, 0)
+            p.prepare()
+            p.play()
+        }
+    }
+
+    override fun enqueue(track: Track, next: Boolean) {
+        command { p ->
+            val empty = p.mediaItemCount == 0
+            val at = if (next && !empty) p.currentMediaItemIndex + 1 else p.mediaItemCount
+            p.addMediaItem(at, track.asMediaItem())
+            if (empty) { p.prepare(); p.play() }
+        }
+    }
+
+    override fun radio(track: Track) {
+        command { p ->
+            p.setMediaItem(track.asMediaItem(radio = true))
+            p.prepare()
+            p.play()
+        }
+    }
+
+    fun toggle() = command { p ->
+        if (state.value.playing) p.pause() else {
+            if (p.playbackState == Player.STATE_ENDED) p.seekToDefaultPosition()
+            if (p.playbackState == Player.STATE_IDLE) p.prepare()
+            p.play()
+        }
+    }
+    fun previous() = command { it.seekToPrevious() }
+    fun next() = command { it.seekToNextMediaItem() }
+    fun seek(ms: Long) = command { it.seekTo(ms) }
+    fun shuffle() = command { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+    fun repeat() = command { it.repeatMode = when (it.repeatMode) {
+        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+        else -> Player.REPEAT_MODE_OFF
+    } }
+    fun jump(i: Int) = command { it.seekToDefaultPosition(i); it.play() }
+    fun move(i: Int, to: Int) = command { if (to in 0 until it.mediaItemCount) it.moveMediaItem(i, to) }
+    fun remove(i: Int) = command { if (i != it.currentMediaItemIndex) it.removeMediaItem(i) }
+    suspend fun liked(id: String) = music.client().songRating(id) == SongRating.LIKE
+    suspend fun like(id: String, value: Boolean) = music.client().like(id, value)
+    val accountRevision = music.accountRevision
+
+    override fun onCleared() {
+        player?.removeListener(listener)
+        MediaController.releaseFuture(future)
+    }
+}
