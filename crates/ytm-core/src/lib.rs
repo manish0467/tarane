@@ -15,6 +15,7 @@ pub mod platform;
 pub mod recognize;
 mod scrobble_store;
 pub mod sponsorblock;
+pub mod stream_resolve;
 pub mod transfer;
 pub mod translate;
 pub mod webmusic;
