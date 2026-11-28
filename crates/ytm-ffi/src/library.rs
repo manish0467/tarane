@@ -6,7 +6,7 @@ use ytm_core::{model, ytm};
 use crate::{Card, PlaylistSort, Track, YtmClient, YtmError, convert, require_text, run};
 
 #[derive(Debug, uniffi::Record)]
-pub struct Library {
+pub struct LibrarySnapshot {
     pub playlists: Vec<Card>,
     pub albums: Vec<Card>,
     pub podcasts: Vec<Card>,
@@ -73,7 +73,7 @@ pub struct PlaylistSortToken {
 
 #[uniffi::export]
 impl YtmClient {
-    pub async fn library(self: Arc<Self>) -> Result<Library, YtmError> {
+    pub async fn library(self: Arc<Self>) -> Result<LibrarySnapshot, YtmError> {
         run(async move {
             let _account = self.account_changes.read().await;
             self.require_account()?;
@@ -94,7 +94,7 @@ impl YtmClient {
                 (Err(error), Err(_)) => return self.finish(Err(error)),
                 (playlists, _) => playlists,
             };
-            self.finish(Ok(Library {
+            self.finish(Ok(LibrarySnapshot {
                 playlists_failed: playlists.is_err(),
                 albums_failed: albums.is_err(),
                 artists_failed: artists.is_err(),

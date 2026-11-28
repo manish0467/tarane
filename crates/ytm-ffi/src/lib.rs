@@ -16,7 +16,7 @@ use std::sync::{Arc, LazyLock};
 use account::Challenges;
 pub use account::{Account, ChallengeOutcome, Channel, Channels, SignInResult, SignInSite};
 pub use library::{
-    AddResult, DuplicatePolicy, Library, PlaylistRemoval, PlaylistSortToken, SongRating,
+    AddResult, DuplicatePolicy, LibrarySnapshot, PlaylistRemoval, PlaylistSortToken, SongRating,
 };
 pub use platform::{
     ChallengeKind, ClientConfig, ClientEvent, ClientEvents, ProxyRoute, SecretStore, WebChallenge,
