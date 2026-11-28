@@ -1,0 +1,48 @@
+[package]
+name = "ytm-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+native-tls = ["reqwest/default-tls", "tokio-tungstenite/native-tls"]
+rustls = ["reqwest/rustls-tls", "tokio-tungstenite/rustls-tls-webpki-roots"]
+test-support = []
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+crossbeam-channel.workspace = true
+futures-util.workspace = true
+localzone = "0.3.1"
+log.workspace = true
+reqwest.workspace = true
+rquickjs = "0.14.0"
+roxmltree = "0.21.1"
+serde.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+hmac = "0.12.1"
+serde_json.workspace = true
+tokio.workspace = true
+url.workspace = true
+tokio-tungstenite.workspace = true
+mp4ameta = "0.13.0"
+md-5 = "0.10"
+unicode-normalization.workspace = true
+# The interface in the listener's language, from locales/, built in (i18n.rs).
+fluent-templates = "0.15.1"
+# The system's languages, for the default one.
+sys-locale = "0.3.2"
+# Recognize song (recognize/): Shazam's signature, and its request's IDs.
+realfft.workspace = true
+crc32fast = "1.5.2"
+uuid.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+env_logger.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

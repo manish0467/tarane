@@ -1,8 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-// First: its tr! is used everywhere after.
-#[macro_use]
-mod i18n;
+use ytm_core::{i18n, innertube, jam, jsc, lastfm, link, listenbrainz, locale, lyrics, model, platform, sponsorblock, transfer, translate, webmusic, ytm, ytmapi, tr, unix_ms, unix_secs};
 mod appicon;
 mod fullscreen;
 mod hls;
@@ -24,45 +22,24 @@ mod desktop_dirs;
 mod downloads;
 mod hotkeys;
 mod images;
-mod jam;
-mod innertube;
-mod jsc;
-mod lastfm;
-mod scrobble_store;
-#[cfg(test)]
-mod scrobble_tests;
-#[cfg(test)]
-mod test_platform;
 mod login;
-mod link;
-mod listenbrainz;
-mod locale;
-mod lyrics;
 mod media;
-mod model;
 mod node;
 mod notify;
 mod opus;
-mod platform;
 mod preset;
 mod recognize;
 mod remote;
 mod shader;
-mod sponsorblock;
 mod stream;
 mod theme;
-mod transfer;
-mod translate;
 mod tray;
 mod turnstile;
 mod ui;
 mod update;
 mod video;
-mod webmusic;
 mod ytdlp;
-mod ytm;
 mod vault;
-mod ytmapi;
 
 use std::sync::{Arc, OnceLock};
 
@@ -373,8 +350,8 @@ fn hwnd(_: &eframe::CreationContext) -> Option<*mut std::ffi::c_void> {
 /// next to the settings (overwritten each launch).
 fn init_logging() {
     let mut builder = env_logger::Builder::from_env(
-        // A test build can be made more talkative: YTM_DEFAULT_LOG=warn,ytm_rs=debug cargo build.
-        env_logger::Env::default().default_filter_or(option_env!("YTM_DEFAULT_LOG").unwrap_or("warn,ytm_rs=info")),
+        // A test build can be made more talkative: YTM_DEFAULT_LOG=warn,ytm_rs=debug,ytm_core=debug cargo build.
+        env_logger::Env::default().default_filter_or(option_env!("YTM_DEFAULT_LOG").unwrap_or("warn,ytm_rs=info,ytm_core=info")),
     );
     // Dev hook: YTM_LOG=<path> logs there (test runs beside a running copy).
     if let Some(path) = std::env::var_os("YTM_LOG") {
@@ -445,16 +422,6 @@ static WAYLAND: OnceLock<(bool, bool)> = OnceLock::new();
 /// watch for keys in the background there.
 pub fn wayland_session() -> bool {
     WAYLAND.get().is_some_and(|w| w.0)
-}
-
-/// Milliseconds since 1970, by the system clock (0 should it be set before then).
-pub fn unix_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
-}
-
-/// Seconds since 1970, by the system clock.
-pub fn unix_secs() -> u64 {
-    unix_ms() / 1000
 }
 
 /// This run's window is a Wayland one (known before the window exists).
@@ -536,6 +503,11 @@ fn data_dir() -> std::path::PathBuf {
 }
 
 #[cfg(test)]
+fn test_api(data_dir: &std::path::Path) -> ytmapi::Api {
+    ytmapi::Api::new(data_dir, std::sync::Arc::new(vault::DesktopVault(data_dir.to_owned())), Arc::new(proxy::DesktopProxy))
+}
+
+#[cfg(test)]
 mod tests {
     use super::{saved_on, use_x11};
 
@@ -557,9 +529,4 @@ mod tests {
         assert!(saved_on("{\n    \"mini_x11\": \"1\",\n}", "mini_x11"));
         assert!(!saved_on("", "close_to_tray"));
     }
-}
-
-#[cfg(test)]
-fn test_api(data_dir: &std::path::Path) -> ytmapi::Api {
-    ytmapi::Api::new(data_dir, std::sync::Arc::new(vault::DesktopVault(data_dir.to_owned())), Arc::new(proxy::DesktopProxy))
 }

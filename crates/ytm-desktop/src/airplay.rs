@@ -9,6 +9,7 @@
 //! Lossless and sends them over RTP. The speaker plays each packet `LATENCY` after it's
 //! sent, which `AudioStatus::latency` accounts for.
 
+use ytm_core::tr;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};

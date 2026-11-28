@@ -4,6 +4,7 @@
 //! another app, or a game). When it paused our own playback to listen, what it found plays
 //! instead.
 
+use ytm_core::tr;
 use std::time::Duration;
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId, pos2};

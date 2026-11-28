@@ -422,7 +422,7 @@ mod tests {
     /// version must be read again before this is changed.
     #[test]
     fn appindicator_names_are_from_the_locked_version() {
-        let lock: Vec<&str> = include_str!("../Cargo.lock").lines().map(str::trim).collect();
+        let lock: Vec<&str> = include_str!("../../../Cargo.lock").lines().map(str::trim).collect();
         let versions: Vec<&str> = lock.windows(2).filter(|w| w[0] == "name = \"libappindicator-sys\"").map(|w| w[1]).collect();
         assert_eq!(versions, ["version = \"0.9.0\""]);
     }

@@ -947,13 +947,13 @@ pub mod icon {
 /// Latin (with Vietnamese), Greek and Cyrillic, so those scripts never fall back to
 /// another font letter by letter.
 const INTER: [&[u8]; 5] = [
-    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
-    include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/Inter-ExtraBold.ttf"),
-    include_bytes!("../assets/fonts/Inter-Medium.ttf"),
-    include_bytes!("../assets/fonts/Inter-Light.ttf"),
+    include_bytes!("../../../assets/fonts/Inter-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf"),
+    include_bytes!("../../../assets/fonts/Inter-ExtraBold.ttf"),
+    include_bytes!("../../../assets/fonts/Inter-Medium.ttf"),
+    include_bytes!("../../../assets/fonts/Inter-Light.ttf"),
 ];
-const LUCIDE: &[u8] = include_bytes!("../assets/fonts/lucide.ttf");
+const LUCIDE: &[u8] = include_bytes!("../../../assets/fonts/lucide.ttf");
 
 /// Lyric typefaces used by theme presets (all SIL OFL 1.1), as static
 /// regular / semibold / bold instances. They cover Latin only (their upstream has no
@@ -962,32 +962,32 @@ const LUCIDE: &[u8] = include_bytes!("../assets/fonts/lucide.ttf");
 /// that instead of shipping a weight nothing draws.
 const LYRIC_FONTS: &[(&str, [&[u8]; 5])] = &[
     ("dmsans", [
-        include_bytes!("../assets/fonts/DMSans-Regular.ttf"),
-        include_bytes!("../assets/fonts/DMSans-SemiBold.ttf"),
-        include_bytes!("../assets/fonts/DMSans-Bold.ttf"),
-        include_bytes!("../assets/fonts/DMSans-Medium.ttf"),
-        include_bytes!("../assets/fonts/DMSans-Regular.ttf"),
+        include_bytes!("../../../assets/fonts/DMSans-Regular.ttf"),
+        include_bytes!("../../../assets/fonts/DMSans-SemiBold.ttf"),
+        include_bytes!("../../../assets/fonts/DMSans-Bold.ttf"),
+        include_bytes!("../../../assets/fonts/DMSans-Medium.ttf"),
+        include_bytes!("../../../assets/fonts/DMSans-Regular.ttf"),
     ]),
     ("googlesansflex", [
-        include_bytes!("../assets/fonts/GoogleSansFlex-Regular.ttf"),
-        include_bytes!("../assets/fonts/GoogleSansFlex-SemiBold.ttf"),
-        include_bytes!("../assets/fonts/GoogleSansFlex-Bold.ttf"),
-        include_bytes!("../assets/fonts/GoogleSansFlex-Medium.ttf"),
-        include_bytes!("../assets/fonts/GoogleSansFlex-Regular.ttf"),
+        include_bytes!("../../../assets/fonts/GoogleSansFlex-Regular.ttf"),
+        include_bytes!("../../../assets/fonts/GoogleSansFlex-SemiBold.ttf"),
+        include_bytes!("../../../assets/fonts/GoogleSansFlex-Bold.ttf"),
+        include_bytes!("../../../assets/fonts/GoogleSansFlex-Medium.ttf"),
+        include_bytes!("../../../assets/fonts/GoogleSansFlex-Regular.ttf"),
     ]),
     ("figtree", [
-        include_bytes!("../assets/fonts/Figtree-Regular.ttf"),
-        include_bytes!("../assets/fonts/Figtree-SemiBold.ttf"),
-        include_bytes!("../assets/fonts/Figtree-ExtraBold.ttf"),
-        include_bytes!("../assets/fonts/Figtree-Medium.ttf"),
-        include_bytes!("../assets/fonts/Figtree-Regular.ttf"),
+        include_bytes!("../../../assets/fonts/Figtree-Regular.ttf"),
+        include_bytes!("../../../assets/fonts/Figtree-SemiBold.ttf"),
+        include_bytes!("../../../assets/fonts/Figtree-ExtraBold.ttf"),
+        include_bytes!("../../../assets/fonts/Figtree-Medium.ttf"),
+        include_bytes!("../../../assets/fonts/Figtree-Regular.ttf"),
     ]),
     ("instrumentsans", [
-        include_bytes!("../assets/fonts/InstrumentSans-Regular.ttf"),
-        include_bytes!("../assets/fonts/InstrumentSans-SemiBold.ttf"),
-        include_bytes!("../assets/fonts/InstrumentSans-SemiBold.ttf"),
-        include_bytes!("../assets/fonts/InstrumentSans-Medium.ttf"),
-        include_bytes!("../assets/fonts/InstrumentSans-Regular.ttf"),
+        include_bytes!("../../../assets/fonts/InstrumentSans-Regular.ttf"),
+        include_bytes!("../../../assets/fonts/InstrumentSans-SemiBold.ttf"),
+        include_bytes!("../../../assets/fonts/InstrumentSans-SemiBold.ttf"),
+        include_bytes!("../../../assets/fonts/InstrumentSans-Medium.ttf"),
+        include_bytes!("../../../assets/fonts/InstrumentSans-Regular.ttf"),
     ]),
 ];
 

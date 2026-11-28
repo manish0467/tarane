@@ -1,6 +1,7 @@
 //! The command palette (Ctrl+K, Cmd+K on macOS): pages, settings, playlists and actions,
 //! found by typing a few letters of them.
 
+use ytm_core::tr;
 use egui::{Align2, Key, Modifiers, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
 
 use crate::model::{Target, Thumb};

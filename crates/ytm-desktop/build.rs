@@ -1,6 +1,6 @@
 // Embed the app icon into the Windows executable (Explorer, taskbar, shortcuts).
 fn main() {
-    println!("cargo:rerun-if-changed=assets/icon/icon.ico");
+    println!("cargo:rerun-if-changed=../../assets/icon/icon.ico");
     theme_covers();
     theme_presets();
     // Recognize song's Core Audio tap is macOS 14.2 on: weakly, so the app still starts on
@@ -10,7 +10,9 @@ fn main() {
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         winresource::WindowsResource::new()
-            .set_icon("assets/icon/icon.ico")
+            .set("ProductName", "ytm-rs")
+            .set("FileDescription", "ytm-rs")
+            .set_icon("../../assets/icon/icon.ico")
             .set_manifest(MANIFEST)
             .compile()
             .expect("failed to embed Windows icon");
@@ -31,7 +33,7 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 
 // Embed every theme (assets/themes/presets/<id>.json) as a table of id and text.
 fn theme_presets() {
-    let dir = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("assets/themes/presets");
+    let dir = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/themes/presets");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut entries: Vec<_> = std::fs::read_dir(&dir)
         .map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect())
@@ -50,7 +52,7 @@ fn theme_presets() {
 // Embed every theme preset's cover thumbnail (assets/themes/covers/<id>.jpg) as a
 // table the settings page looks up by preset id.
 fn theme_covers() {
-    let dir = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("assets/themes/covers");
+    let dir = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/themes/covers");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut entries: Vec<_> = std::fs::read_dir(&dir)
         .map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jpg")).collect())

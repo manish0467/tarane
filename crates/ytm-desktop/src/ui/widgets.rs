@@ -1,6 +1,7 @@
 //! Reusable, hand-painted widgets. Everything custom-painted gets an accessible name
 //! (`named`), so screen readers and UI Automation can see and invoke it.
 
+use ytm_core::tr;
 use egui::{Align2, Color32, CornerRadius, Pos2, Rect, Response, Sense, Ui, Vec2, pos2, vec2};
 
 use super::Action;
@@ -2637,7 +2638,7 @@ mod time_tests {
         let ctx = egui::Context::default();
         // Inter, the app's own font, whose figures are proportional unless asked otherwise.
         let mut fonts = egui::FontDefinitions::default();
-        fonts.font_data.insert("inter".into(), std::sync::Arc::new(egui::FontData::from_static(include_bytes!("../../assets/fonts/Inter-Regular.ttf"))));
+        fonts.font_data.insert("inter".into(), std::sync::Arc::new(egui::FontData::from_static(include_bytes!("../../../../assets/fonts/Inter-Regular.ttf"))));
         fonts.families.insert(egui::FontFamily::Proportional, vec!["inter".into()]);
         ctx.set_fonts(fonts);
         // Nothing paints these frames: their texture uploads are let go on purpose.

@@ -21,14 +21,14 @@ pub struct Variant {
 
 macro_rules! variant {
     ($id:literal, $label:expr) => {
-        Variant { id: $id, label: $label, ico: include_bytes!(concat!("../assets/icon/variants/", $id, ".ico")), badge: include_bytes!(concat!("../site/badge/", $id, ".png")) }
+        Variant { id: $id, label: $label, ico: include_bytes!(concat!("../../../assets/icon/variants/", $id, ".ico")), badge: include_bytes!(concat!("../../../site/badge/", $id, ".png")) }
     };
 }
 
 pub const CLASSIC: &str = "classic";
 
 pub static ALL: &[Variant] = &[
-    Variant { id: CLASSIC, label: || crate::tr!("settings-app-icon-classic"), ico: include_bytes!("../assets/icon/icon.ico"), badge: include_bytes!("../site/badge/classic.png") },
+    Variant { id: CLASSIC, label: || crate::tr!("settings-app-icon-classic"), ico: include_bytes!("../../../assets/icon/icon.ico"), badge: include_bytes!("../../../site/badge/classic.png") },
     variant!("official", || "YT Music"),
     variant!("smilering", || crate::tr!("settings-app-icon-smile-ring")),
     variant!("gear", || crate::tr!("settings-app-icon-rust-gear")),

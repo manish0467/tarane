@@ -1,53 +1,52 @@
 [package]
+name = "ytm-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+
+[[bin]]
 name = "ytm-rs"
-version = "0.4.0"
-edition = "2024"
-license = "GPL-3.0-only"
-repository = "https://github.com/grapedjuice/ytm-rs"
-description = "Native YouTube Music client"
+path = "src/main.rs"
 
 [dependencies]
-anyhow = "1.0.104"
-base64 = "0.22.1"
+ytm-core = { path = "../ytm-core", features = ["native-tls"] }
+anyhow.workspace = true
+base64.workspace = true
 bytes = "1.12.1"
-crossbeam-channel = "0.5.17"
+crossbeam-channel.workspace = true
 directories = "6.0.0"
 discord-rich-presence = "1.1.0"
 eframe = { version = "0.37", default-features = false, features = ["glow", "wgpu_no_default_features", "default_fonts", "system_fonts", "links", "clipboard", "accesskit", "persistence", "wayland", "x11"] }
 egui = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
-futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
+futures-util.workspace = true
 egui_extras = { version = "0.37.0", default-features = false, features = ["image"] }
-env_logger = { version = "0.11.11", default-features = false, features = ["humantime"] }
+env_logger.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
-localzone = "0.3.1"
-log = "0.4.34"
+log.workspace = true
 memmap2 = "0.9.11"
 raw-window-handle = "0.6"
-reqwest = { version = "0.12", default-features = false, features = ["default-tls", "gzip", "json", "socks"] }
+reqwest.workspace = true
 rodio = { version = "0.22.2", default-features = false, features = ["playback", "symphonia-aac", "symphonia-isomp4", "symphonia-mp3"] }
-rquickjs = "0.14.0"
-roxmltree = "0.21.1"
-serde = { version = "1.0.229", features = ["derive"] }
+serde.workspace = true
 skrifa = "0.44.0"
 # Music videos: YouTube's H.264, decoded on the CPU. Built from source; faster with nasm installed.
 openh264 = "0.8"
-sha1 = "0.10.7"
-sha2 = "0.10.9"
-hmac = "0.12.1"
-serde_json = "1.0.151"
+sha1.workspace = true
+sha2.workspace = true
+serde_json.workspace = true
 souvlaki = "0.8.3"
 tao = "0.37.1"
-tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+tokio.workspace = true
 wry = "0.57.0"
 rfd = "0.17.2"
 tray-icon = "0.26.1"
-url = "2.5.8"
+url.workspace = true
 # The opt-in renderer: Vulkan, Metal on macOS (renderer.rs).
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "metal"] }
-tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "native-tls"] }
-mp4ameta = "0.13.0"
-md-5 = "0.10"
-unicode-normalization = "0.1.26"
+tokio-tungstenite.workspace = true
+unicode-normalization.workspace = true
 symphonia = { version = "0.5.5", default-features = false, features = ["mkv", "aac"] }
 mpeg2ts-reader = "0.18.2"
 rusty-opus = "1.0.2"
@@ -56,10 +55,6 @@ unicode-bidi = "0.3"
 unicode-segmentation = "1.13.3"
 # System-wide media shortcuts (hotkeys.rs).
 global-hotkey = "0.9"
-# The interface in the listener's language, from locales/, built in (i18n.rs).
-fluent-templates = "0.15.1"
-# The system's languages, for the default one.
-sys-locale = "0.3.2"
 # Node.js for yt-dlp, fetched when a song first needs it (node.rs): the binary out of
 # nodejs.org's .zip (Windows) or .tar.xz (macOS, Linux).
 zip = { version = "9.8.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
@@ -76,11 +71,8 @@ chacha20poly1305 = "0.10.1"
 getrandom = "0.3.4"
 # AirPlay 2's requests and answers are binary plists (airplay/ap2.rs).
 plist = "1.10.4"
-
-# Recognize song (recognize/): Shazam's signature, and its request's IDs.
-realfft = "3.5"
-crc32fast = "1.5.2"
-uuid = { version = "1.27", features = ["v4"] }
+realfft.workspace = true
+uuid.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # Windows Credential Manager, for the Google and Spotify sign-ins.
@@ -111,43 +103,11 @@ cpal = "0.18.2"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-[profile.release]
-opt-level = 3
-lto = "fat"
-codegen-units = 1
-strip = true
-# Unwind, not abort: a panic while handling one request (in a library or a parser)
-# must fail that request, not close the app.
-panic = "unwind"
-
-# Keep debug builds usable: optimize dependencies (decoders, egui) even in dev.
-[profile.dev.package."*"]
-opt-level = 2
-
 [dev-dependencies]
+ytm-core = { path = "../ytm-core", features = ["test-support"] }
 egui_system_font_provider = "0.37.0"
 # Paused time: a stalled download's 20 s pass at once in tests.
 tokio = { version = "1.53.2", features = ["test-util"] }
 
 [build-dependencies]
 winresource = "0.1.31"
-
-# egui's text layout with one change for right-to-left text (#141): see the ytm-rs notes
-# in vendor/epaint/src/text/text_layout.rs.
-# souvlaki with its Linux media controls sending changes as they happen, not one a
-# second (#144): see the ytm-rs notes in vendor/souvlaki/src/platform/mpris/dbus/controls.rs.
-# They also show and set shuffle and repeat (MPRIS Shuffle and LoopStatus): see the ytm-rs
-# notes in vendor/souvlaki/src/lib.rs and vendor/souvlaki/src/platform/mpris/dbus/interfaces.rs.
-# winit with X11 windows taking a scale that changes after they open (#208) and Windows
-# throttling move repaints (~30 fps) and skipping duplicate resize paints in the size/move
-# loop so dragging and resizing run at the monitor's refresh rate without freezing video:
-# see the ytm-rs notes in vendor/winit/src/platform_impl/linux/x11/window.rs and
-# vendor/winit/src/platform_impl/windows/event_loop.rs.
-# The X11 backend also requests saved window positions explicitly on KWin so the
-# full window's size doesn't constrain where the mini player can go.
-# It also hears the X11 settings that come after it connects, and takes the cursor size
-# from them (#326): see the ytm-rs notes in vendor/winit/src/platform_impl/linux/x11/xdisplay.rs.
-[patch.crates-io]
-epaint = { path = "vendor/epaint" }
-souvlaki = { path = "vendor/souvlaki" }
-winit = { path = "vendor/winit" }

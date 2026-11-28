@@ -1,5 +1,6 @@
 //! Dialogs: new and edited playlists, collaborators, confirmations, and their parts.
 
+use ytm_core::tr;
 use egui::{Color32, Ui};
 
 use crate::backend::{CoverChange, Req};
