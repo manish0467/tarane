@@ -38,6 +38,12 @@ strip = true
 # must fail that request, not close the app.
 panic = "unwind"
 
+[profile.android-dev]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+debug = false
+
 # Keep debug builds usable: optimize dependencies (decoders, egui) even in dev.
 [profile.dev.package."*"]
 opt-level = 2
