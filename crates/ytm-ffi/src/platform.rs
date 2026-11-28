@@ -95,7 +95,7 @@ pub(crate) struct Proxy {
 enum HttpRoute {
     Off,
     System,
-    Custom(reqwest::Proxy),
+    Custom(Box<reqwest::Proxy>),
 }
 
 impl HttpRoute {
@@ -104,7 +104,7 @@ impl HttpRoute {
         match self {
             Self::Off => builder.no_proxy(),
             Self::System => builder,
-            Self::Custom(proxy) => builder.no_proxy().proxy(proxy.clone()),
+            Self::Custom(proxy) => builder.no_proxy().proxy(proxy.as_ref().clone()),
         }
     }
 }
@@ -116,7 +116,7 @@ impl Proxy {
             ProxyRoute::System => HttpRoute::System,
             ProxyRoute::Custom { url } => {
                 let proxy = reqwest::Proxy::all(url).map_err(|_| YtmError::InvalidArgument)?;
-                HttpRoute::Custom(proxy)
+                HttpRoute::Custom(Box::new(proxy))
             }
         };
         let client = policy
