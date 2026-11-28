@@ -304,6 +304,7 @@ pub fn plain_words(l: &Lyrics) -> String {
 // ------------------------------------------------------------------- API client
 
 pub struct Client {
+    web: std::sync::Arc<dyn crate::platform::WebChallenge>,
     http: reqwest::Client,
     jwt_file: PathBuf,
     webview_profile: PathBuf,
@@ -330,10 +331,11 @@ pub struct Query<'a> {
 }
 
 impl Client {
-    pub fn new(http: reqwest::Client, dirs: &dyn crate::platform::DataDirs) -> Self {
+    pub fn new(http: reqwest::Client, dirs: &dyn crate::platform::DataDirs, web: std::sync::Arc<dyn crate::platform::WebChallenge>) -> Self {
         let jwt_file = dirs.data().join("lyrics_jwt");
         let cached = std::fs::read_to_string(&jwt_file).ok().filter(|t| jwt_seconds_left(t) > 3600);
         Self {
+            web,
             http,
             jwt_file,
             webview_profile: dirs.cache().join("webview-lyrics"),
@@ -459,7 +461,8 @@ impl Client {
             anyhow::bail!("lyrics verification failed recently; retrying later");
         }
         let profile = self.webview_profile.clone();
-        let turnstile = match tokio::task::spawn_blocking(move || crate::turnstile::obtain(profile)).await? {
+        let web = self.web.clone();
+        let turnstile = match tokio::task::spawn_blocking(move || web.turnstile(profile)).await? {
             Ok(t) => t,
             Err(e) => {
                 *self.challenge_failed.lock().unwrap() = Some(std::time::Instant::now());

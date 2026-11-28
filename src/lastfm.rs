@@ -119,7 +119,7 @@ fn is_current(st: &State, session: &Arc<Session>) -> bool {
 
 /// Ask the user to allow ytm-rs on last.fm (in their browser) and wait until they do.
 /// Returns the account name.
-pub async fn sign_in(http: &reqwest::Client) -> anyhow::Result<String> {
+pub async fn sign_in(http: &reqwest::Client, open_browser: impl FnOnce(&str)) -> anyhow::Result<String> {
     let token = call(http, "auth.getToken", &[], None, false).await?;
     let token = token["token"].as_str().ok_or_else(|| anyhow::anyhow!("no token from Last.fm"))?.to_owned();
     open_browser(&format!("https://www.last.fm/api/auth/?api_key={API_KEY}&token={token}"));
@@ -324,20 +324,6 @@ async fn call(http: &reqwest::Client, method: &str, params: &[(&str, &str)], sk:
         return Err(ApiError(code, v["message"].as_str().unwrap_or_default().to_owned()).into());
     }
     Ok(v)
-}
-
-fn open_browser(url: &str) {
-    #[cfg(windows)]
-    unsafe {
-        use windows::Win32::UI::Shell::ShellExecuteW;
-        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        use windows::core::{HSTRING, w};
-        ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL);
-    }
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(url).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
 #[cfg(test)]

@@ -673,6 +673,7 @@ pub struct Backend {
     api: Arc<ytmapi::Api>,
     secrets: Arc<dyn crate::platform::SecretStore>,
     proxy: Arc<dyn crate::platform::ProxyConfig>,
+    web: Arc<dyn crate::platform::WebChallenge>,
     tx: Sender<Resp>,
     audio: AudioHandle,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -712,6 +713,7 @@ impl Backend {
         dirs: &dyn crate::platform::DataDirs,
         secrets: Arc<dyn crate::platform::SecretStore>,
         proxy: Arc<dyn crate::platform::ProxyConfig>,
+        web: Arc<dyn crate::platform::WebChallenge>,
         tx: Sender<Resp>,
         audio: AudioHandle,
         wake: Arc<dyn Fn() + Send + Sync>,
@@ -725,7 +727,7 @@ impl Backend {
         std::fs::create_dir_all(&data_dir)?;
         ytdlp::remove_leftover_cookies(&data_dir);
         let http = proxy.http();
-        let lyrics = Arc::new(lyrics::Client::new(http.clone(), dirs));
+        let lyrics = Arc::new(lyrics::Client::new(http.clone(), dirs, web.clone()));
         let translate = Arc::new(crate::translate::Client::new(http, &data_dir));
         let jsc = Arc::new(jsc::Solver::new(&data_dir));
         let api = Arc::new(ytmapi::Api::new(&data_dir, secrets.clone(), proxy.clone()));
@@ -734,7 +736,7 @@ impl Backend {
         {
             log::warn!("proxy relay: {e:#}");
         }
-        let backend = Self { rt: Arc::new(rt), api, secrets, proxy, tx, audio, wake, prefetched: Default::default(), staged: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), backup_stream: Default::default(), clean: Default::default(), visionos_hls: Default::default(), songs: Default::default(), batch: Default::default() };
+        let backend = Self { rt: Arc::new(rt), api, secrets, proxy, web, tx, audio, wake, prefetched: Default::default(), staged: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), backup_stream: Default::default(), clean: Default::default(), visionos_hls: Default::default(), songs: Default::default(), batch: Default::default() };
         backend.keep_signed_in();
         Ok(backend)
     }
@@ -819,7 +821,8 @@ impl Backend {
         self.api.sign_out();
         *self.premium.lock().await = Err(None);
         let profile = self.login_profile();
-        let _ = tokio::task::spawn_blocking(move || crate::login::forget(&profile)).await;
+        let web = self.web.clone();
+        let _ = tokio::task::spawn_blocking(move || web.forget_sign_in(&profile)).await;
     }
 
     pub fn secrets(&self) -> Arc<dyn crate::platform::SecretStore> {
@@ -828,6 +831,10 @@ impl Backend {
 
     pub fn proxy(&self) -> Arc<dyn crate::platform::ProxyConfig> {
         self.proxy.clone()
+    }
+
+    pub fn web(&self) -> Arc<dyn crate::platform::WebChallenge> {
+        self.web.clone()
     }
 
     pub fn api(&self) -> Arc<ytmapi::Api> {
@@ -1640,7 +1647,8 @@ impl Backend {
         // cookies, and opening it again would show Google the old ones, which it treats
         // as stolen and signs the session out. Keep only the app's copy.
         let profile = self.login_profile();
-        let _ = tokio::task::spawn_blocking(move || crate::login::forget(&profile)).await;
+        let web = self.web.clone();
+        let _ = tokio::task::spawn_blocking(move || web.forget_sign_in(&profile)).await;
         Ok(())
     }
 

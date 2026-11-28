@@ -16,14 +16,7 @@ use tao::platform::run_return::EventLoopExtRunReturn;
 use tao::window::WindowBuilder;
 use wry::{PageLoadEvent, WebContext, WebViewBuilder};
 
-/// Which sign-in.
-#[derive(Clone, Copy)]
-pub enum Site {
-    /// youtube.com, for YouTube Music.
-    Google,
-    /// open.spotify.com, for the Spotify transfer.
-    Spotify,
-}
+use crate::platform::{SignInOutcome as Outcome, SignInSite as Site, WebChallenge};
 
 impl Site {
     fn flag(self) -> &'static str {
@@ -64,13 +57,6 @@ impl Site {
     }
 }
 
-pub enum Outcome {
-    /// Google: the `Cookie` header value for youtube.com. Spotify: the `sp_dc` cookie's value.
-    Cookie(String),
-    Cancelled,
-    Failed(String),
-}
-
 /// Safari's user agent (macOS always reports 10_15_7 here, whatever the version).
 #[cfg(target_os = "macos")]
 const SAFARI_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
@@ -80,7 +66,7 @@ pub const FLAG: &str = "--login";
 pub const SPOTIFY_FLAG: &str = "--login-spotify";
 
 /// Show the sign-in window in a child process; `done` is called exactly once.
-pub fn spawn(site: Site, profile_dir: PathBuf, done: impl FnOnce(Outcome) + Send + 'static) {
+fn spawn(site: Site, profile_dir: PathBuf, done: impl FnOnce(Outcome) + Send + 'static) {
     std::thread::Builder::new()
         .name("login".into())
         .spawn(move || {
@@ -113,6 +99,22 @@ pub fn spawn(site: Site, profile_dir: PathBuf, done: impl FnOnce(Outcome) + Send
             })
         })
         .expect("spawn login thread");
+}
+
+pub struct DesktopWebChallenge;
+
+impl WebChallenge for DesktopWebChallenge {
+    fn sign_in(&self, site: Site, profile: PathBuf, done: Box<dyn FnOnce(Outcome) + Send>) {
+        spawn(site, profile, done);
+    }
+
+    fn forget_sign_in(&self, profile: &std::path::Path) {
+        forget(profile);
+    }
+
+    fn turnstile(&self, profile: PathBuf) -> anyhow::Result<String> {
+        crate::turnstile::obtain(profile)
+    }
 }
 
 /// For a webview window's process. WebKitGTK's DMA-BUF renderer draws nothing at all
@@ -175,7 +177,7 @@ fn domain_matches(host: &str, domain: &str) -> bool {
 /// Delete the webview profile so the next sign-in starts fresh (on sign-out, and after
 /// signing in). The browser processes can hold its files for a moment after the
 /// window closes, so it tries again for a few seconds; blocks meanwhile.
-pub fn forget(profile_dir: &std::path::Path) {
+fn forget(profile_dir: &std::path::Path) {
     for tries in 1..=10 {
         match std::fs::remove_dir_all(profile_dir) {
             Ok(()) => return,
@@ -270,6 +272,20 @@ fn run(site: Site, profile_dir: PathBuf) -> anyhow::Result<Outcome> {
     });
     drop(webview);
     Ok(outcome)
+}
+
+pub fn open_browser(url: &str) {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        use windows::core::{HSTRING, w};
+        ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL);
+    }
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
 #[cfg(test)]

@@ -218,6 +218,7 @@ pub struct Transfer {
     data_dir: PathBuf,
     secrets: Arc<dyn crate::platform::SecretStore>,
     proxy: Arc<dyn crate::platform::ProxyConfig>,
+    web: Arc<dyn crate::platform::WebChallenge>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -243,7 +244,7 @@ struct Saved {
 const SAVED_VERSION: u32 = 1;
 
 impl Transfer {
-    pub fn new(data_dir: &Path, secrets: Arc<dyn crate::platform::SecretStore>, proxy: Arc<dyn crate::platform::ProxyConfig>, wake: Arc<dyn Fn() + Send + Sync>) -> Arc<Self> {
+    pub fn new(data_dir: &Path, secrets: Arc<dyn crate::platform::SecretStore>, proxy: Arc<dyn crate::platform::ProxyConfig>, web: Arc<dyn crate::platform::WebChallenge>, wake: Arc<dyn Fn() + Send + Sync>) -> Arc<Self> {
         let this = Arc::new(Self {
             job: Mutex::new(None),
             account: Mutex::new(if secrets.get(VAULT).is_some() { Account::Unknown } else { Account::SignedOut }),
@@ -257,6 +258,7 @@ impl Transfer {
             data_dir: data_dir.to_owned(),
             secrets,
             proxy,
+            web,
             wake,
         });
         *this.resumable.lock().unwrap() = this.find_resumable();
@@ -301,7 +303,7 @@ impl Transfer {
             None => {
                 self.account_gen.fetch_add(1, Ordering::Relaxed);
                 self.secrets.delete(VAULT);
-                crate::login::forget(&self.spotify_profile());
+                self.web.forget_sign_in(&self.spotify_profile());
                 *self.account.lock().unwrap() = Account::SignedOut;
             }
         }

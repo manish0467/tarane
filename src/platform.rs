@@ -1,7 +1,7 @@
 //! Services provided by the app hosting the music core.
 
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 pub trait SecretStore: Send + Sync {
@@ -26,4 +26,24 @@ pub trait ProxyConfig: Send + Sync {
     fn can_switch_exit(&self) -> bool;
     fn new_circuit(&self, available: ExitCheck) -> ProxyFuture<'_, bool>;
     fn connect<'a>(&'a self, host: &'a str, port: u16) -> ProxyFuture<'a, anyhow::Result<tokio::net::TcpStream>>;
+}
+
+#[derive(Clone, Copy)]
+pub enum SignInSite {
+    Google,
+    Spotify,
+}
+
+pub enum SignInOutcome {
+    /// Google's Cookie header or Spotify's sp_dc value.
+    Cookie(String),
+    Cancelled,
+    Failed(String),
+}
+
+pub trait WebChallenge: Send + Sync {
+    fn sign_in(&self, site: SignInSite, profile: PathBuf, done: Box<dyn FnOnce(SignInOutcome) + Send>);
+    fn forget_sign_in(&self, profile: &Path);
+    /// Runs the verification page synchronously. Call from a blocking thread.
+    fn turnstile(&self, profile: PathBuf) -> anyhow::Result<String>;
 }

@@ -104,11 +104,11 @@ fn main() -> eframe::Result {
             i18n::init(language.as_deref());
         }
         if flag == login::FLAG {
-            login::child_main(login::Site::Google, dir.into());
+            login::child_main(platform::SignInSite::Google, dir.into());
             return Ok(());
         }
         if flag == login::SPOTIFY_FLAG {
-            login::child_main(login::Site::Spotify, dir.into());
+            login::child_main(platform::SignInSite::Spotify, dir.into());
             return Ok(());
         }
         if flag == turnstile::FLAG {
@@ -252,7 +252,7 @@ fn main() -> eframe::Result {
 
             let data_dir = data_dir();
             let (resp_tx, resp_rx) = unbounded();
-            let backend = backend::Backend::new(desktop_dirs::active(), Arc::new(vault::DesktopVault(data_dir)), Arc::new(proxy::DesktopProxy), resp_tx, audio.clone(), Arc::new(wake))?;
+            let backend = backend::Backend::new(desktop_dirs::active(), Arc::new(vault::DesktopVault(data_dir)), Arc::new(proxy::DesktopProxy), Arc::new(login::DesktopWebChallenge), resp_tx, audio.clone(), Arc::new(wake))?;
 
             egui_extras::install_image_loaders(&ctx);
             ctx.add_bytes_loader(Arc::new(images::HttpImages::new(backend.clone())));

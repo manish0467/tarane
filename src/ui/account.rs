@@ -55,15 +55,15 @@ impl App {
             return;
         }
         let (backend, ctx) = (self.backend.clone(), ctx.clone());
-        crate::login::spawn(crate::login::Site::Spotify, xfer.spotify_profile(), move |outcome| {
+        self.backend.web().sign_in(crate::platform::SignInSite::Spotify, xfer.spotify_profile(), Box::new(move |outcome| {
             match outcome {
-                crate::login::Outcome::Cookie(c) => xfer.set_cookie(Some(c), backend.runtime_handle()),
-                crate::login::Outcome::Cancelled => {}
-                crate::login::Outcome::Failed(e) => backend.report_error(crate::tr!("login-spotify-failed", error = e.as_str())),
+                crate::platform::SignInOutcome::Cookie(c) => xfer.set_cookie(Some(c), backend.runtime_handle()),
+                crate::platform::SignInOutcome::Cancelled => {}
+                crate::platform::SignInOutcome::Failed(e) => backend.report_error(crate::tr!("login-spotify-failed", error = e.as_str())),
             }
             xfer.signing_in.store(false, Ordering::Relaxed);
             ctx.request_repaint();
-        });
+        }));
     }
 
     pub(super) fn start_sign_in(&self, ctx: &egui::Context) {
@@ -71,15 +71,15 @@ impl App {
             return;
         }
         let (backend, busy, ctx) = (self.backend.clone(), self.signing_in.clone(), ctx.clone());
-        crate::login::spawn(crate::login::Site::Google, self.backend.login_profile(), move |outcome| {
+        self.backend.web().sign_in(crate::platform::SignInSite::Google, self.backend.login_profile(), Box::new(move |outcome| {
             match outcome {
-                crate::login::Outcome::Cookie(c) => backend.request(Req::SetCookie(c)),
-                crate::login::Outcome::Cancelled => {}
-                crate::login::Outcome::Failed(e) => backend.report_error(crate::tr!("login-failed", error = e.as_str())),
+                crate::platform::SignInOutcome::Cookie(c) => backend.request(Req::SetCookie(c)),
+                crate::platform::SignInOutcome::Cancelled => {}
+                crate::platform::SignInOutcome::Failed(e) => backend.report_error(crate::tr!("login-failed", error = e.as_str())),
             }
             busy.store(false, Ordering::Relaxed);
             ctx.request_repaint();
-        });
+        }));
     }
 }
 
