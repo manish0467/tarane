@@ -1,7 +1,7 @@
 //! Shared audio source selection and player requests.
 
-use std::future::Future;
 use crate::{innertube, jsc, webmusic, ytmapi};
+use std::future::Future;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Source {
@@ -22,19 +22,43 @@ pub trait ResolverHost: Sync {
 
     fn api(&self) -> &ytmapi::Api;
     fn solver(&self) -> &jsc::Solver;
-    fn http(&self) -> reqwest::Client { self.api().http() }
+    fn http(&self) -> reqwest::Client {
+        self.api().http()
+    }
     fn warm_signed_in(&self);
     fn known_not_premium(&self) -> bool;
     fn is_premium(&self, session: &webmusic::Session) -> impl Future<Output = bool> + Send;
-    fn resolve_from(&self, source: Source, video_id: &str, opus: bool) -> impl Future<Output = anyhow::Result<Self::Stream>> + Send;
-    fn account_fallback(&self, session: &webmusic::Session, video_id: &str, best: bool, error: anyhow::Error) -> impl Future<Output = anyhow::Result<(Source, Self::Stream)>> + Send;
-    fn unavailable_fallback(&self, session: &webmusic::Session, video_id: &str, best: bool) -> impl Future<Output = anyhow::Result<(Source, Self::Stream)>> + Send;
+    fn resolve_from(
+        &self,
+        source: Source,
+        video_id: &str,
+        opus: bool,
+    ) -> impl Future<Output = anyhow::Result<Self::Stream>> + Send;
+    fn account_fallback(
+        &self,
+        session: &webmusic::Session,
+        video_id: &str,
+        best: bool,
+        error: anyhow::Error,
+    ) -> impl Future<Output = anyhow::Result<(Source, Self::Stream)>> + Send;
+    fn unavailable_fallback(
+        &self,
+        session: &webmusic::Session,
+        video_id: &str,
+        best: bool,
+    ) -> impl Future<Output = anyhow::Result<(Source, Self::Stream)>> + Send;
 
     /// Find a stream URL, trying the fastest source that can play the song. `best`
     /// (downloads) takes the high quality stream whatever the setting, and waits for
     /// the solver it needs. Playback takes Opus where there is one (Premium's 774 at
     /// ~256 kbps, else 251); downloads stay AAC, which saves as a tagged .m4a.
-    fn resolve(&self, video_id: &str, best: bool, high_quality: bool, prefer_hls: bool) -> impl Future<Output = anyhow::Result<(Source, Self::Stream)>> + Send {
+    fn resolve(
+        &self,
+        video_id: &str,
+        best: bool,
+        high_quality: bool,
+        prefer_hls: bool,
+    ) -> impl Future<Output = anyhow::Result<(Source, Self::Stream)>> + Send {
         async move {
             let hq = best || high_quality;
             if best
@@ -65,17 +89,24 @@ pub trait ResolverHost: Sync {
                     // Not fatal: the usual 128 kbps stream still plays.
                     Err(e) => {
                         web_refused = e.downcast_ref::<innertube::Refused>().is_some();
-                        log::warn!("high quality stream failed for {video_id} ({e:#}); using standard quality");
+                        log::warn!(
+                            "high quality stream failed for {video_id} ({e:#}); using standard quality"
+                        );
                     }
                 }
             }
             // Downloads stay on the file stream: they're saved as the .m4a it is.
             if !best && prefer_hls {
-                match self.resolve_from(Source::VisionOsHls, video_id, false).await {
+                match self
+                    .resolve_from(Source::VisionOsHls, video_id, false)
+                    .await
+                {
                     Ok(s) => return Ok((Source::VisionOsHls, s)),
                     // The signed-in paths below take it.
                     Err(e) if needs_account(&e) => {}
-                    Err(e) => log::warn!("HLS stream failed for {video_id} ({e:#}); trying the file stream"),
+                    Err(e) => log::warn!(
+                        "HLS stream failed for {video_id} ({e:#}); trying the file stream"
+                    ),
                 }
             }
             match self.resolve_from(Source::VisionOs, video_id, !best).await {
@@ -83,11 +114,16 @@ pub trait ResolverHost: Sync {
                 // Age-restricted or Premium-only: only signed-in web players get it.
                 Err(e) if needs_account(&e) => {
                     log::info!("{video_id} needs a signed-in player ({e:#})");
-                    let session = self.api().account().ok_or_else(|| anyhow::anyhow!("sign in to play this song"))?;
+                    let session = self
+                        .api()
+                        .account()
+                        .ok_or_else(|| anyhow::anyhow!("sign in to play this song"))?;
                     if self.is_premium(&session).await {
                         match self.resolve_from(Source::WebMusic, video_id, !best).await {
                             Ok(s) => return Ok((Source::WebMusic, s)),
-                            Err(e) => log::warn!("web music player failed ({e:#}); trying the host fallback"),
+                            Err(e) => log::warn!(
+                                "web music player failed ({e:#}); trying the host fallback"
+                            ),
                         }
                     }
                     self.account_fallback(&session, video_id, best, e).await
@@ -96,7 +132,9 @@ pub trait ResolverHost: Sync {
                 // user is (#373), and an episode of a podcast added by RSS. The signed-in web
                 // player gets one try: it may play the first two, and has the episode's feed.
                 Err(e) if not_available(&e) => {
-                    let Some(session) = self.api().account().filter(|_| !web_refused) else { return Err(e) };
+                    let Some(session) = self.api().account().filter(|_| !web_refused) else {
+                        return Err(e);
+                    };
                     match self.unavailable_fallback(&session, video_id, best).await {
                         Ok(found) => {
                             log::info!("{video_id}: visionOS said {e}; {:?} plays it", found.0);
@@ -116,24 +154,40 @@ pub trait ResolverHost: Sync {
             }
         }
     }
-
 }
 
 pub struct Player<'a> {
     api: &'a ytmapi::Api,
     solver: &'a jsc::Solver,
     proxied: bool,
+    premium: tokio::sync::OnceCell<bool>,
+    tried_web: std::sync::atomic::AtomicBool,
 }
 
 impl<'a> Player<'a> {
     pub fn new(api: &'a ytmapi::Api, solver: &'a jsc::Solver, proxied: bool) -> Self {
-        Self { api, solver, proxied }
+        Self {
+            api,
+            solver,
+            proxied,
+            premium: Default::default(),
+            tried_web: Default::default(),
+        }
     }
 
-    fn http(&self) -> reqwest::Client { self.api.http() }
+    fn http(&self) -> reqwest::Client {
+        self.api.http()
+    }
 
-    pub async fn web_stream(&self, session: &webmusic::Session, video_id: &str, opus: bool) -> anyhow::Result<webmusic::Audio> {
-        session.audio_stream(&self.http(), self.solver, video_id, opus, self.proxied).await
+    pub async fn web_stream(
+        &self,
+        session: &webmusic::Session,
+        video_id: &str,
+        opus: bool,
+    ) -> anyhow::Result<webmusic::Audio> {
+        session
+            .audio_stream(&self.http(), self.solver, video_id, opus, self.proxied)
+            .await
     }
 
     pub async fn visionos_hls(&self, video_id: &str) -> anyhow::Result<innertube::HlsStream> {
@@ -149,7 +203,18 @@ impl<'a> Player<'a> {
         }
     }
 
-    pub async fn visionos_stream(&self, video_id: &str, opus: bool) -> anyhow::Result<innertube::Stream> {
+    pub async fn visionos_stream(
+        &self,
+        video_id: &str,
+        opus: bool,
+    ) -> anyhow::Result<innertube::Stream> {
+        #[cfg(feature = "test-support")]
+        if let Some(response) = self.api.recorded(
+            "visionos/player",
+            &serde_json::json!({ "videoId": video_id }),
+        ) {
+            return innertube::select_audio(&response, video_id, opus);
+        }
         let vd = self.api.visitor_data(false).await?;
         match innertube::audio_stream(&self.http(), video_id, &vd, opus).await {
             Ok(s) => Ok(s),
@@ -162,7 +227,6 @@ impl<'a> Player<'a> {
             }
         }
     }
-
 }
 
 /// The anonymous visionOS player refused because the song needs an account:
@@ -176,18 +240,26 @@ pub fn needs_account(e: &anyhow::Error) -> bool {
 /// available"), which is also its answer for an episode of a podcast added by RSS.
 /// Nothing in that answer tells the two apart.
 pub fn not_available(e: &anyhow::Error) -> bool {
-    e.downcast_ref::<innertube::Refused>().is_some_and(|r| matches!(r.status.as_str(), "ERROR" | "UNPLAYABLE"))
+    e.downcast_ref::<innertube::Refused>()
+        .is_some_and(|r| matches!(r.status.as_str(), "ERROR" | "UNPLAYABLE"))
 }
 
-
 pub enum AudioSource {
-    Progressive { stream: innertube::Stream, user_agent: &'static str },
+    Progressive {
+        stream: innertube::Stream,
+        user_agent: &'static str,
+    },
     Hls(innertube::HlsStream),
     Feed(webmusic::Feed),
 }
 
 impl Player<'_> {
-    pub async fn source(&self, source: Source, video_id: &str, opus: bool) -> anyhow::Result<AudioSource> {
+    pub async fn source(
+        &self,
+        source: Source,
+        video_id: &str,
+        opus: bool,
+    ) -> anyhow::Result<AudioSource> {
         match source {
             Source::VisionOs => Ok(AudioSource::Progressive {
                 stream: self.visionos_stream(video_id, opus).await?,
@@ -197,7 +269,10 @@ impl Player<'_> {
             Source::WebMusic => {
                 let session = self.api.account().ok_or(ytmapi::NotSignedIn)?;
                 Ok(match self.web_stream(&session, video_id, opus).await? {
-                    webmusic::Audio::YouTube(stream) => AudioSource::Progressive { stream, user_agent: webmusic::UA },
+                    webmusic::Audio::YouTube(stream) => AudioSource::Progressive {
+                        stream,
+                        user_agent: webmusic::UA,
+                    },
                     webmusic::Audio::Feed(feed) => AudioSource::Feed(feed),
                 })
             }
@@ -208,35 +283,110 @@ impl Player<'_> {
     /// Portable playback: try the configured audio source order, then HLS if
     /// progressive playback cannot be resolved.
     pub async fn resolve(&self, video_id: &str, high_quality: bool) -> anyhow::Result<AudioSource> {
-        let primary = match ResolverHost::resolve(self, video_id, false, high_quality, false).await {
+        if high_quality
+            && !self.solver.ready()
+            && let Some(session) = self.api.account()
+            && self.is_premium(&session).await
+            && let Err(error) = self.solver.warm(&self.http()).await
+        {
+            log::warn!("solver warm-up failed: {error:#}");
+        }
+        let primary = match ResolverHost::resolve(self, video_id, false, high_quality, false).await
+        {
             Ok((_, audio)) => return Ok(audio),
             Err(error) => error,
         };
-        self.source(Source::VisionOsHls, video_id, false).await.or(Err(primary))
+        if !self.tried_web.load(std::sync::atomic::Ordering::Relaxed)
+            && self.api.account().is_some()
+            && let Ok(stream) = self.resolve_from(Source::WebMusic, video_id, true).await
+        {
+            return Ok(stream);
+        }
+        self.source(Source::VisionOsHls, video_id, false)
+            .await
+            .or(Err(primary))
     }
 }
 
 impl ResolverHost for Player<'_> {
     type Stream = AudioSource;
 
-    fn api(&self) -> &ytmapi::Api { self.api }
-    fn solver(&self) -> &jsc::Solver { self.solver }
+    fn api(&self) -> &ytmapi::Api {
+        self.api
+    }
+    fn solver(&self) -> &jsc::Solver {
+        self.solver
+    }
     fn warm_signed_in(&self) {}
-    fn known_not_premium(&self) -> bool { false }
+    fn known_not_premium(&self) -> bool {
+        self.premium.get() == Some(&false)
+    }
 
     async fn is_premium(&self, session: &webmusic::Session) -> bool {
-        session.is_premium(&self.http(), self.proxied).await.unwrap_or(false)
+        *self
+            .premium
+            .get_or_init(|| async {
+                session
+                    .is_premium(&self.http(), self.proxied)
+                    .await
+                    .unwrap_or(false)
+            })
+            .await
     }
 
-    async fn resolve_from(&self, source: Source, video_id: &str, opus: bool) -> anyhow::Result<Self::Stream> {
-        self.source(source, video_id, opus).await
+    async fn resolve_from(
+        &self,
+        source: Source,
+        video_id: &str,
+        opus: bool,
+    ) -> anyhow::Result<Self::Stream> {
+        if source == Source::WebMusic {
+            self.tried_web
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let audio = self.source(source, video_id, opus).await?;
+        if source == Source::VisionOs
+            && let AudioSource::Progressive { stream, user_agent } = &audio
+            && stream.size > 1 << 20
+        {
+            // Some networks can read the first MiB but reject subsequent ranges.
+            let response = self
+                .http()
+                .get(&stream.url)
+                .header(reqwest::header::USER_AGENT, *user_agent)
+                .header(reqwest::header::RANGE, "bytes=1048576-1048576")
+                .timeout(std::time::Duration::from_secs(8))
+                .send()
+                .await
+                .map_err(reqwest::Error::without_url)?;
+            anyhow::ensure!(
+                response.status() == reqwest::StatusCode::PARTIAL_CONTENT,
+                "visionOS range request returned {}",
+                response.status()
+            );
+        }
+        Ok(audio)
     }
 
-    async fn account_fallback(&self, _: &webmusic::Session, _: &str, _: bool, error: anyhow::Error) -> anyhow::Result<(Source, Self::Stream)> {
+    async fn account_fallback(
+        &self,
+        _: &webmusic::Session,
+        _: &str,
+        _: bool,
+        error: anyhow::Error,
+    ) -> anyhow::Result<(Source, Self::Stream)> {
         Err(error)
     }
 
-    async fn unavailable_fallback(&self, _: &webmusic::Session, video_id: &str, _: bool) -> anyhow::Result<(Source, Self::Stream)> {
-        Ok((Source::WebMusic, self.source(Source::WebMusic, video_id, true).await?))
+    async fn unavailable_fallback(
+        &self,
+        _: &webmusic::Session,
+        video_id: &str,
+        _: bool,
+    ) -> anyhow::Result<(Source, Self::Stream)> {
+        Ok((
+            Source::WebMusic,
+            self.resolve_from(Source::WebMusic, video_id, true).await?,
+        ))
     }
 }

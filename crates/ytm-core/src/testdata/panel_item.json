@@ -1,0 +1,74 @@
+{
+  "playlistPanelVideoRenderer": {
+    "title": {
+      "runs": [
+        {
+          "text": "Resonance"
+        }
+      ]
+    },
+    "longBylineText": {
+      "runs": [
+        {
+          "text": "Home",
+          "navigationEndpoint": {
+            "browseEndpoint": {
+              "browseId": "UCfWnoT0YX8RfjFaXmg2Eq5g",
+              "browseEndpointContextSupportedConfigs": {
+                "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                }
+              }
+            }
+          }
+        },
+        {
+          "text": " • "
+        },
+        {
+          "text": "Odyssey",
+          "navigationEndpoint": {
+            "browseEndpoint": {
+              "browseId": "MPREb_83fMW9gQPxu",
+              "browseEndpointContextSupportedConfigs": {
+                "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_ALBUM"
+                }
+              }
+            }
+          }
+        },
+        {
+          "text": " • "
+        },
+        {
+          "text": "2014"
+        }
+      ]
+    },
+    "thumbnail": {
+      "thumbnails": [
+        {
+          "url": "https://yt3.googleusercontent.com/S6e6T4",
+          "width": 60,
+          "height": 60
+        }
+      ]
+    },
+    "lengthText": {
+      "runs": [
+        {
+          "text": "3:33"
+        }
+      ]
+    },
+    "navigationEndpoint": {
+      "watchEndpoint": {
+        "videoId": "aBhrEv5Z7uc",
+        "playlistId": "RDAMVMJ7p4bzqLvCw",
+        "index": 3
+      }
+    },
+    "videoId": "aBhrEv5Z7uc"
+  }
+}

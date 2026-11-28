@@ -2575,7 +2575,7 @@ enum Found {
     Url(Source, ResolvedStream),
 }
 
-struct ResolvedStream {
+pub(crate) struct ResolvedStream {
     media: stream::Media,
     /// HLS: each segment's start (s).
     starts: Option<Vec<f64>>,

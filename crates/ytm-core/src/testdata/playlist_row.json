@@ -1,0 +1,111 @@
+{
+  "musicResponsiveListItemRenderer": {
+    "thumbnail": {
+      "musicThumbnailRenderer": {
+        "thumbnail": {
+          "thumbnails": [
+            {
+              "url": "https://yt3.googleusercontent.com/Xl4q7A",
+              "width": 60,
+              "height": 60
+            }
+          ]
+        }
+      }
+    },
+    "flexColumns": [
+      {
+        "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "Universe...",
+                "navigationEndpoint": {
+                  "watchEndpoint": {
+                    "videoId": "F9apex1lPEw",
+                    "playlistId": "RDCLAK5uy_mPolD_J22gS1SKxufARWcTZd1UrAH_0ZI"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "R3HAB",
+                "navigationEndpoint": {
+                  "browseEndpoint": {
+                    "browseId": "UCjpBcfMn2g8afa3XIZmS3mw",
+                    "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "text": " & "
+              },
+              {
+                "text": "Jason Stephenson"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "259K plays"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "Dream inside a dream…",
+                "navigationEndpoint": {
+                  "browseEndpoint": {
+                    "browseId": "MPREb_t6uDCi8Ljsr",
+                    "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                        "pageType": "MUSIC_PAGE_TYPE_ALBUM"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "fixedColumns": [
+      {
+        "musicResponsiveListItemFixedColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "1:52"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "playlistItemData": {
+      "videoId": "F9apex1lPEw"
+    }
+  }
+}
