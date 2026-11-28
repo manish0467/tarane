@@ -18,11 +18,6 @@ pub fn parse(text: &str) -> Option<Link> {
     text.split_whitespace().find_map(parse_one)
 }
 
-/// The first link pasted among `events`.
-pub fn pasted(events: &[egui::Event]) -> Option<Link> {
-    events.iter().find_map(|e| if let egui::Event::Paste(text) = e { parse(text) } else { None })
-}
-
 fn parse_one(word: &str) -> Option<Link> {
     let word = word.trim_matches(['<', '>', '(', ')', '"', '\'', ',', '.', '!', ';']);
     if let Some(code) = crate::deeplink::parse(word) {
@@ -141,14 +136,6 @@ mod tests {
     fn jams() {
         assert_eq!(parse("ytm-rs://jam/ABC234"), Some(Link::Jam("ABC234".into())));
         assert_eq!(parse("https://grapedjuice.github.io/ytm-rs/jam/?c=abc234"), Some(Link::Jam("ABC234".into())));
-    }
-
-    #[test]
-    fn a_link_among_what_was_pasted() {
-        let paste = |t: &str| egui::Event::Paste(t.into());
-        assert_eq!(pasted(&[paste("some words"), egui::Event::Copy, paste("see youtu.be/lYBUbBu4W08")]), song_link("lYBUbBu4W08", None));
-        assert_eq!(pasted(&[paste("some words"), egui::Event::Text("youtu.be/lYBUbBu4W08".into())]), None);
-        assert_eq!(parse("listen to this: https://youtu.be/lYBUbBu4W08!"), song_link("lYBUbBu4W08", None));
     }
 
     #[test]

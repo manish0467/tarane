@@ -859,7 +859,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) {
             });
         }
         // A link pasted in takes the box, rather than join what's in it.
-        if app.search_focused && ui.input(|i| link::pasted(&i.events).is_some()) {
+        if app.search_focused && ui.input(|i| super::paste::pasted(&i.events).is_some()) {
             app.search_text.clear();
         }
         let edit = ui.put(
