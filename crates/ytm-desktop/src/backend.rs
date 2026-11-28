@@ -1,8 +1,8 @@
 //! Network side: a small tokio runtime talking to YouTube Music (`ytmapi`/`ytm`).
 //!
 //! The UI sends `Req`s and drains `Resp`s once per frame; every response wakes the UI.
-//! Playback resolution also lives here: resolve stream → start progressive download →
-//! build the decoder on a blocking thread → hand it to the audio engine.
+//! Playback uses core to resolve audio. The backend then starts buffering and builds
+//! the decoder on a blocking thread before handing it to the audio engine.
 
 use ytm_core::stream_resolve::{self, ResolverHost, Source};
 #[cfg(test)]

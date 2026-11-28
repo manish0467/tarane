@@ -295,3 +295,18 @@ async fn resolve_stream() {
     assert_eq!(result.duration_ms, Some(12_000));
     assert_eq!(result.headers["User-Agent"], innertube::UA);
 }
+
+#[test]
+fn hls_manifest_expiry_and_metadata() {
+    let info = StreamInfo::from(AudioSource::Hls(innertube::HlsStream {
+        manifest_url: "https://example.test/api/manifest/expire/1234/itag/234/index.m3u8".into(),
+        itag: 234,
+        segments: vec![],
+        duration_ms: 19_040,
+        loudness_db: None,
+    }));
+    assert!(matches!(info.source, StreamSource::Hls { .. }));
+    assert_eq!(info.expires_at_ms, Some(1_234_000));
+    assert_eq!(info.itag, Some(234));
+    assert_eq!(info.mime.as_deref(), Some("application/vnd.apple.mpegurl"));
+}

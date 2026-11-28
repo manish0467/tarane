@@ -207,8 +207,17 @@ impl From<AudioSource> for StreamInfo {
             StreamSource::Hls { manifest_url } => manifest_url,
         };
         let expires_at_ms = reqwest::Url::parse(url).ok().and_then(|url| {
-            let (_, seconds) = url.query_pairs().find(|(key, _)| key == "expire")?;
-            seconds.parse::<u64>().ok()?.checked_mul(1_000)
+            let query_expiry = url
+                .query_pairs()
+                .find(|(key, _)| key == "expire")
+                .and_then(|(_, value)| value.parse::<u64>().ok());
+            // Manifest URLs also encode parameters as alternating path segments.
+            let expiry = query_expiry.or_else(|| {
+                let mut segments = url.path_segments()?;
+                segments.find(|segment| *segment == "expire")?;
+                segments.next()?.parse().ok()
+            })?;
+            expiry.checked_mul(1_000)
         });
         Self {
             source,
