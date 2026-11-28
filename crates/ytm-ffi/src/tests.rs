@@ -1,0 +1,312 @@
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+use super::*;
+
+struct Profile(PathBuf);
+
+impl Drop for Profile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Callbacks;
+
+impl SecretStore for Callbacks {
+    fn get(&self, _: String) -> Option<Vec<u8>> {
+        assert_eq!(std::thread::current().name(), Some("ytm-ffi"));
+        None
+    }
+    fn set(&self, _: String, _: Vec<u8>) -> Result<(), YtmError> {
+        Ok(())
+    }
+    fn delete(&self, _: String) {}
+}
+
+impl WebChallenge for Callbacks {
+    fn begin(&self, _: u64, _: ChallengeKind) {
+        panic!("unexpected challenge");
+    }
+    fn cancel(&self, _: u64) {}
+}
+
+impl ClientEvents for Callbacks {
+    fn on_event(&self, _: ClientEvent) {
+        panic!("unexpected event");
+    }
+}
+
+async fn open_client() -> (Profile, Arc<YtmClient>) {
+    let profile =
+        Profile(std::env::temp_dir().join(format!("ytm-ffi-test-{}", uuid::Uuid::new_v4())));
+    let path = |name| profile.0.join(name).to_str().unwrap().to_owned();
+    let config = ClientConfig {
+        data_dir: path("data"),
+        cache_dir: path("cache"),
+        downloads_dir: path("downloads"),
+        locale: "en-US".into(),
+        proxy_route: ProxyRoute::Off,
+    };
+    let client = YtmClient::open(
+        config,
+        Box::new(Callbacks),
+        Box::new(Callbacks),
+        Box::new(Callbacks),
+    )
+    .await
+    .unwrap();
+    (profile, client)
+}
+
+async fn replay(
+    response: impl Fn(&str, &Value) -> Value + Send + Sync + 'static,
+) -> (Profile, Arc<YtmClient>) {
+    let (profile, client) = open_client().await;
+    client.api.replay(move |endpoint, body| {
+        assert_eq!(std::thread::current().name(), Some("ytm-ffi"));
+        response(endpoint, body)
+    });
+    (profile, client)
+}
+
+fn row(text: &str) -> Value {
+    serde_json::from_str(text).unwrap()
+}
+
+fn tabbed(renderer: &str, contents: Value) -> Value {
+    json!({"contents": {(renderer): {"tabs": [{"tabRenderer": {"content": {
+        "sectionListRenderer": contents
+    }}}]}}})
+}
+
+fn next(token: &str) -> Value {
+    json!({"nextContinuationData": {"continuation": token}})
+}
+
+#[tokio::test]
+async fn open() {
+    let (profile, client) = open_client().await;
+    assert_eq!(client.api.locale(), locale::ENGLISH);
+    assert!(profile.0.join("data").is_dir() && profile.0.join("cache").is_dir());
+    assert!(profile.0.join("downloads").is_absolute());
+}
+
+#[tokio::test]
+async fn home() {
+    let (_profile, client) = replay(|endpoint, body| {
+        assert_eq!(endpoint, "browse");
+        assert_eq!(body["browseId"], "FEmusic_home");
+        assert_eq!(body["params"], "mood");
+        tabbed("singleColumnBrowseResultsRenderer", json!({
+            "header": {"chipCloudRenderer": {"chips": [{"chipCloudChipRenderer": {"text": {"runs": [{"text": "Focus"}]}}}]}},
+            "continuations": [next("HOME2")]
+        }))
+    }).await;
+    let home = client.home(Some("mood".into())).await.unwrap();
+    assert_eq!(home.chips[0].title, "Focus");
+    assert_eq!(home.continuation.as_deref(), Some("HOME2"));
+}
+
+#[tokio::test]
+async fn home_more() {
+    let (_profile, client) = replay(|endpoint, body| {
+        assert_eq!(endpoint, "browse");
+        assert_eq!(body["continuation"], "HOME2");
+        json!({"continuationContents": {"sectionListContinuation": {"continuations": [next("HOME3")]}}})
+    }).await;
+    assert_eq!(
+        client
+            .home_more("HOME2".into())
+            .await
+            .unwrap()
+            .continuation
+            .as_deref(),
+        Some("HOME3")
+    );
+}
+
+#[tokio::test]
+async fn more_quick_picks() {
+    let (_profile, client) = replay(|endpoint, body| {
+        assert_eq!(endpoint, "next");
+        assert_eq!(body["playlistId"], "RDAMVMJ7p4bzqLvCw");
+        let item = row(include_str!("../../ytm-core/src/testdata/panel_item.json"));
+        json!({"contents": {"singleColumnMusicWatchNextResultsRenderer": {"tabbedRenderer": {"watchNextTabbedResultsRenderer": {"tabs": [
+            {"tabRenderer": {"content": {"musicQueueRenderer": {"content": {"playlistPanelRenderer": {"contents": [item]}}}}}}
+        ]}}}}})
+    }).await;
+    let tracks = client.more_quick_picks("J7p4bzqLvCw".into()).await.unwrap();
+    assert_eq!(tracks[0].title, "Resonance");
+}
+
+#[tokio::test]
+async fn suggest() {
+    let (_profile, client) = replay(|endpoint, body| {
+        assert_eq!(endpoint, "music/get_search_suggestions");
+        assert_eq!(body["input"], "lo");
+        // Trimmed from the signed-in response used in core's suggestions test.
+        json!({"contents": [{"searchSuggestionsSectionRenderer": {"contents": [
+            {"historySuggestionRenderer": {"suggestion": {"runs": [{"text": "lo", "bold": true}, {"text": "fi beats"}]},
+                "serviceEndpoint": {"feedbackEndpoint": {"feedbackToken": "tok"}},
+                "navigationEndpoint": {"searchEndpoint": {"query": "lofi beats"}}}},
+            {"searchSuggestionRenderer": {"suggestion": {"runs": [{"text": "lo"}, {"text": "ve songs"}]}}}
+        ]}}]})
+    }).await;
+    let result = client.suggest("lo".into()).await.unwrap();
+    assert_eq!(result.terms[0].forget.as_deref(), Some("tok"));
+    assert_eq!(result.terms[1].text, "love songs");
+}
+
+#[tokio::test]
+async fn search() {
+    let (_profile, client) = replay(|endpoint, body| {
+        assert_eq!(endpoint, "search");
+        assert_eq!(body["query"], "Blinding Lights");
+        let item = row(include_str!("../../ytm-core/src/testdata/search_row.json"));
+        tabbed(
+            "tabbedSearchResultsRenderer",
+            json!({"contents": [{"musicShelfRenderer": {"contents": [item]}}]}),
+        )
+    })
+    .await;
+    let result = client
+        .clone()
+        .search("Blinding Lights".into(), SearchScope::Everywhere)
+        .await
+        .unwrap();
+    assert_eq!(result.tracks[0].id, "_l3v7ZyJZUI");
+    assert!(matches!(
+        client
+            .search("Blinding Lights".into(), SearchScope::Library)
+            .await,
+        Err(YtmError::SignInRequired)
+    ));
+}
+
+fn collection(header: Value, shelf: Value) -> Value {
+    let mut response = tabbed(
+        "twoColumnBrowseResultsRenderer",
+        json!({"contents": [{"musicResponsiveHeaderRenderer": header}]}),
+    );
+    response["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"] =
+        json!({"sectionListRenderer": {"contents": [shelf]}});
+    response
+}
+
+#[tokio::test]
+async fn album() {
+    let (_profile, client) = replay(|endpoint, body| {
+        assert_eq!(endpoint, "browse");
+        assert_eq!(body["browseId"], "MPREb_x");
+        let item = row(include_str!("../../ytm-core/src/testdata/album_row.json"));
+        collection(json!({"title": {"runs": [{"text": "After Hours"}]}, "buttons": [
+            {"musicPlayButtonRenderer": {"playNavigationEndpoint": {"watchPlaylistEndpoint": {"playlistId": "OLAK5uy_x"}}}}
+        ]}), json!({"musicShelfRenderer": {"contents": [item]}}))
+    }).await;
+    let album = client.album("MPREb_x".into()).await.unwrap();
+    assert_eq!(album.save_id.as_deref(), Some("OLAK5uy_x"));
+    assert_eq!(album.entries[0].track.title, "Alone Again");
+}
+
+fn playlist_row(set_id: &str) -> Value {
+    let mut item = row(include_str!(
+        "../../ytm-core/src/testdata/playlist_row.json"
+    ));
+    item["musicResponsiveListItemRenderer"]["playlistItemData"]["playlistSetVideoId"] =
+        json!(set_id);
+    item
+}
+
+async fn playlist_client() -> (Profile, Arc<YtmClient>) {
+    replay(|endpoint, body| {
+        assert_eq!(endpoint, "browse");
+        if body["continuation"] == "NEXT" {
+            return json!({"continuationContents": {"musicPlaylistShelfContinuation": {"contents": [playlist_row("entry-2")]}}});
+        }
+        assert_eq!(body["browseId"], "VLPLx");
+        collection(json!({"title": {"runs": [{"text": "Official Videos"}]}}), json!({"musicPlaylistShelfRenderer": {"contents": [
+            playlist_row("entry-1"),
+            {"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": "NEXT"}}}}
+        ]}}))
+    }).await
+}
+
+#[tokio::test]
+async fn playlist() {
+    let (_profile, client) = playlist_client().await;
+    let result = client.playlist("PLx".into()).await.unwrap();
+    assert_eq!(
+        result.collection.entries[0].set_video_id.as_deref(),
+        Some("entry-1")
+    );
+    assert!(result.continuation.is_some());
+}
+
+#[tokio::test]
+async fn playlist_more() {
+    let (_profile, client) = playlist_client().await;
+    let result = client.clone().playlist("PLx".into()).await.unwrap();
+    let cursor = result.continuation.unwrap();
+    let (_other_profile, other) = open_client().await;
+    assert!(matches!(
+        other.playlist_more(cursor.clone()).await,
+        Err(YtmError::InvalidArgument)
+    ));
+    let more = client.playlist_more(cursor).await.unwrap();
+    assert_eq!(
+        more.entries[0].track.id,
+        result.collection.entries[0].track.id
+    );
+    assert_eq!(more.entries[0].set_video_id.as_deref(), Some("entry-2"));
+    assert!(more.continuation.is_none());
+}
+
+#[tokio::test]
+async fn artist() {
+    let (_profile, client) = replay(|endpoint, body| {
+        assert_eq!(endpoint, "browse");
+        assert_eq!(body["browseId"], "UCa");
+        json!({"header": {"musicImmersiveHeaderRenderer": {"title": {"runs": [{"text": "Ashe"}]}}}})
+    })
+    .await;
+    assert_eq!(client.artist("UCa".into()).await.unwrap().name, "Ashe");
+}
+
+#[tokio::test]
+async fn resolve_stream() {
+    let (_profile, client) = replay(|endpoint, body| {
+        assert_eq!(endpoint, "visionos/player");
+        assert_eq!(body["videoId"], "JH398xAYpZA");
+        json!({"streamingData": {"adaptiveFormats": [
+            {"itag": 251, "url": "https://example.test/audio?expire=1234", "contentLength": "100", "approxDurationMs": "12000",
+             "mimeType": "audio/webm", "loudnessDb": -2.0}
+        ]}})
+    }).await;
+    let result = client
+        .resolve_stream("JH398xAYpZA".into(), StreamQuality::Standard)
+        .await
+        .unwrap();
+    assert_eq!(result.itag, Some(251));
+    assert_eq!(result.mime.as_deref(), Some("audio/webm"));
+    assert_eq!(result.expires_at_ms, Some(1_234_000));
+    assert_eq!(result.loudness_db, Some(-2.0));
+    assert_eq!(result.duration_ms, Some(12_000));
+    assert_eq!(result.headers["User-Agent"], innertube::UA);
+}
+
+#[test]
+fn hls_manifest_expiry_and_metadata() {
+    let info = StreamInfo::from(AudioSource::Hls(innertube::HlsStream {
+        manifest_url: "https://example.test/api/manifest/expire/1234/itag/234/index.m3u8".into(),
+        itag: 234,
+        segments: vec![],
+        duration_ms: 19_040,
+        loudness_db: None,
+    }));
+    assert!(matches!(info.source, StreamSource::Hls { .. }));
+    assert_eq!(info.expires_at_ms, Some(1_234_000));
+    assert_eq!(info.itag, Some(234));
+    assert_eq!(info.mime.as_deref(), Some("application/vnd.apple.mpegurl"));
+}

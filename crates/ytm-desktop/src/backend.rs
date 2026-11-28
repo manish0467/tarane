@@ -1,8 +1,12 @@
 //! Network side: a small tokio runtime talking to YouTube Music (`ytmapi`/`ytm`).
 //!
 //! The UI sends `Req`s and drains `Resp`s once per frame; every response wakes the UI.
-//! Playback resolution also lives here: resolve stream → start progressive download →
-//! build the decoder on a blocking thread → hand it to the audio engine.
+//! Playback uses core to resolve audio. The backend then starts buffering and builds
+//! the decoder on a blocking thread before handing it to the audio engine.
+
+use ytm_core::stream_resolve::{self, ResolverHost, Source};
+#[cfg(test)]
+use ytm_core::stream_resolve::{needs_account, not_available};
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -2341,102 +2345,8 @@ impl Backend {
         self.wake();
     }
 
-    /// Find a stream URL, trying the fastest source that can play the song. `best`
-    /// (downloads) takes the high quality stream whatever the setting, and waits for
-    /// the solver it needs. Playback takes Opus where there is one (Premium's 774 at
-    /// ~256 kbps, else 251); downloads stay AAC, which saves as a tagged .m4a.
     async fn resolve(&self, video_id: &str, best: bool) -> anyhow::Result<(Source, ResolvedStream)> {
-        let hq = best || self.hq.load(Ordering::Relaxed);
-        if best
-            && !self.jsc.ready()
-            && let Some(session) = self.api.account()
-            && self.is_premium(&session).await
-            && let Err(e) = self.jsc.warm(&self.http()).await
-        {
-            log::warn!("solver warm-up failed: {e:#}");
-        }
-        // High quality needs the signed-in player's solver. Until it's prepared (a new
-        // install, a new player version: ~5 s or more), play standard quality at once.
-        // Without Premium it's never prepared, and standard quality is all there is.
-        let solver_ready = self.jsc.ready();
-        if hq && !solver_ready && self.api.account().is_some() && !self.known_not_premium() {
-            log::info!("{video_id}: solver not ready yet, standard quality for now");
-            self.warm_signed_in();
-        }
-        // The signed-in web player refused already: it isn't asked again below.
-        let mut web_refused = false;
-        if hq
-            && solver_ready
-            && let Some(session) = self.api.account()
-            && self.is_premium(&session).await
-        {
-            match self.resolve_from(Source::WebMusic, video_id, !best).await {
-                Ok(s) => return Ok((Source::WebMusic, s)),
-                // Not fatal: the usual 128 kbps stream still plays.
-                Err(e) => {
-                    web_refused = e.downcast_ref::<innertube::Refused>().is_some();
-                    log::warn!("high quality stream failed for {video_id} ({e:#}); using standard quality");
-                }
-            }
-        }
-        // Downloads stay on the file stream: they're saved as the .m4a it is.
-        if !best && self.visionos_hls.load(Ordering::Relaxed) {
-            match self.resolve_from(Source::VisionOsHls, video_id, false).await {
-                Ok(s) => return Ok((Source::VisionOsHls, s)),
-                // The signed-in paths below take it.
-                Err(e) if needs_account(&e) => {}
-                Err(e) => log::warn!("HLS stream failed for {video_id} ({e:#}); trying the file stream"),
-            }
-        }
-        match self.resolve_from(Source::VisionOs, video_id, !best).await {
-            Ok(s) => Ok((Source::VisionOs, s)),
-            // Age-restricted or Premium-only: only signed-in web players get it.
-            Err(e) if needs_account(&e) => {
-                log::info!("{video_id} needs a signed-in player ({e:#})");
-                let session = self.api.account().ok_or_else(|| anyhow::anyhow!("sign in to play this song"))?;
-                if self.is_premium(&session).await {
-                    match self.resolve_from(Source::WebMusic, video_id, !best).await {
-                        Ok(s) => return Ok((Source::WebMusic, s)),
-                        Err(e) => log::warn!("web music player failed ({e:#}); using yt-dlp"),
-                    }
-                }
-                // Should visionOS ask to sign in for an episode of a podcast added by RSS
-                // (it says those aren't available, below), the web player has its file.
-                if let Some(s) = self.rss_episode(&session, video_id).await? {
-                    return Ok((Source::Feed, s));
-                }
-                let blocked = bot_check(&e);
-                if !best && self.backup_stream.load(Ordering::Relaxed) && blocked {
-                    match self.resolve_from(Source::SafariHls, video_id, false).await {
-                        Ok(s) => return Ok((Source::SafariHls, s)),
-                        Err(e) => log::warn!("Safari HLS failed for {video_id} ({e:#}); trying the file stream"),
-                    }
-                }
-                let source = if blocked { Source::YtDlpAfterBotCheck } else { Source::YtDlp };
-                Ok((source, self.resolve_from(source, video_id, false).await?))
-            }
-            // visionOS answers the same for a video that's gone, one blocked where the
-            // user is (#373), and an episode of a podcast added by RSS. The signed-in web
-            // player gets one try: it may play the first two, and has the episode's feed.
-            Err(e) if not_available(&e) => {
-                let Some(session) = self.api.account().filter(|_| !web_refused) else { return Err(e) };
-                match self.signed_in_retry(&session, video_id, best).await {
-                    Ok(found) => {
-                        log::info!("{video_id}: visionOS said {e}; {:?} plays it", found.0);
-                        Ok(found)
-                    }
-                    Err(web) if web.downcast_ref::<innertube::Refused>().is_some() => {
-                        log::info!("{video_id}: the signed-in web player says {web} too");
-                        Err(e)
-                    }
-                    Err(web) => {
-                        log::warn!("{video_id}: signed-in retry failed: {web:#}");
-                        Err(e)
-                    }
-                }
-            }
-            Err(e) => Err(e),
-        }
+        ResolverHost::resolve(&DesktopResolver(self), video_id, best, self.hq.load(Ordering::Relaxed), self.visionos_hls.load(Ordering::Relaxed)).await
     }
 
     /// For a song visionOS says isn't available, ask the signed-in web player: an RSS
@@ -2477,17 +2387,16 @@ impl Backend {
             opus: s.opus,
         };
         Ok(match source {
-            Source::VisionOs => plain(self.visionos_stream(video_id, opus).await?, innertube::UA),
-            Source::VisionOsHls => {
-                let s = self.visionos_hls(video_id).await?;
-                let (starts, urls) = s.segments.into_iter().unzip();
-                ResolvedStream { media: stream::Media::Segments(urls), starts: Some(starts), size: 0, duration_ms: s.duration_ms, user_agent: innertube::UA.to_owned(), loudness_db: s.loudness_db, opus: false }
-            }
-            Source::WebMusic => {
-                let session = self.api.account().ok_or_else(|| anyhow::anyhow!("signed out"))?;
-                match session.audio_stream(&self.http(), &self.jsc, video_id, opus, self.proxy.routed()).await? {
-                    webmusic::Audio::YouTube(s) => plain(s, webmusic::UA),
-                    webmusic::Audio::Feed(feed) => self.feed_stream(feed).await?,
+            Source::VisionOs | Source::VisionOsHls | Source::WebMusic => {
+                use stream_resolve::AudioSource;
+                let player = stream_resolve::Player::new(&self.api, &self.jsc, self.proxy.routed());
+                match player.source(source, video_id, opus).await? {
+                    AudioSource::Progressive { stream, user_agent } => plain(stream, user_agent),
+                    AudioSource::Hls(s) => {
+                        let (starts, urls) = s.segments.into_iter().unzip();
+                        ResolvedStream { media: stream::Media::Segments(urls), starts: Some(starts), size: 0, duration_ms: s.duration_ms, user_agent: innertube::UA.to_owned(), loudness_db: s.loudness_db, opus: false }
+                    }
+                    AudioSource::Feed(feed) => self.feed_stream(feed).await?,
                 }
             }
             Source::Feed => {
@@ -2569,33 +2478,6 @@ impl Backend {
                 log::warn!("Premium check failed: {e:#}");
                 *premium = Err(Some(std::time::Instant::now()));
                 false
-            }
-        }
-    }
-
-    async fn visionos_hls(&self, video_id: &str) -> anyhow::Result<innertube::HlsStream> {
-        let vd = self.api.visitor_data(false).await?;
-        match innertube::hls_audio(&self.http(), video_id, &vd).await {
-            Ok(s) => Ok(s),
-            Err(e) if needs_account(&e) => Err(e),
-            Err(e) => {
-                log::info!("visionOS player (HLS): {e:#}; retrying with new visitor data");
-                let vd = self.api.visitor_data(true).await?;
-                innertube::hls_audio(&self.http(), video_id, &vd).await
-            }
-        }
-    }
-
-    async fn visionos_stream(&self, video_id: &str, opus: bool) -> anyhow::Result<innertube::Stream> {
-        let vd = self.api.visitor_data(false).await?;
-        match innertube::audio_stream(&self.http(), video_id, &vd, opus).await {
-            Ok(s) => Ok(s),
-            Err(e) if needs_account(&e) => Err(e),
-            Err(e) => {
-                // A stale/flagged visitor ID is the usual cause; retry once with a fresh one.
-                log::info!("visionOS player: {e:#}; retrying with new visitor data");
-                let vd = self.api.visitor_data(true).await?;
-                innertube::audio_stream(&self.http(), video_id, &vd, opus).await
             }
         }
     }
@@ -2688,19 +2570,6 @@ fn reports_plays() -> bool {
     std::env::var_os("YTM_BACKGROUND").is_none() || std::env::var_os("YTM_REPORT_PLAYS").is_some()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Source {
-    VisionOs,
-    /// The visionOS player's HLS segments: where its file URLs are cut off at 1 MiB.
-    VisionOsHls,
-    WebMusic,
-    /// An RSS podcast episode's file, which the web player finds without Premium.
-    Feed,
-    YtDlp,
-    YtDlpAfterBotCheck,
-    SafariHls,
-}
-
 enum Found {
     Saved(Arc<Shared>),
     Url(Source, ResolvedStream),
@@ -2739,13 +2608,6 @@ impl ResolvedStream {
     }
 }
 
-/// The anonymous visionOS player refused because the song needs an account:
-/// age-restricted (LOGIN_REQUIRED) or Music Premium only.
-fn needs_account(e: &anyhow::Error) -> bool {
-    let msg = e.to_string();
-    msg.contains("LOGIN_REQUIRED") || msg.contains("Premium")
-}
-
 fn bot_check(e: &anyhow::Error) -> bool {
     e.downcast_ref::<innertube::Refused>().is_some_and(|r| {
         r.status == "LOGIN_REQUIRED" && r.reason.to_ascii_lowercase().contains("not a bot")
@@ -2757,13 +2619,6 @@ fn bot_check(e: &anyhow::Error) -> bool {
 /// one segment's audio, so its start times must match too.
 fn same_segments(source: Source, old: Option<&[f64]>, new: Option<&[f64]>) -> bool {
     source != Source::SafariHls || old == new
-}
-
-/// The anonymous visionOS player says the video isn't there ("ERROR: This video is not
-/// available"), which is also its answer for an episode of a podcast added by RSS.
-/// Nothing in that answer tells the two apart.
-fn not_available(e: &anyhow::Error) -> bool {
-    e.downcast_ref::<innertube::Refused>().is_some_and(|r| matches!(r.status.as_str(), "ERROR" | "UNPLAYABLE"))
 }
 
 /// Keep the signed-in release feed's order, using US charts and the user's home artists.
@@ -2832,6 +2687,43 @@ fn unreachable(e: &anyhow::Error) -> bool {
 
 pub fn art_url(t: &Track) -> Option<String> {
     model::pick(&t.thumbs, 120).map(|u| sized(u, 544))
+}
+
+struct DesktopResolver<'a>(&'a Backend);
+
+impl ResolverHost for DesktopResolver<'_> {
+    type Stream = ResolvedStream;
+
+    fn api(&self) -> &ytmapi::Api { &self.0.api }
+    fn solver(&self) -> &jsc::Solver { &self.0.jsc }
+    fn warm_signed_in(&self) { self.0.warm_signed_in(); }
+    fn known_not_premium(&self) -> bool { self.0.known_not_premium() }
+    async fn is_premium(&self, session: &webmusic::Session) -> bool { self.0.is_premium(session).await }
+
+    async fn resolve_from(&self, source: Source, video_id: &str, opus: bool) -> anyhow::Result<ResolvedStream> {
+        self.0.resolve_from(source, video_id, opus).await
+    }
+
+    async fn unavailable_fallback(&self, session: &webmusic::Session, video_id: &str, best: bool) -> anyhow::Result<(Source, ResolvedStream)> {
+        self.0.signed_in_retry(session, video_id, best).await
+    }
+
+    async fn account_fallback(&self, session: &webmusic::Session, video_id: &str, best: bool, e: anyhow::Error) -> anyhow::Result<(Source, ResolvedStream)> {
+        // Should visionOS ask to sign in for an episode of a podcast added by RSS
+        // (it says those aren't available, below), the web player has its file.
+        if let Some(s) = self.0.rss_episode(session, video_id).await? {
+            return Ok((Source::Feed, s));
+        }
+        let blocked = bot_check(&e);
+        if !best && self.0.backup_stream.load(Ordering::Relaxed) && blocked {
+            match self.0.resolve_from(Source::SafariHls, video_id, false).await {
+                Ok(s) => return Ok((Source::SafariHls, s)),
+                Err(e) => log::warn!("Safari HLS failed for {video_id} ({e:#}); trying the file stream"),
+            }
+        }
+        let source = if blocked { Source::YtDlpAfterBotCheck } else { Source::YtDlp };
+        Ok((source, self.0.resolve_from(source, video_id, false).await?))
+    }
 }
 
 #[cfg(test)]

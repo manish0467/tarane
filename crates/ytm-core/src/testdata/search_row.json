@@ -1,0 +1,124 @@
+{
+  "musicResponsiveListItemRenderer": {
+    "thumbnail": {
+      "musicThumbnailRenderer": {
+        "thumbnail": {
+          "thumbnails": [
+            {
+              "url": "https://yt3.googleusercontent.com/JzRduI",
+              "width": 60,
+              "height": 60
+            }
+          ]
+        }
+      }
+    },
+    "flexColumns": [
+      {
+        "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "Blinding Lights",
+                "navigationEndpoint": {
+                  "watchEndpoint": {
+                    "videoId": "_l3v7ZyJZUI"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "Emily Dawn",
+                "navigationEndpoint": {
+                  "browseEndpoint": {
+                    "browseId": "UCpTBon3nXs5Y4OuFVr2q6Ug",
+                    "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "text": ", "
+              },
+              {
+                "text": "Vive",
+                "navigationEndpoint": {
+                  "browseEndpoint": {
+                    "browseId": "UCZOyQvwe70uoAMFSoUyWJWw",
+                    "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "text": " & "
+              },
+              {
+                "text": "Sandy Beach",
+                "navigationEndpoint": {
+                  "browseEndpoint": {
+                    "browseId": "UCgWx_rcbegYfQuvrkwqKdEw",
+                    "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "text": " • "
+              },
+              {
+                "text": "Blinding Lights",
+                "navigationEndpoint": {
+                  "browseEndpoint": {
+                    "browseId": "MPREb_91LK9pVGLhy",
+                    "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                        "pageType": "MUSIC_PAGE_TYPE_ALBUM"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "text": " • "
+              },
+              {
+                "text": "2:52"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "2.8K plays"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "playlistItemData": {
+      "videoId": "_l3v7ZyJZUI"
+    }
+  }
+}

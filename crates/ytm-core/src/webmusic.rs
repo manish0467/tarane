@@ -412,7 +412,7 @@ impl Session {
             pairs.push((sp, sig));
         }
         url.query_pairs_mut().clear().extend_pairs(pairs);
-        Ok(Audio::YouTube(Stream { url: url.into(), size, duration_ms, loudness_db, opus: is_opus(f) }))
+        Ok(Audio::YouTube(Stream { url: url.into(), size, duration_ms, loudness_db, opus: is_opus(f), mime: f["mimeType"].as_str().map(str::to_owned), itag: f["itag"].as_u64().and_then(|tag| u32::try_from(tag).ok()) }))
     }
 }
 

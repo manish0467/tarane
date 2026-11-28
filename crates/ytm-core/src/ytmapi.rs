@@ -30,7 +30,12 @@ struct Web {
     at: u64,
 }
 
+#[cfg(feature = "test-support")]
+type RecordedResponse = dyn Fn(&str, &Value) -> Value + Send + Sync;
+
 pub struct Api {
+    #[cfg(feature = "test-support")]
+    recorded_response: std::sync::OnceLock<Box<RecordedResponse>>,
     proxy: Arc<dyn crate::platform::ProxyConfig>,
     secrets: Arc<dyn crate::platform::SecretStore>,
     file: PathBuf,
@@ -82,6 +87,8 @@ impl Api {
         let file = data_dir.join("ytmapi.json");
         let web = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Web>(&b).ok());
         Self {
+            #[cfg(feature = "test-support")]
+            recorded_response: Default::default(),
             file,
             web: tokio::sync::Mutex::new(web),
             account: RwLock::new(Session::load(data_dir, secrets.as_ref()).map(Arc::new)),
@@ -99,6 +106,17 @@ impl Api {
             restricted: Default::default(),
             locale: Default::default(),
         }
+    }
+
+    /// Supply recorded responses when exercising the portable API from another crate.
+    #[cfg(feature = "test-support")]
+    pub fn replay(&self, response: impl Fn(&str, &Value) -> Value + Send + Sync + 'static) {
+        assert!(self.recorded_response.set(Box::new(response)).is_ok());
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(crate) fn recorded(&self, endpoint: &str, body: &Value) -> Option<Value> {
+        self.recorded_response.get().map(|response| response(endpoint, body))
     }
 
     pub fn http(&self) -> reqwest::Client {
@@ -407,6 +425,10 @@ impl Api {
     }
 
     async fn call_once(&self, endpoint: &str, body: &Value, account: Option<&Session>, fresh: bool) -> anyhow::Result<Value> {
+        #[cfg(feature = "test-support")]
+        if let Some(value) = self.recorded(endpoint, body) {
+            return Ok(value);
+        }
         let mut web = self.web(fresh).await;
         if account.is_some() {
             self.wait_if_paused().await;
