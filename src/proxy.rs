@@ -14,6 +14,7 @@
 //! The mode lives in `<data dir>/proxy`; a custom URL can carry a password, so it's
 //! kept in the credential store.
 
+use crate::platform::translation;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -32,10 +33,10 @@ pub enum Setting {
 impl Setting {
     pub fn label(&self) -> &'static str {
         match self {
-            Setting::System if cfg!(windows) => crate::tr!("settings-proxy-use-system"),
-            Setting::System => crate::tr!("settings-proxy-use-system-system"),
-            Setting::Off => crate::tr!("settings-proxy-off"),
-            Setting::Custom(_) => crate::tr!("settings-custom"),
+            Setting::System if cfg!(windows) => translation::text("settings-proxy-use-system"),
+            Setting::System => translation::text("settings-proxy-use-system-system"),
+            Setting::Off => translation::text("settings-proxy-off"),
+            Setting::Custom(_) => translation::text("settings-custom"),
         }
     }
 
@@ -137,10 +138,10 @@ pub enum BadAddress {
 impl std::fmt::Display for BadAddress {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str(match self {
-            Self::NotOne => crate::tr!("settings-proxy-not-an-address"),
-            Self::Scheme => crate::tr!("settings-proxy-scheme"),
-            Self::NoHost => crate::tr!("settings-proxy-no-host"),
-            Self::NoPort => crate::tr!("settings-proxy-no-port"),
+            Self::NotOne => translation::text("settings-proxy-not-an-address"),
+            Self::Scheme => translation::text("settings-proxy-scheme"),
+            Self::NoHost => translation::text("settings-proxy-no-host"),
+            Self::NoPort => translation::text("settings-proxy-no-port"),
         })
     }
 }
@@ -564,13 +565,13 @@ fn plain(e: reqwest::Error, proxy: Option<&url::Url>) -> String {
     let chain = chain.to_lowercase();
     let at = proxy.map(|p| format!("{}:{}", p.host_str().unwrap_or_default(), p.port_or_known_default().unwrap_or(0))).unwrap_or_default();
     if chain.contains("10061") || chain.contains("refused") {
-        crate::tr!("settings-proxy-not-answering", address = at)
+        translation::format("settings-proxy-not-answering", &[("address", at.into())])
     } else if e.is_timeout() || chain.contains("timed out") {
-        crate::tr!("settings-proxy-timed-out").to_owned()
+        translation::text("settings-proxy-timed-out").to_owned()
     } else if chain.contains("407") || chain.contains("authentication") || chain.contains("auth") {
-        crate::tr!("settings-proxy-sign-in-refused").to_owned()
+        translation::text("settings-proxy-sign-in-refused").to_owned()
     } else if chain.contains("dns") || chain.contains("resolve") || chain.contains("11001") {
-        crate::tr!("settings-proxy-not-found").to_owned()
+        translation::text("settings-proxy-not-found").to_owned()
     } else {
         e.to_string()
     }

@@ -47,3 +47,33 @@ pub trait WebChallenge: Send + Sync {
     /// Runs the verification page synchronously. Call from a blocking thread.
     fn turnstile(&self, profile: PathBuf) -> anyhow::Result<String>;
 }
+
+pub mod translation {
+    use std::sync::OnceLock;
+
+    use fluent_templates::fluent_bundle::FluentValue;
+
+    pub trait Translator: Send + Sync {
+        fn text(&self, id: &'static str) -> &'static str;
+        fn format(&self, id: &'static str, args: &[(&'static str, FluentValue<'_>)]) -> String;
+    }
+
+    static TRANSLATOR: OnceLock<&'static dyn Translator> = OnceLock::new();
+
+    /// Install an app's translator before its services start.
+    pub fn install(translator: &'static dyn Translator) {
+        let _ = TRANSLATOR.set(translator);
+    }
+
+    fn active() -> &'static dyn Translator {
+        TRANSLATOR.get().copied().unwrap_or(&crate::i18n::FluentTranslator)
+    }
+
+    pub fn text(id: &'static str) -> &'static str {
+        active().text(id)
+    }
+
+    pub fn format(id: &'static str, args: &[(&'static str, FluentValue<'_>)]) -> String {
+        active().format(id, args)
+    }
+}

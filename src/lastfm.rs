@@ -6,6 +6,7 @@
 //! Scrobbles that can't be sent (offline, Last.fm down) wait in `lastfm_queue.json`
 //! and go out with the next one.
 
+use crate::platform::translation;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
@@ -142,7 +143,7 @@ pub async fn sign_in(http: &reqwest::Client, open_browser: impl FnOnce(&str)) ->
             }
             // 14: not allowed yet.
             Err(e) if code(&e) == Some(14) && t0.elapsed() < SIGN_IN_WAIT => {}
-            Err(e) if code(&e) == Some(14) => anyhow::bail!(crate::tr!("settings-lastfm-not-allowed")),
+            Err(e) if code(&e) == Some(14) => anyhow::bail!(translation::text("settings-lastfm-not-allowed")),
             Err(e) => return Err(e),
         }
     }

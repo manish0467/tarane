@@ -178,6 +178,18 @@ pub fn format(id: &'static str, args: &[(&'static str, FluentValue<'_>)]) -> Str
     shown(LOCALES.lookup_with_args(&active().lang, id, &args))
 }
 
+pub struct FluentTranslator;
+
+impl crate::platform::translation::Translator for FluentTranslator {
+    fn text(&self, id: &'static str) -> &'static str {
+        text(id)
+    }
+
+    fn format(&self, id: &'static str, args: &[(&'static str, FluentValue<'_>)]) -> String {
+        format(id, args)
+    }
+}
+
 /// For `tr!`: a variable's value.
 pub fn arg<'a>(v: impl Into<FluentValue<'a>>) -> FluentValue<'a> {
     v.into()

@@ -9,6 +9,7 @@
 //! The socket lives on the supplied Tokio runtime; the UI talks to it through
 //! channels and is woken when something arrives.
 
+use crate::platform::translation;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -368,7 +369,7 @@ impl Conn {
                     self.create = false;
                     retries += 1;
                     if retries > 6 {
-                        self.emit(Event::Closed(crate::tr!("jam-connection-lost").to_owned()));
+                        self.emit(Event::Closed(translation::text("jam-connection-lost").to_owned()));
                         return;
                     }
                     self.emit(Event::Reconnecting);
@@ -490,17 +491,17 @@ impl Conn {
                         }
                         In::Error { code, msg } => {
                             let text = match code.as_str() {
-                                "not_found" => crate::tr!("jam-not-found").to_owned(),
-                                "taken" => crate::tr!("jam-code-taken").to_owned(),
-                                "full" => crate::tr!("jam-full").to_owned(),
+                                "not_found" => translation::text("jam-not-found").to_owned(),
+                                "taken" => translation::text("jam-code-taken").to_owned(),
+                                "full" => translation::text("jam-full").to_owned(),
                                 // The relay says why in English: the reasons it gives, in the app's language.
                                 "denied" => match msg.as_deref() {
-                                    Some("Only the host can control playback") => crate::tr!("jam-host-only-playback").to_owned(),
-                                    Some("The host turned off adding songs") => crate::tr!("jam-adding-off").to_owned(),
+                                    Some("Only the host can control playback") => translation::text("jam-host-only-playback").to_owned(),
+                                    Some("The host turned off adding songs") => translation::text("jam-adding-off").to_owned(),
                                     Some(m) if !m.eq_ignore_ascii_case("only the host can do that") => m.to_owned(),
-                                    _ => crate::tr!("jam-host-only").to_owned(),
+                                    _ => translation::text("jam-host-only").to_owned(),
                                 },
-                                "rate" => crate::tr!("jam-slow-down").to_owned(),
+                                "rate" => translation::text("jam-slow-down").to_owned(),
                                 _ => msg.unwrap_or(code.clone()),
                             };
                             if matches!(code.as_str(), "denied" | "rate") {
@@ -509,7 +510,7 @@ impl Conn {
                                 return End::Refused(text);
                             }
                         }
-                        In::Ended => return End::Done(Some(crate::tr!("jam-host-ended").to_owned())),
+                        In::Ended => return End::Done(Some(translation::text("jam-host-ended").to_owned())),
                     }
                 }
             }

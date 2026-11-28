@@ -6,6 +6,7 @@
 //! window captures, it reads as that user: their library, Liked Songs and private
 //! playlists, without a developer app or Premium.
 
+use crate::platform::translation;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -82,17 +83,17 @@ impl Source {
             rest
         } else if let Some((_, rest)) = link.split_once("://") {
             let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-            ensure!(matches!(host, "open.spotify.com" | "www.open.spotify.com"), crate::tr!("transfer-error-not-spotify-link"));
+            ensure!(matches!(host, "open.spotify.com" | "www.open.spotify.com"), translation::text("transfer-error-not-spotify-link"));
             let path = path.split(['?', '#']).next().unwrap_or("");
             let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty() && !p.starts_with("intl-")).collect();
             match parts[..] {
                 ["playlist", id] => id,
-                _ => bail!(crate::tr!("transfer-error-not-playlist-link")),
+                _ => bail!(translation::text("transfer-error-not-playlist-link")),
             }
         } else {
             link
         };
-        ensure!(id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric()), crate::tr!("transfer-error-not-spotify-playlist"));
+        ensure!(id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric()), translation::text("transfer-error-not-spotify-playlist"));
         Ok(Self::Playlist(id.to_owned()))
     }
 
@@ -229,7 +230,7 @@ impl Client {
                 .ok()
                 .and_then(|b| b["data"]["me"]["library"]["tracks"]["totalCount"].as_u64())
                 .map(|c| c as usize);
-            library.insert(0, Entry { source: Source::Liked, name: crate::tr!("transfer-liked-songs").to_owned(), owner: String::new(), count, art: None });
+            library.insert(0, Entry { source: Source::Liked, name: translation::text("transfer-liked-songs").to_owned(), owner: String::new(), count, art: None });
         }
         Ok(Account { name, library })
     }
@@ -263,7 +264,7 @@ impl Client {
             });
             let body = self.query("libraryV3", variables).await?;
             let lib = body["data"]["me"]["libraryV3"].clone();
-            ensure!(lib.is_object(), crate::tr!("transfer-error-library-sign-in"));
+            ensure!(lib.is_object(), translation::text("transfer-error-library-sign-in"));
             Ok::<_, anyhow::Error>(lib)
         };
         let first = page(0).await?;
@@ -283,7 +284,7 @@ impl Client {
         let body = self.query("fetchPlaylist", variables).await?;
         let playlist = &body["data"]["playlistV2"];
         if playlist.is_null() || playlist["__typename"] == "NotFound" {
-            bail!(crate::tr!("transfer-error-playlist-not-found"));
+            bail!(translation::text("transfer-error-playlist-not-found"));
         }
         Ok(playlist.clone())
     }
@@ -306,7 +307,7 @@ impl Client {
         let page = |offset: usize| async move {
             let body = self.query("fetchLibraryTracks", json!({"offset": offset, "limit": LIBRARY_PAGE})).await?;
             let tracks = &body["data"]["me"]["library"]["tracks"];
-            ensure!(tracks.is_object(), crate::tr!("transfer-error-liked-sign-in"));
+            ensure!(tracks.is_object(), translation::text("transfer-error-liked-sign-in"));
             Ok::<_, anyhow::Error>((offset, tracks.clone()))
         };
         let (_, first) = page(0).await?;
@@ -330,7 +331,7 @@ impl Client {
                 items.extend(page);
             }
         }
-        to_playlist(crate::tr!("transfer-liked-songs").to_owned(), &items)
+        to_playlist(translation::text("transfer-liked-songs").to_owned(), &items)
     }
 
     /// The whole playlist: one page for the name and total, then every other page at once.
@@ -364,7 +365,7 @@ fn library_entry(item: &Value) -> Option<Entry> {
     match data["__typename"].as_str()? {
         "PseudoPlaylist" if data["uri"].as_str().is_some_and(|u| u.ends_with(":collection")) || data["name"] == "Liked Songs" => Some(Entry {
             source: Source::Liked,
-            name: crate::tr!("transfer-liked-songs").to_owned(),
+            name: translation::text("transfer-liked-songs").to_owned(),
             owner: String::new(),
             count: data["count"].as_u64().map(|c| c as usize),
             art: None,
@@ -401,7 +402,7 @@ fn to_playlist(name: String, items: &[Value]) -> Result<Playlist> {
             None => skipped += 1,
         }
     }
-    ensure!(!tracks.is_empty(), crate::tr!("transfer-error-no-songs"));
+    ensure!(!tracks.is_empty(), translation::text("transfer-error-no-songs"));
     Ok(Playlist { name, tracks, skipped })
 }
 
@@ -468,7 +469,7 @@ pub struct SignedOut;
 
 impl std::fmt::Display for SignedOut {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(crate::tr!("transfer-error-expired"))
+        f.write_str(translation::text("transfer-error-expired"))
     }
 }
 

@@ -2,6 +2,7 @@
 //! client): request context, signed-in or anonymous headers, visitor data and the
 //! current client version. Parsing lives in `ytm.rs`.
 
+use crate::platform::translation;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, RwLock};
@@ -70,7 +71,7 @@ struct Unavailable;
 
 impl std::fmt::Display for Unavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(crate::tr!("backend-proxy-region"))
+        f.write_str(translation::text("backend-proxy-region"))
     }
 }
 
@@ -355,10 +356,10 @@ impl Api {
     /// another sign-in since has other channels. The new epoch.
     pub fn switch_channel(&self, page_id: Option<String>, epoch: u64) -> anyhow::Result<u64> {
         let mut slot = self.account.write().unwrap();
-        anyhow::ensure!(self.epoch() == epoch, crate::tr!("backend-channel-account-changed"));
+        anyhow::ensure!(self.epoch() == epoch, translation::text("backend-channel-account-changed"));
         let next = slot.as_ref().ok_or_else(|| anyhow::anyhow!("sign in first"))?.on_channel(page_id);
         // Not switched unless it's kept: the next launch would be on the old channel.
-        anyhow::ensure!(next.save(self.secrets.as_ref()), crate::tr!("backend-channel-not-saved"));
+        anyhow::ensure!(next.save(self.secrets.as_ref()), translation::text("backend-channel-not-saved"));
         *slot = Some(Arc::new(next));
         Ok(self.epoch.fetch_add(1, Relaxed) + 1)
     }
@@ -560,10 +561,10 @@ pub struct ApiError {
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match (self.status, self.msg.is_empty()) {
-            (401, _) => f.write_str(crate::tr!("backend-signed-out")),
+            (401, _) => f.write_str(translation::text("backend-signed-out")),
             // A string, so it isn't written as a number of the language (with separators).
-            (_, true) => f.write_str(&crate::tr!("backend-http-status", status = self.status.to_string())),
-            (_, false) => f.write_str(&crate::tr!("backend-http-status-message", status = self.status.to_string(), message = self.msg.as_str())),
+            (_, true) => f.write_str(&translation::format("backend-http-status", &[("status", self.status.to_string().into())])),
+            (_, false) => f.write_str(&translation::format("backend-http-status-message", &[("status", self.status.to_string().into()), ("message", self.msg.as_str().into())])),
         }
     }
 }
