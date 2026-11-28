@@ -371,8 +371,9 @@ mod tests {
         use rodio::Source;
 
         let dir = std::path::PathBuf::from(std::env::var_os("YTM_DATA_DIR").expect("a signed-in test profile"));
-        proxy::init(&dir);
-        let session = webmusic::Session::load(&dir).expect("a saved YouTube session");
+        let secrets = crate::vault::DesktopVault(dir.clone());
+        proxy::init(&dir, &secrets);
+        let session = webmusic::Session::load(&dir, &secrets).expect("a saved YouTube session");
         let http = proxy::http();
         for video_id in ["at-CzwFMJ7Y", "piSqk_okurY"] {
             let meta = ytdlp::resolve(&http, &dir, &session.cookie, video_id, ytdlp::Format::SafariHls).await.unwrap();
@@ -406,7 +407,7 @@ mod tests {
     #[ignore]
     async fn hls_stream_live() {
         use rodio::Source;
-        let api = crate::ytmapi::Api::new(&std::env::temp_dir().join("ytm-rs-hls-test"));
+        let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-hls-test"));
         let vd = api.visitor_data(false).await.unwrap();
         let http = reqwest::Client::new();
         let s = crate::innertube::hls_audio(&http, "4RzTAS6njw4", &vd).await.unwrap();

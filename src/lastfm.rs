@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use crate::scrobble_store::{Credentials, QueueFile, Vault};
+use crate::platform::SecretStore;
+use crate::scrobble_store::QueueFile;
 
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
@@ -45,20 +46,20 @@ struct State {
     session: Option<Arc<Session>>,
     data_dir: PathBuf,
     queue: Vec<Scrobble>,
-    credentials: Arc<dyn Credentials>,
+    credentials: Option<Arc<dyn SecretStore>>,
 }
 
-static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State { session: None, data_dir: PathBuf::new(), queue: Vec::new(), credentials: Arc::new(Vault) }));
+static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State { session: None, data_dir: PathBuf::new(), queue: Vec::new(), credentials: None }));
 /// One send at a time, so a queued scrobble never goes out twice.
 static SENDING: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
 
 /// Load the saved session and any scrobbles still waiting to be sent.
-pub fn init(data_dir: &Path) {
-    *STATE.lock().unwrap() = load_state(data_dir, Arc::new(Vault));
+pub fn init(data_dir: &Path, secrets: Arc<dyn SecretStore>) {
+    *STATE.lock().unwrap() = load_state(data_dir, secrets);
 }
 
-fn load_state(data_dir: &Path, credentials: Arc<dyn Credentials>) -> State {
-    let session = credentials.get(VAULT, data_dir).and_then(|b| {
+fn load_state(data_dir: &Path, credentials: Arc<dyn SecretStore>) -> State {
+    let session = credentials.get(VAULT).and_then(|b| {
         let s = String::from_utf8(b).ok()?;
         let (name, key) = s.split_once('\n')?;
         if name.trim().is_empty() || key.trim().is_empty() {
@@ -73,7 +74,7 @@ fn load_state(data_dir: &Path, credentials: Arc<dyn Credentials>) -> State {
             Vec::new()
         }
     };
-    State { session, data_dir: data_dir.to_owned(), queue, credentials }
+    State { session, data_dir: data_dir.to_owned(), queue, credentials: Some(credentials) }
 }
 
 /// The signed-in Last.fm user.
@@ -89,16 +90,18 @@ fn disconnect(st: &mut State) {
     st.queue.clear();
     persist_queue(st);
     st.session = None;
-    st.credentials.delete(VAULT, &st.data_dir);
+    if let Some(credentials) = &st.credentials {
+        credentials.delete(VAULT);
+    }
 }
 
 /// Save a new login and return its queue. Runs without `STATE` held, since the keyring
 /// can wait on an unlock prompt.
-fn save_session(data_dir: &Path, credentials: &dyn Credentials, session: &Session) -> anyhow::Result<Vec<Scrobble>> {
+fn save_session(data_dir: &Path, credentials: &dyn SecretStore, session: &Session) -> anyhow::Result<Vec<Scrobble>> {
     anyhow::ensure!(!session.name.trim().is_empty() && !session.key.trim().is_empty(), "last.fm: incomplete session");
     // Drop any ownerless queue before startup could recover it with the new credentials.
     let queue = QueueFile(data_dir.join("lastfm_queue.json")).prepare(&session.name)?;
-    credentials.set(VAULT, data_dir, format!("{}\n{}", session.name, session.key).as_bytes())?;
+    credentials.set(VAULT, format!("{}\n{}", session.name, session.key).as_bytes())?;
     Ok(queue)
 }
 
@@ -132,7 +135,7 @@ pub async fn sign_in(http: &reqwest::Client) -> anyhow::Result<String> {
                     let st = STATE.lock().unwrap();
                     (st.data_dir.clone(), st.credentials.clone())
                 };
-                let queue = save_session(&data_dir, credentials.as_ref(), &session)?;
+                let queue = save_session(&data_dir, credentials.as_deref().ok_or_else(|| anyhow::anyhow!("scrobble storage is not initialized"))?, &session)?;
                 use_session(&mut STATE.lock().unwrap(), session, queue);
                 log::info!("last.fm: signed in as {name}");
                 return Ok(name);

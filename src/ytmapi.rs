@@ -30,6 +30,7 @@ struct Web {
 }
 
 pub struct Api {
+    secrets: Arc<dyn crate::platform::SecretStore>,
     file: PathBuf,
     web: tokio::sync::Mutex<Option<Web>>,
     account: RwLock<Option<Arc<Session>>>,
@@ -75,13 +76,14 @@ impl std::fmt::Display for Unavailable {
 impl std::error::Error for Unavailable {}
 
 impl Api {
-    pub fn new(data_dir: &Path) -> Self {
+    pub fn new(data_dir: &Path, secrets: Arc<dyn crate::platform::SecretStore>) -> Self {
         let file = data_dir.join("ytmapi.json");
         let web = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Web>(&b).ok());
         Self {
             file,
             web: tokio::sync::Mutex::new(web),
-            account: RwLock::new(Session::load(data_dir).map(Arc::new)),
+            account: RwLock::new(Session::load(data_dir, secrets.as_ref()).map(Arc::new)),
+            secrets,
             epoch: Default::default(),
             tz: local_tz(),
             checked: Default::default(),
@@ -123,7 +125,7 @@ impl Api {
     /// save, so an older copy can't be saved over it. False when it couldn't be saved.
     pub fn sign_in(&self, s: Session) -> bool {
         let mut slot = self.account.write().unwrap();
-        let saved = self.file.parent().is_some_and(|dir| s.save(dir));
+        let saved = s.save(self.secrets.as_ref());
         *slot = Some(Arc::new(s));
         self.epoch.fetch_add(1, Relaxed);
         saved
@@ -133,7 +135,7 @@ impl Api {
     pub fn sign_out(&self) {
         let mut slot = self.account.write().unwrap();
         if let Some(dir) = self.file.parent() {
-            Session::remove(dir);
+            Session::remove(dir, self.secrets.as_ref());
         }
         *slot = None;
         self.epoch.fetch_add(1, Relaxed);
@@ -182,9 +184,7 @@ impl Api {
                 if let Some(cur) = slot.as_ref().filter(|s| s.same_login(&account)) {
                     let mut next = (**cur).clone();
                     next.visitor_data = fresh.visitor_data;
-                    if let Some(dir) = self.file.parent() {
-                        next.save(dir);
-                    }
+                    next.save(self.secrets.as_ref());
                     *slot = Some(Arc::new(next));
                 }
             }
@@ -231,9 +231,7 @@ impl Api {
         // Onto the current session: another request may have updated it meanwhile.
         let Some(new) = slot.as_ref().filter(|s| s.same_login(used)).and_then(|s| s.updated(set_cookies)) else { return };
         // Saved before the lock goes, so saves land in the order the session changed.
-        if let Some(dir) = self.file.parent() {
-            new.save(dir);
-        }
+        new.save(self.secrets.as_ref());
         *slot = Some(Arc::new(new));
     }
 
@@ -358,7 +356,7 @@ impl Api {
         anyhow::ensure!(self.epoch() == epoch, crate::tr!("backend-channel-account-changed"));
         let next = slot.as_ref().ok_or_else(|| anyhow::anyhow!("sign in first"))?.on_channel(page_id);
         // Not switched unless it's kept: the next launch would be on the old channel.
-        anyhow::ensure!(self.file.parent().is_some_and(|dir| next.save(dir)), crate::tr!("backend-channel-not-saved"));
+        anyhow::ensure!(next.save(self.secrets.as_ref()), crate::tr!("backend-channel-not-saved"));
         *slot = Some(Arc::new(next));
         Ok(self.epoch.fetch_add(1, Relaxed) + 1)
     }
@@ -686,7 +684,7 @@ mod tests {
 
     #[test]
     fn stray_refusals_dont_pause_everything() {
-        let api = Api::new(&std::env::temp_dir().join("ytm-rs-pause-test"));
+        let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-pause-test"));
         for _ in 0..5 {
             api.refused("search");
         }

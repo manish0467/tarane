@@ -949,14 +949,14 @@ impl App {
             get("download_folder_per_list").is_some_and(|v| v == "1"),
             crate::downloads::FileLyrics::from_key(&get("download_lyrics").unwrap_or_default()),
         );
-        crate::lastfm::init(backend.data_dir());
+        crate::lastfm::init(backend.data_dir(), backend.secrets());
         let logged_in = backend.is_logged_in();
         // Before any request: a song started at launch (dev hooks) must see this setting.
         backend.set_high_quality(get("high_quality").is_none_or(|v| v == "1"));
         let backup_stream = get("backup_stream").is_some_and(|v| v == "1");
         backend.set_backup_stream(backup_stream);
         let hide_explicit = get("hide_explicit").is_some_and(|v| v == "1");
-        crate::listenbrainz::init(backend.data_dir());
+        crate::listenbrainz::init(backend.data_dir(), backend.secrets());
         let restricted_mode = get("restricted_mode").is_some_and(|v| v == "1");
         backend.set_hide_explicit(hide_explicit, restricted_mode);
         let locale = crate::locale::Locale::from_codes(get("content_language").as_deref(), get("content_country").as_deref());
@@ -978,7 +978,7 @@ impl App {
         }
         let transfer_handle = {
             let b = backend.clone();
-            crate::transfer::Transfer::new(backend.data_dir(), Arc::new(move || b.wake()))
+            crate::transfer::Transfer::new(backend.data_dir(), backend.secrets(), Arc::new(move || b.wake()))
         };
         let hotkeys = hotkeys::State::new(backend.data_dir());
         let mut app = Self {

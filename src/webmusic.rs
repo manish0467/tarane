@@ -74,7 +74,7 @@ impl std::fmt::Display for Revoked {
 
 impl std::error::Error for Revoked {}
 
-/// The credential the session is saved under (see [`crate::vault`]).
+/// The credential the session is saved under (see [`crate::platform::SecretStore`]).
 const VAULT: &str = "google session";
 /// Where versions up to 0.2.12 kept the session, in plain text; moved into the
 /// credential store on first launch.
@@ -98,15 +98,15 @@ impl Session {
     }
 
     /// `None` when signed out. A session saved by an older version is carried over.
-    pub fn load(data_dir: &Path) -> Option<Self> {
-        if let Some(s) = crate::vault::get(VAULT, data_dir).and_then(|b| serde_json::from_slice(&b).ok()) {
+    pub fn load(data_dir: &Path, secrets: &dyn crate::platform::SecretStore) -> Option<Self> {
+        if let Some(s) = secrets.get(VAULT).and_then(|b| serde_json::from_slice(&b).ok()) {
             // No plain copy may outlive the move (an interrupted one, or an older version run since).
             Self::forget_plain(data_dir);
             return Some(s);
         }
         if let Some(s) = std::fs::read(data_dir.join(FILE)).ok().and_then(|b| serde_json::from_slice::<Self>(&b).ok()) {
             // Only delete the plain copies once the credential store has it.
-            if s.save(data_dir) {
+            if s.save(secrets) {
                 Self::forget_plain(data_dir);
                 log::info!("signed-in session moved into the credential store");
             }
@@ -117,15 +117,15 @@ impl Session {
         let index = auth["session_index"].as_u64().or_else(|| auth["session_index"].as_str()?.parse().ok()).unwrap_or(0);
         let s = Self::new(auth["cookie"].as_str()?.to_owned(), index as u32, auth["channel_syncid"].as_str().map(str::to_owned));
         log::info!("signed-in session carried over from the previous version");
-        if s.save(data_dir) {
+        if s.save(secrets) {
             Self::forget_plain(data_dir);
         }
         Some(s)
     }
 
     /// Save to the credential store; false when it refused.
-    pub fn save(&self, data_dir: &Path) -> bool {
-        match crate::vault::set(VAULT, data_dir, &serde_json::to_vec(self).unwrap_or_default()) {
+    pub fn save(&self, secrets: &dyn crate::platform::SecretStore) -> bool {
+        match secrets.set(VAULT, &serde_json::to_vec(self).unwrap_or_default()) {
             Ok(()) => true,
             Err(e) => {
                 log::warn!("couldn't save the session: {e:#}");
@@ -135,8 +135,8 @@ impl Session {
     }
 
     /// Sign out: forget the session, including an older version's copy of it.
-    pub fn remove(data_dir: &Path) {
-        crate::vault::delete(VAULT, data_dir);
+    pub fn remove(data_dir: &Path, secrets: &dyn crate::platform::SecretStore) {
+        secrets.delete(VAULT);
         Self::forget_plain(data_dir);
     }
 
@@ -564,22 +564,24 @@ mod tests {
         });
         std::fs::write(dir.join(LEGACY), legacy.to_string()).unwrap();
 
-        let s = Session::load(&dir).unwrap();
+        use crate::platform::SecretStore;
+        let secrets = crate::vault::DesktopVault(dir.clone());
+        let s = Session::load(&dir, &secrets).unwrap();
         assert_eq!((s.cookie.as_str(), s.session_index, s.page_id.as_deref()), ("SAPISID=abc; SID=x", 1, Some("brand")));
         // Kept in the credential store only.
         assert!(!dir.join(FILE).exists());
-        assert!(crate::vault::get(VAULT, &dir).is_some());
+        assert!(secrets.get(VAULT).is_some());
         assert!(s.authorization("https://music.youtube.com").unwrap().starts_with("SAPISIDHASH "));
 
         // A plain account.json from 0.2.12 moves into the store too.
         std::fs::write(dir.join(FILE), serde_json::to_vec(&s).unwrap()).unwrap();
-        crate::vault::delete(VAULT, &dir);
-        assert_eq!(Session::load(&dir).unwrap().cookie, s.cookie);
+        secrets.delete(VAULT);
+        assert_eq!(Session::load(&dir, &secrets).unwrap().cookie, s.cookie);
         assert!(!dir.join(FILE).exists());
 
-        Session::remove(&dir);
-        assert!(Session::load(&dir).is_none());
-        assert!(crate::vault::get(VAULT, &dir).is_none());
+        Session::remove(&dir, &secrets);
+        assert!(Session::load(&dir, &secrets).is_none());
+        assert!(secrets.get(VAULT).is_none());
         let left: Value = serde_json::from_slice(&std::fs::read(dir.join(LEGACY)).unwrap()).unwrap();
         assert!(left.get("auth_cookie").is_none() && left.get("clients").is_some());
         let _ = std::fs::remove_dir_all(&dir);

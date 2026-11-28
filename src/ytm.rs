@@ -2843,7 +2843,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn channels_live() {
-        let api = Api::new(&std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap()));
+        let api = crate::test_api(&std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap()));
         let current = api.account().expect("no session in the vault").channel().map(str::to_owned);
         for c in channels(&api).await.unwrap() {
             let mark = if c.page_id == current { "*" } else { " " };
@@ -3414,7 +3414,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn song_plays_live() {
-        let api = crate::ytmapi::Api::new(&std::env::temp_dir().join("ytm-rs-song-plays-test"));
+        let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-song-plays-test"));
         let artist = |name: &str| vec![Link { name: name.into(), id: None }];
         let song = |id: &str, title: &str, by: &str| Track { id: id.into(), title: title.into(), artists: artist(by), ..Default::default() };
         for t in [song("L3XPdkm2F9Q", "独り言 - Hitori Goto", "Asagaya Romantics")] {
@@ -3429,7 +3429,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn links_live() {
-        let api = crate::ytmapi::Api::new(&std::env::temp_dir().join("ytm-rs-links-test"));
+        let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-links-test"));
         assert_eq!(super::song(&api, "lYBUbBu4W08", false).await.unwrap().unwrap().title, "Never Gonna Give You Up");
         assert_eq!(super::song(&api, "zzzzzzzzzzz", false).await.unwrap(), None);
         assert_eq!(resolve(&api, "https://music.youtube.com/@RickAstleyYT").await.unwrap(), Some(Target::Artist("UCuAXFkgsw1L7xaCfnd5JJOw".into())));
@@ -3443,7 +3443,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn lyrics_live() {
-        let api = crate::ytmapi::Api::new(&std::env::temp_dir().join("ytm-rs-lyrics-test"));
+        let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-lyrics-test"));
         let text = lyrics(&api, "fJ9rUzIMcZQ").await.unwrap().expect("Bohemian Rhapsody has lyrics");
         assert!(text.starts_with("Is this the real life?"), "{text}");
     }
@@ -3453,7 +3453,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn album_songs_live() {
-        let api = crate::ytmapi::Api::new(&std::env::temp_dir().join("ytm-rs-album-songs-test"));
+        let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-album-songs-test"));
         let a = album(&api, "MPREb_dcYZhAh5urI").await.unwrap();
         println!("{:?}", a.tracks.iter().map(|t| (&t.id, &t.title, t.duration)).collect::<Vec<_>>());
         assert_eq!(a.tracks[0].id, "lYBUbBu4W08", "Never Gonna Give You Up should be the song, not the music video");
@@ -3952,7 +3952,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn searched_song_live() {
-        let api = crate::ytmapi::Api::new(&std::env::temp_dir().join("ytm-rs-album-songs-test"));
+        let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-album-songs-test"));
         for v in [
             video("Never Gonna Give You Up", &["Rick Astley"], 214),
             video("Take On Me (Official Video)", &["a-ha"], 244),
@@ -3969,7 +3969,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn searched_video_live() {
-        let api = crate::ytmapi::Api::new(&std::env::temp_dir().join("ytm-rs-album-songs-test"));
+        let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-album-songs-test"));
         for s in [
             song("Never Gonna Give You Up", &["Rick Astley"], 214),
             song("Take On Me", &["a-ha"], 226),
@@ -4061,7 +4061,7 @@ mod podcast_tests {
     #[ignore]
     async fn podcasts_live() {
         set_podcasts(true);
-        let api = crate::ytmapi::Api::new(&std::env::temp_dir().join("ytm-rs-podcasts-test"));
+        let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-podcasts-test"));
         let page = home(&api, None, false).await.unwrap();
         let chip = page.chips.iter().find(|c| c.title == "Podcasts").expect("no Podcasts chip on Home");
         let feed = home(&api, chip.params.as_deref(), false).await.unwrap();

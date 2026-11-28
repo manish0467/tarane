@@ -3544,7 +3544,7 @@ fn network(app: &mut App, ui: &mut Ui) {
         app.proxy_mode = s.clone();
         // System and Off take effect as picked; a custom address once it's saved.
         if !matches!(s, Setting::Custom(_)) {
-            match proxy::save(app.backend.data_dir(), &s) {
+            match proxy::save(app.backend.data_dir(), app.backend.secrets().as_ref(), &s) {
                 Ok(()) => app.proxy_saved = s,
                 Err(e) => app.proxy_error = Some(format!("{e:#}")),
             }
@@ -3588,7 +3588,7 @@ fn network(app: &mut App, ui: &mut Ui) {
                 widgets::note(ui, note, theme::regular(12.5), theme::text_dim());
             });
             if save {
-                match proxy::save(app.backend.data_dir(), &custom) {
+                match proxy::save(app.backend.data_dir(), app.backend.secrets().as_ref(), &custom) {
                     Ok(()) => {
                         app.proxy_saved = custom;
                         app.proxy_error = None;

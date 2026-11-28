@@ -337,7 +337,7 @@ mod tests {
         let heard = shazam::identify(&crate::proxy::http(), &sig).await.unwrap();
         println!("Shazam heard: {heard:?}");
         let h = heard.unwrap();
-        let api = crate::ytmapi::Api::new(&std::env::temp_dir().join("ytm-rs-recognize-test"));
+        let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-recognize-test"));
         let song = crate::ytm::recognized_song(&api, &h.title, &h.artist).await.unwrap();
         // Ok: a sure match; Err: the top hit, if any.
         println!("YouTube Music: {:?}", song.map(|t| (t.id, t.title)).map_err(|top| top.map(|t| (t.id, t.title))));
@@ -362,7 +362,7 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let recording = stop.clone();
         std::thread::spawn(move || capture::record(&recording, &tx));
-        let api = crate::ytmapi::Api::new(&std::env::temp_dir().join("ytm-rs-recognize-test"));
+        let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-recognize-test"));
         let t = Instant::now();
         let phase = r.listen(0, rx, Duration::ZERO, &stop, &api, &crate::proxy::http()).await;
         stop.store(true, Ordering::Relaxed);

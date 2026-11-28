@@ -2,30 +2,10 @@
 
 use std::fs;
 use std::io::{ErrorKind, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-
-pub trait Credentials: Send + Sync {
-    fn get(&self, name: &str, dir: &Path) -> Option<Vec<u8>>;
-    fn set(&self, name: &str, dir: &Path, secret: &[u8]) -> anyhow::Result<()>;
-    fn delete(&self, name: &str, dir: &Path);
-}
-
-pub struct Vault;
-
-impl Credentials for Vault {
-    fn get(&self, name: &str, dir: &Path) -> Option<Vec<u8>> {
-        crate::vault::get(name, dir)
-    }
-    fn set(&self, name: &str, dir: &Path, secret: &[u8]) -> anyhow::Result<()> {
-        crate::vault::set(name, dir, secret)
-    }
-    fn delete(&self, name: &str, dir: &Path) {
-        crate::vault::delete(name, dir);
-    }
-}
 
 #[derive(Serialize, Deserialize)]
 struct Saved<T> {

@@ -671,6 +671,7 @@ const PREFETCH_SONG_WAIT: std::time::Duration = std::time::Duration::from_secs(2
 pub struct Backend {
     rt: Arc<Runtime>,
     api: Arc<ytmapi::Api>,
+    secrets: Arc<dyn crate::platform::SecretStore>,
     tx: Sender<Resp>,
     audio: AudioHandle,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -708,6 +709,7 @@ pub struct Backend {
 impl Backend {
     pub fn new(
         storage: PathBuf,
+        secrets: Arc<dyn crate::platform::SecretStore>,
         tx: Sender<Resp>,
         audio: AudioHandle,
         wake: Arc<dyn Fn() + Send + Sync>,
@@ -724,13 +726,13 @@ impl Backend {
         let lyrics = Arc::new(lyrics::Client::new(http.clone(), &data_dir));
         let translate = Arc::new(crate::translate::Client::new(http, &data_dir));
         let jsc = Arc::new(jsc::Solver::new(&data_dir));
-        let api = Arc::new(ytmapi::Api::new(&data_dir));
+        let api = Arc::new(ytmapi::Api::new(&data_dir, secrets.clone()));
         if crate::proxy::needs_relay()
             && let Err(e) = rt.block_on(crate::proxy::start_relay())
         {
             log::warn!("proxy relay: {e:#}");
         }
-        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), staged: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), backup_stream: Default::default(), clean: Default::default(), visionos_hls: Default::default(), songs: Default::default(), batch: Default::default() };
+        let backend = Self { rt: Arc::new(rt), api, secrets, tx, audio, wake, prefetched: Default::default(), staged: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), backup_stream: Default::default(), clean: Default::default(), visionos_hls: Default::default(), songs: Default::default(), batch: Default::default() };
         backend.keep_signed_in();
         Ok(backend)
     }
@@ -816,6 +818,10 @@ impl Backend {
         *self.premium.lock().await = Err(None);
         let profile = self.login_profile();
         let _ = tokio::task::spawn_blocking(move || crate::login::forget(&profile)).await;
+    }
+
+    pub fn secrets(&self) -> Arc<dyn crate::platform::SecretStore> {
+        self.secrets.clone()
     }
 
     pub fn api(&self) -> Arc<ytmapi::Api> {
@@ -3078,7 +3084,7 @@ mod resolve_tests {
     #[ignore]
     async fn rss_episode_live() {
         let dir = PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = ytmapi::Api::new(&dir);
+        let api = crate::test_api(&dir);
         let session = api.account().expect("no session in the vault");
         let (http, solver) = (reqwest::Client::new(), jsc::Solver::new(&dir));
         let id = std::env::var("YTM_RSS_EPISODE").unwrap_or_else(|_| "M77cW_SUPm4".into());

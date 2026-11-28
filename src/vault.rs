@@ -319,3 +319,20 @@ mod unix_tests {
         assert!(super::store::get(key).unwrap().is_none());
     }
 }
+
+/// Uses the same profile namespace for every credential belonging to a data directory.
+pub struct DesktopVault(pub std::path::PathBuf);
+
+impl crate::platform::SecretStore for DesktopVault {
+    fn get(&self, name: &str) -> Option<Vec<u8>> {
+        get(name, &self.0)
+    }
+
+    fn set(&self, name: &str, secret: &[u8]) -> anyhow::Result<()> {
+        set(name, &self.0, secret)
+    }
+
+    fn delete(&self, name: &str) {
+        delete(name, &self.0);
+    }
+}

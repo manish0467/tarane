@@ -1,32 +1,32 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Mutex, atomic::{AtomicU64, Ordering}};
 
-use crate::scrobble_store::Credentials;
+use crate::platform::SecretStore;
 
 #[derive(Default)]
 pub(super) struct MemoryCredentials {
     secret: Mutex<Option<Vec<u8>>>,
-    after_set: Option<fn(&Path)>,
+    after_set: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl MemoryCredentials {
-    pub(super) fn checking_set(check: fn(&Path)) -> Self {
-        Self { after_set: Some(check), ..Self::default() }
+    pub(super) fn checking_set(check: impl Fn() + Send + Sync + 'static) -> Self {
+        Self { after_set: Some(Box::new(check)), ..Self::default() }
     }
 }
 
-impl Credentials for MemoryCredentials {
-    fn get(&self, _: &str, _: &Path) -> Option<Vec<u8>> {
+impl SecretStore for MemoryCredentials {
+    fn get(&self, _: &str) -> Option<Vec<u8>> {
         self.secret.lock().unwrap().clone()
     }
-    fn set(&self, _: &str, dir: &Path, secret: &[u8]) -> anyhow::Result<()> {
+    fn set(&self, _: &str, secret: &[u8]) -> anyhow::Result<()> {
         *self.secret.lock().unwrap() = Some(secret.to_vec());
-        if let Some(check) = self.after_set {
-            check(dir);
+        if let Some(check) = &self.after_set {
+            check();
         }
         Ok(())
     }
-    fn delete(&self, _: &str, _: &Path) {
+    fn delete(&self, _: &str) {
         *self.secret.lock().unwrap() = None;
     }
 }
@@ -138,14 +138,15 @@ macro_rules! service_tests {
             let path = profile.0.join($file);
             let legacy = serde_json::to_vec(&[item("legacy")]).unwrap();
             let credentials = Arc::new(MemoryCredentials::default());
-            credentials.set(VAULT, &profile.0, b"alice\nsecret").unwrap();
+            credentials.set(VAULT, b"alice\nsecret").unwrap();
             fs::write(&path, &legacy).unwrap();
             assert_eq!(load_state(&profile.0, credentials).queue, [item("legacy")]);
             assert!(QueueFile(path.clone()).restore::<$item>(Some("bob")).unwrap().is_empty());
 
             fs::write(&path, legacy).unwrap();
-            let credentials = Arc::new(MemoryCredentials::checking_set(|dir| {
-                assert!(!dir.join($file).exists(), "a kill here would expose the legacy queue");
+            let queue_path = path.clone();
+            let credentials = Arc::new(MemoryCredentials::checking_set(move || {
+                assert!(!queue_path.exists(), "a kill here would expose the legacy queue");
             }));
             let mut st = load_state(&profile.0, credentials.clone());
             assert!(st.session.is_none() && st.queue.is_empty());
@@ -160,7 +161,7 @@ macro_rules! service_tests {
             let profile = Profile::new();
             let path = profile.0.join($file);
             let credentials = Arc::new(MemoryCredentials::default());
-            credentials.set(VAULT, &profile.0, b"alice\nsecret").unwrap();
+            credentials.set(VAULT, b"alice\nsecret").unwrap();
             fs::create_dir(&path).unwrap();
             let st = load_state(&profile.0, credentials.clone());
             assert!(st.session.is_some() && st.queue.is_empty());

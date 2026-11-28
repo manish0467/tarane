@@ -216,6 +216,7 @@ pub struct Transfer {
     pinned: Mutex<Option<(Arc<Api>, u64)>>,
     review_done: tokio::sync::Notify,
     data_dir: PathBuf,
+    secrets: Arc<dyn crate::platform::SecretStore>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -241,10 +242,10 @@ struct Saved {
 const SAVED_VERSION: u32 = 1;
 
 impl Transfer {
-    pub fn new(data_dir: &Path, wake: Arc<dyn Fn() + Send + Sync>) -> Arc<Self> {
+    pub fn new(data_dir: &Path, secrets: Arc<dyn crate::platform::SecretStore>, wake: Arc<dyn Fn() + Send + Sync>) -> Arc<Self> {
         let this = Arc::new(Self {
             job: Mutex::new(None),
-            account: Mutex::new(if crate::vault::get(VAULT, data_dir).is_some() { Account::Unknown } else { Account::SignedOut }),
+            account: Mutex::new(if secrets.get(VAULT).is_some() { Account::Unknown } else { Account::SignedOut }),
             lookup: Mutex::new(None),
             resumable: Mutex::new(None),
             signing_in: AtomicBool::new(false),
@@ -253,6 +254,7 @@ impl Transfer {
             pinned: Mutex::new(None),
             review_done: tokio::sync::Notify::new(),
             data_dir: data_dir.to_owned(),
+            secrets,
             wake,
         });
         *this.resumable.lock().unwrap() = this.find_resumable();
@@ -288,7 +290,7 @@ impl Transfer {
     pub fn set_cookie(self: &Arc<Self>, sp_dc: Option<String>, rt: &tokio::runtime::Handle) {
         match sp_dc {
             Some(c) => {
-                if let Err(e) = crate::vault::set(VAULT, &self.data_dir, c.as_bytes()) {
+                if let Err(e) = self.secrets.set(VAULT, c.as_bytes()) {
                     *self.account.lock().unwrap() = Account::Failed(crate::tr!("transfer-error-save-sign-in", error = e.to_string()));
                     return;
                 }
@@ -296,7 +298,7 @@ impl Transfer {
             }
             None => {
                 self.account_gen.fetch_add(1, Ordering::Relaxed);
-                crate::vault::delete(VAULT, &self.data_dir);
+                self.secrets.delete(VAULT);
                 crate::login::forget(&self.spotify_profile());
                 *self.account.lock().unwrap() = Account::SignedOut;
             }
@@ -309,7 +311,7 @@ impl Transfer {
     }
 
     fn cookie(&self) -> Option<String> {
-        crate::vault::get(VAULT, &self.data_dir).and_then(|b| String::from_utf8(b).ok())
+        self.secrets.get(VAULT).and_then(|b| String::from_utf8(b).ok())
     }
 
     /// Read the signed-in Spotify account and its playlists.
@@ -334,7 +336,7 @@ impl Transfer {
             *account = match res {
                 Ok(a) => Account::SignedIn { name: a.name, library: a.library },
                 Err(e) if e.is::<spotify::SignedOut>() => {
-                    crate::vault::delete(VAULT, &this.data_dir);
+                    this.secrets.delete(VAULT);
                     Account::Failed(e.to_string())
                 }
                 Err(e) => {
@@ -1365,7 +1367,7 @@ mod live {
     #[ignore]
     async fn session_live() {
         let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::ytmapi::Api::new(&dir);
+        let api = crate::test_api(&dir);
         let a = api.account().expect("no session in the vault");
         let names = |c: &str| c.split(';').filter_map(|kv| kv.trim().split_once('=').map(|(k, _)| k.to_owned())).collect::<Vec<_>>().join(",");
         println!("cookies: {}", names(&a.cookie));
@@ -1399,7 +1401,7 @@ mod live {
         use std::time::Instant;
         let _ = env_logger::builder().filter_level(log::LevelFilter::Warn).filter_module("ytm_rs::ytmapi", log::LevelFilter::Info).try_init();
         let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::ytmapi::Api::new(&dir);
+        let api = crate::test_api(&dir);
         assert!(api.account().is_some(), "no session in the vault");
         let n: usize = std::env::var("YTM_BULK_N").ok().and_then(|v| v.parse().ok()).unwrap_or(150);
         async fn listed(api: &crate::ytmapi::Api) -> std::collections::HashSet<String> {
@@ -1453,7 +1455,7 @@ mod live {
     #[ignore]
     async fn unlike_all_live() {
         let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::ytmapi::Api::new(&dir);
+        let api = crate::test_api(&dir);
         let ids: Vec<String> = crate::ytm::playlist(&api, "LM", true, None).await.unwrap().tracks.into_iter().map(|t| t.id).collect();
         let t = std::time::Instant::now();
         let (done, failed, _) = crate::ytm::like_many(&api, ids.clone(), false, &Default::default(), |_, _| {}).await;
@@ -1468,7 +1470,7 @@ mod live {
     #[ignore]
     async fn refusals_live() {
         let dir = std::env::temp_dir().join("ytm-rs-refusals-test");
-        let api = crate::ytmapi::Api::new(&dir);
+        let api = crate::test_api(&dir);
         let visitor = api.visitor_data(false).await.unwrap();
         let http = crate::proxy::http();
         let queries = ["drake", "sza", "adele", "queen", "abba", "eminem", "rihanna", "beyonce", "coldplay", "muse"];
@@ -1514,7 +1516,7 @@ mod live {
         let tracks: Vec<super::Track> = serde_json::from_value(v["tracks"].clone()).unwrap();
         let tracks: Vec<super::Track> = tracks.into_iter().filter(|t| !t.local).skip(std::env::var("YTM_MATCH_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0)).take(n).collect();
         let _ = env_logger::builder().filter_level(log::LevelFilter::Warn).filter_module("ytm_rs::ytmapi", log::LevelFilter::Info).is_test(false).try_init();
-        let api = crate::ytmapi::Api::new(&std::env::temp_dir().join("ytm-rs-match-speed"));
+        let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-match-speed"));
         assert!(api.account().is_none());
         let t0 = std::time::Instant::now();
         let results: Vec<_> = stream::iter(tracks.iter()).map(|t| super::search_song(&api, t)).buffer_unordered(std::env::var("YTM_CONC").ok().and_then(|v| v.parse().ok()).unwrap_or(super::SEARCHES)).collect().await;
@@ -1531,7 +1533,7 @@ mod live {
     #[ignore]
     async fn artist_thumbs_live() {
         let dir = std::env::temp_dir().join("ytm-rs-thumbs-test");
-        let api = crate::ytmapi::Api::new(&dir);
+        let api = crate::test_api(&dir);
         for c in crate::ytm::search_cards(&api, "drake", crate::ytm::Filter::Artists, false).await.unwrap().iter().take(5) {
             println!("{}: {:?}", c.title, c.thumbs.iter().map(|t| format!("{}x{} {}", t.width, t.height, t.url)).collect::<Vec<_>>());
         }
@@ -1543,7 +1545,7 @@ mod live {
     #[ignore]
     async fn liked_menu_live() {
         let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::ytmapi::Api::new(&dir);
+        let api = crate::test_api(&dir);
         assert!(api.account().is_some(), "no session in the vault");
         let v = api.call("browse", serde_json::json!({ "browseId": "VLLM" }), true).await.unwrap();
         let shelf = &v["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"]["sectionListRenderer"]["contents"][0];
@@ -1570,7 +1572,7 @@ mod live {
     async fn removal_methods_live() {
         use std::time::{Duration, Instant};
         let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::ytmapi::Api::new(&dir);
+        let api = crate::test_api(&dir);
         assert!(api.account().is_some(), "no session in the vault");
         async fn liked(api: &crate::ytmapi::Api) -> crate::model::Collection {
             crate::ytm::playlist(api, "LM", true, None).await.unwrap()
@@ -1656,7 +1658,7 @@ mod live {
     async fn unlike_lag_live() {
         use std::time::{Duration, Instant};
         let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::ytmapi::Api::new(&dir);
+        let api = crate::test_api(&dir);
         assert!(api.account().is_some(), "no session in the vault");
         let n: usize = std::env::var("YTM_LAG_N").ok().and_then(|v| v.parse().ok()).unwrap_or(20);
         let gap = Duration::from_millis(std::env::var("YTM_LAG_GAP").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
@@ -1723,7 +1725,7 @@ mod live {
     #[ignore]
     async fn matching_live() {
         let dir = directories::ProjectDirs::from("", "", "ytm-rs").unwrap().data_dir().to_path_buf();
-        let api = crate::ytmapi::Api::new(&dir);
+        let api = crate::test_api(&dir);
         assert!(api.account().is_some(), "not signed in");
         let songs: &[(&str, &[&str])] = &[
             ("GO (feat. Juice WRLD)", &["The Kid LAROI", "Juice WRLD"]),
@@ -1748,7 +1750,7 @@ mod live {
     #[ignore]
     async fn liked_music_live() {
         let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::ytmapi::Api::new(&dir);
+        let api = crate::test_api(&dir);
         assert!(api.account().is_some(), "no session in the vault");
         for limit in [100, 1000, 20_000] {
             let t = std::time::Instant::now();

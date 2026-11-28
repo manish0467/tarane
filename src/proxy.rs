@@ -56,12 +56,12 @@ const VAULT: &str = "proxy";
 static ACTIVE: OnceLock<Setting> = OnceLock::new();
 
 /// Read the setting once at launch (child processes take their parent's).
-pub fn init(data_dir: &Path) {
+pub fn init(data_dir: &Path, secrets: &dyn crate::platform::SecretStore) {
     let s = match std::env::var(CHILD_ENV) {
         Ok(v) if v == "off" => Setting::Off,
         Ok(v) if v == "system" => Setting::System,
         Ok(v) => Setting::Custom(v),
-        Err(_) => load(data_dir),
+        Err(_) => load(data_dir, secrets),
     };
     if let Some(p) = s.resolve() {
         // Not `label`: the language isn't picked yet, and a message looked up now would
@@ -86,26 +86,26 @@ pub fn in_use() -> bool {
     }
 }
 
-pub fn load(data_dir: &Path) -> Setting {
+pub fn load(data_dir: &Path, secrets: &dyn crate::platform::SecretStore) -> Setting {
     match std::fs::read_to_string(data_dir.join("proxy")).unwrap_or_default().trim() {
         "off" => Setting::Off,
-        "custom" => crate::vault::get(VAULT, data_dir).and_then(|b| String::from_utf8(b).ok()).map_or(Setting::System, Setting::Custom),
+        "custom" => secrets.get(VAULT).and_then(|b| String::from_utf8(b).ok()).map_or(Setting::System, Setting::Custom),
         _ => Setting::System,
     }
 }
 
-pub fn save(data_dir: &Path, s: &Setting) -> anyhow::Result<()> {
+pub fn save(data_dir: &Path, secrets: &dyn crate::platform::SecretStore, s: &Setting) -> anyhow::Result<()> {
     let mode = match s {
         Setting::System => "system",
         Setting::Off => "off",
         Setting::Custom(u) => {
             parse(u)?;
-            crate::vault::set(VAULT, data_dir, u.trim().as_bytes())?;
+            secrets.set(VAULT, u.trim().as_bytes())?;
             "custom"
         }
     };
     if !matches!(s, Setting::Custom(_)) {
-        crate::vault::delete(VAULT, data_dir);
+        secrets.delete(VAULT);
     }
     std::fs::write(data_dir.join("proxy"), mode)?;
     Ok(())

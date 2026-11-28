@@ -40,6 +40,7 @@ mod model;
 mod node;
 mod notify;
 mod opus;
+mod platform;
 mod preset;
 mod recognize;
 mod remote;
@@ -97,7 +98,7 @@ fn main() -> eframe::Result {
     if let (Some(flag), Some(dir)) = (args.next(), args.next()) {
         if flag == login::FLAG || flag == login::SPOTIFY_FLAG || flag == turnstile::FLAG {
             // The parent hands its proxy setting down through the environment.
-            proxy::init(std::path::Path::new(""));
+            proxy::init(std::path::Path::new(""), &vault::DesktopVault(Default::default()));
             let language = args.next().and_then(|arg| arg.into_string().ok());
             i18n::init(language.as_deref());
         }
@@ -130,7 +131,8 @@ fn main() -> eframe::Result {
     trim_heap_periodically();
     update::clean_portable();
     stream::init_dev_hooks();
-    proxy::init(&data_dir());
+    let profile = data_dir();
+    proxy::init(&profile, &vault::DesktopVault(profile.clone()));
 
     // Dev hook: YTM_BACKGROUND opens the window off-screen, unfocused and off the
     // taskbar, so automated test runs don't pop up over whatever the user is doing.
@@ -249,7 +251,7 @@ fn main() -> eframe::Result {
 
             let data_dir = data_dir();
             let (resp_tx, resp_rx) = unbounded();
-            let backend = backend::Backend::new(data_dir, resp_tx, audio.clone(), Arc::new(wake))?;
+            let backend = backend::Backend::new(data_dir.clone(), Arc::new(vault::DesktopVault(data_dir)), resp_tx, audio.clone(), Arc::new(wake))?;
 
             egui_extras::install_image_loaders(&ctx);
             ctx.add_bytes_loader(Arc::new(images::HttpImages::new(backend.clone())));
@@ -557,4 +559,9 @@ mod tests {
         assert!(saved_on("{\n    \"mini_x11\": \"1\",\n}", "mini_x11"));
         assert!(!saved_on("", "close_to_tray"));
     }
+}
+
+#[cfg(test)]
+fn test_api(data_dir: &std::path::Path) -> ytmapi::Api {
+    ytmapi::Api::new(data_dir, std::sync::Arc::new(vault::DesktopVault(data_dir.to_owned())))
 }
