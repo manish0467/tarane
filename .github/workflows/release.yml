@@ -38,7 +38,7 @@ env:
   # What goes into the downloads: the code, assets, build and packaging. Only changes
   # here make a nightly, or appear in its notes; the site, docs, Markdown, the worker in
   # server/, .github and the like don't change the app.
-  APP_PATHS: "src assets build.rs Cargo.toml Cargo.lock vendor installer linux macos :(exclude)*.md"
+  APP_PATHS: "crates assets locales site/badge Cargo.toml Cargo.lock vendor installer linux macos :(exclude)*.md"
 
 jobs:
   # The version to build, and for a nightly its build number, or whether there's
@@ -108,7 +108,7 @@ jobs:
       # x64 builds for the runner itself, into target\release, where the installer
       # script looks for it.
       - name: Build
-        run: cargo build --release --locked ${{ matrix.target && format('--target {0}', matrix.target) }}
+        run: cargo build --release -p ytm-desktop --locked ${{ matrix.target && format('--target {0}', matrix.target) }}
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
@@ -156,7 +156,7 @@ jobs:
           sudo apt-get install -y libssl-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev libdbus-1-dev dpkg-dev
 
       - name: Build
-        run: cargo build --release --locked
+        run: cargo build --release -p ytm-desktop --locked
 
       # The installer tarball: the binary, install.sh with the launcher and icon it
       # installs, README and LICENSE. The portable one: the binary, the marker that makes
@@ -277,7 +277,7 @@ jobs:
         run: cargo test --locked --target aarch64-apple-darwin
 
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.arch }}-apple-darwin
+        run: cargo build --release -p ytm-desktop --locked --target ${{ matrix.arch }}-apple-darwin
 
       # The installer: a disk image with the app and an Applications link to drag it
       # to. And the portable zip: the app with the portable marker, README and LICENSE.

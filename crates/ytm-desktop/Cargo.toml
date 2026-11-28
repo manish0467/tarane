@@ -1,0 +1,113 @@
+[package]
+name = "ytm-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+
+[[bin]]
+name = "ytm-rs"
+path = "src/main.rs"
+
+[dependencies]
+ytm-core = { path = "../ytm-core", features = ["native-tls"] }
+anyhow.workspace = true
+base64.workspace = true
+bytes = "1.12.1"
+crossbeam-channel.workspace = true
+directories = "6.0.0"
+discord-rich-presence = "1.1.0"
+eframe = { version = "0.37", default-features = false, features = ["glow", "wgpu_no_default_features", "default_fonts", "system_fonts", "links", "clipboard", "accesskit", "persistence", "wayland", "x11"] }
+egui = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
+futures-util.workspace = true
+egui_extras = { version = "0.37.0", default-features = false, features = ["image"] }
+env_logger.workspace = true
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+log.workspace = true
+memmap2 = "0.9.11"
+raw-window-handle = "0.6"
+reqwest.workspace = true
+rodio = { version = "0.22.2", default-features = false, features = ["playback", "symphonia-aac", "symphonia-isomp4", "symphonia-mp3"] }
+serde.workspace = true
+skrifa = "0.44.0"
+# Music videos: YouTube's H.264, decoded on the CPU. Built from source; faster with nasm installed.
+openh264 = "0.8"
+sha1.workspace = true
+sha2.workspace = true
+serde_json.workspace = true
+souvlaki = "0.8.3"
+tao = "0.37.1"
+tokio.workspace = true
+wry = "0.57.0"
+rfd = "0.17.2"
+tray-icon = "0.26.1"
+url.workspace = true
+# The opt-in renderer: Vulkan, Metal on macOS (renderer.rs).
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "metal"] }
+tokio-tungstenite.workspace = true
+unicode-normalization.workspace = true
+symphonia = { version = "0.5.5", default-features = false, features = ["mkv", "aac"] }
+mpeg2ts-reader = "0.18.2"
+rusty-opus = "1.0.2"
+unicode-bidi = "0.3"
+# Cutting the tray menu's song line between letters a reader sees as one (tray.rs).
+unicode-segmentation = "1.13.3"
+# System-wide media shortcuts (hotkeys.rs).
+global-hotkey = "0.9"
+# Node.js for yt-dlp, fetched when a song first needs it (node.rs): the binary out of
+# nodejs.org's .zip (Windows) or .tar.xz (macOS, Linux).
+zip = { version = "9.8.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tar = { version = "0.4.46", default-features = false }
+liblzma = { version = "0.4.9", features = ["static"] }
+# AirPlay speakers (airplay.rs): finding them on the network (only with Settings ›
+# Network › Allow local network scan on).
+mdns-sd = "0.22.0"
+# AirPlay 2's transient pairing (SRP over RFC 5054's 3072-bit group) and its
+# encryption (airplay/pair.rs).
+num-bigint = "0.4.8"
+hkdf = "0.12.4"
+chacha20poly1305 = "0.10.1"
+getrandom = "0.3.4"
+# AirPlay 2's requests and answers are binary plists (airplay/ap2.rs).
+plist = "1.10.4"
+realfft.workspace = true
+uuid.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Windows Credential Manager, for the Google and Spotify sign-ins.
+keyring = { version = "3.6.3", features = ["windows-native"] }
+windows = { version = "0.62.2", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The Secret Service (GNOME Keyring, KWallet) for the sign-ins.
+keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust"] }
+# The tray icon needs GTK running on a thread of its own.
+gtk = "0.18"
+# Keeping the computer awake while playing (awake.rs); souvlaki's MPRIS uses it already.
+dbus = "0.9"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The login Keychain for the sign-ins.
+keyring = { version = "3.6.3", features = ["apple-native"] }
+# The window's traffic lights on the app's own top row (ui/titlebar.rs).
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSGeometry", "NSString", "NSUserDefaults"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# Recognize song: recording what plays (capture.rs). Newer than rodio's own cpal, for its
+# fixed macOS tap (cpal#1123).
+cpal = "0.18.2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+ytm-core = { path = "../ytm-core", features = ["test-support"] }
+egui_system_font_provider = "0.37.0"
+# Paused time: a stalled download's 20 s pass at once in tests.
+tokio = { version = "1.53.2", features = ["test-util"] }
+
+[build-dependencies]
+winresource = "0.1.31"

@@ -27,7 +27,7 @@
 }:
 let
   cargoToml = fromTOML (builtins.readFile ../Cargo.toml);
-  version = cargoToml.package.version;
+  version = cargoToml.workspace.package.version;
 
   inherit (stdenv.hostPlatform) isx86_64;
 in
