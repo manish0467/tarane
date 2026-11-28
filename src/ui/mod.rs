@@ -944,7 +944,7 @@ impl App {
             crate::appicon::sync_shortcuts(app_icon, backend.data_dir());
         }
         crate::downloads::init(
-            backend.data_dir(),
+            crate::desktop_dirs::active(),
             &get("download_dir").unwrap_or_default(),
             get("download_folder_per_list").is_some_and(|v| v == "1"),
             crate::downloads::FileLyrics::from_key(&get("download_lyrics").unwrap_or_default()),
@@ -2316,7 +2316,7 @@ impl eframe::App for App {
         storage.set_string("content_language", self.locale.hl.to_owned());
         storage.set_string("content_country", self.locale.gl.to_owned());
         let folder = crate::downloads::folder();
-        storage.set_string("download_dir", if folder == crate::downloads::default_folder() { String::new() } else { folder.display().to_string() });
+        storage.set_string("download_dir", if folder == crate::desktop_dirs::active().downloads() { String::new() } else { folder.display().to_string() });
         storage.set_string("download_folder_per_list", b(crate::downloads::per_list()));
         storage.set_string("download_lyrics", crate::downloads::file_lyrics().key().to_owned());
         storage.set_string("output_device", self.destination.key());

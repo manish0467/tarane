@@ -93,15 +93,7 @@ impl State {
 }
 
 static STATE: LazyLock<RwLock<State>> =
-    LazyLock::new(|| RwLock::new(State { index: HashMap::new(), file: PathBuf::new(), folder: default_folder(), per_list: false, file_lyrics: FileLyrics::Synced, gone: HashSet::new(), saved: Vec::new(), by_video: HashMap::new() }));
-
-/// Music\ytm-rs.
-pub fn default_folder() -> PathBuf {
-    let base = directories::UserDirs::new()
-        .and_then(|u| u.audio_dir().map(Path::to_path_buf).or_else(|| Some(u.home_dir().join("Music"))))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("ytm-rs")
-}
+    LazyLock::new(|| RwLock::new(State { index: HashMap::new(), file: PathBuf::new(), folder: PathBuf::new(), per_list: false, file_lyrics: FileLyrics::Synced, gone: HashSet::new(), saved: Vec::new(), by_video: HashMap::new() }));
 
 /// What a downloaded file's lyrics tag holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -130,8 +122,8 @@ impl FileLyrics {
 
 /// Load the index; `folder` is the saved setting (empty for the default), `per_list` the
 /// folder-per-list one, `file_lyrics` the lyrics-in-the-file one.
-pub fn init(data_dir: &Path, folder: &str, per_list: bool, file_lyrics: FileLyrics) {
-    let file = data_dir.join("downloads.json");
+pub fn init(dirs: &dyn crate::platform::DataDirs, folder: &str, per_list: bool, file_lyrics: FileLyrics) {
+    let file = dirs.data().join("downloads.json");
     let index = match std::fs::read(&file) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
             // Kept aside: the next save would overwrite the only record of these songs.
@@ -145,7 +137,7 @@ pub fn init(data_dir: &Path, folder: &str, per_list: bool, file_lyrics: FileLyri
     st.index = index;
     st.relink();
     st.file = file;
-    st.folder = if folder.is_empty() { default_folder() } else { PathBuf::from(folder) };
+    st.folder = if folder.is_empty() { dirs.downloads().to_owned() } else { PathBuf::from(folder) };
     st.per_list = per_list;
     st.file_lyrics = file_lyrics;
     drop(st);

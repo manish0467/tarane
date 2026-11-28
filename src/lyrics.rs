@@ -13,7 +13,7 @@
 //! turnstile.rs). JWTs last 24 h and are cached on disk.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -330,13 +330,13 @@ pub struct Query<'a> {
 }
 
 impl Client {
-    pub fn new(http: reqwest::Client, data_dir: &Path) -> Self {
-        let jwt_file = data_dir.join("lyrics_jwt");
+    pub fn new(http: reqwest::Client, dirs: &dyn crate::platform::DataDirs) -> Self {
+        let jwt_file = dirs.data().join("lyrics_jwt");
         let cached = std::fs::read_to_string(&jwt_file).ok().filter(|t| jwt_seconds_left(t) > 3600);
         Self {
             http,
             jwt_file,
-            webview_profile: data_dir.join("webview-lyrics"),
+            webview_profile: dirs.cache().join("webview-lyrics"),
             jwt: tokio::sync::Mutex::new(cached),
             challenge_failed: Default::default(),
             recent: Default::default(),

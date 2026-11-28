@@ -708,7 +708,7 @@ pub struct Backend {
 
 impl Backend {
     pub fn new(
-        storage: PathBuf,
+        dirs: &dyn crate::platform::DataDirs,
         secrets: Arc<dyn crate::platform::SecretStore>,
         tx: Sender<Resp>,
         audio: AudioHandle,
@@ -719,11 +719,11 @@ impl Backend {
             .thread_name("net")
             .enable_all()
             .build()?;
-        std::fs::create_dir_all(&storage)?;
-        let data_dir = storage;
+        let data_dir = dirs.data().to_owned();
+        std::fs::create_dir_all(&data_dir)?;
         ytdlp::remove_leftover_cookies(&data_dir);
         let http = crate::proxy::http();
-        let lyrics = Arc::new(lyrics::Client::new(http.clone(), &data_dir));
+        let lyrics = Arc::new(lyrics::Client::new(http.clone(), dirs));
         let translate = Arc::new(crate::translate::Client::new(http, &data_dir));
         let jsc = Arc::new(jsc::Solver::new(&data_dir));
         let api = Arc::new(ytmapi::Api::new(&data_dir, secrets.clone()));

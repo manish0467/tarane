@@ -20,6 +20,7 @@ mod canvas;
 mod deeplink;
 mod destination;
 mod discord;
+mod desktop_dirs;
 mod downloads;
 mod hotkeys;
 mod images;
@@ -251,7 +252,7 @@ fn main() -> eframe::Result {
 
             let data_dir = data_dir();
             let (resp_tx, resp_rx) = unbounded();
-            let backend = backend::Backend::new(data_dir.clone(), Arc::new(vault::DesktopVault(data_dir)), resp_tx, audio.clone(), Arc::new(wake))?;
+            let backend = backend::Backend::new(desktop_dirs::active(), Arc::new(vault::DesktopVault(data_dir)), resp_tx, audio.clone(), Arc::new(wake))?;
 
             egui_extras::install_image_loaders(&ctx);
             ctx.add_bytes_loader(Arc::new(images::HttpImages::new(backend.clone())));
@@ -528,13 +529,7 @@ fn settle_window_system() {
 }
 
 fn data_dir() -> std::path::PathBuf {
-    if let Some(d) = std::env::var_os("YTM_DATA_DIR") {
-        return d.into();
-    }
-    if let Some(dir) = update::portable_dir() {
-        return dir.join("data");
-    }
-    directories::ProjectDirs::from("", "", "ytm-rs").expect("no home directory").data_dir().to_path_buf()
+    desktop_dirs::active().data().to_owned()
 }
 
 #[cfg(test)]
