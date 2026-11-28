@@ -6,8 +6,8 @@
 
 mod capture;
 mod meter;
-mod shazam;
-mod signature;
+pub use ytm_core::recognize::Problem;
+use ytm_core::recognize::{shazam, signature};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -39,23 +39,6 @@ pub enum Phase {
     Unsure(Heard, Option<Box<Track>>),
     NoMatch,
     Failed(Problem),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Problem {
-    /// This system can't record what it plays.
-    Unsupported,
-    /// macOS: the output is a headset, with a microphone of its own, and only an output
-    /// without one can be recorded.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    HeadsetOutput,
-    NoDevice,
-    NothingPlaying,
-    DeviceChanged,
-    Offline,
-    NoAnswer,
-    /// Shazam asks to wait until then.
-    RateLimited(Instant),
 }
 
 #[derive(Default)]

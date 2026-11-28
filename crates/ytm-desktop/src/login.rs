@@ -18,42 +18,40 @@ use wry::{PageLoadEvent, WebContext, WebViewBuilder};
 
 use crate::platform::{SignInOutcome as Outcome, SignInSite as Site, WebChallenge};
 
-impl Site {
-    fn flag(self) -> &'static str {
-        match self {
-            Site::Google => FLAG,
-            Site::Spotify => SPOTIFY_FLAG,
-        }
+fn flag(site: Site) -> &'static str {
+    match site {
+        Site::Google => FLAG,
+        Site::Spotify => SPOTIFY_FLAG,
     }
+}
 
-    fn title(self) -> &'static str {
-        match self {
-            Site::Google => crate::tr!("login-youtube"),
-            Site::Spotify => crate::tr!("transfer-sign-in-spotify"),
-        }
+fn title(site: Site) -> &'static str {
+    match site {
+        Site::Google => crate::tr!("login-youtube"),
+        Site::Spotify => crate::tr!("transfer-sign-in-spotify"),
     }
+}
 
-    fn start(self) -> &'static str {
-        match self {
-            Site::Google => "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F",
-            Site::Spotify => "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F",
-        }
+fn start(site: Site) -> &'static str {
+    match site {
+        Site::Google => "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F",
+        Site::Spotify => "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F",
     }
+}
 
-    /// Where the flow lands once signed in.
-    fn home(self) -> &'static str {
-        match self {
-            Site::Google => "https://music.youtube.com/",
-            Site::Spotify => "https://open.spotify.com/",
-        }
+/// Where the flow lands once signed in.
+fn home(site: Site) -> &'static str {
+    match site {
+        Site::Google => "https://music.youtube.com/",
+        Site::Spotify => "https://open.spotify.com/",
     }
+}
 
-    /// The cookie that only a signed-in session has.
-    fn session_cookie(self) -> &'static str {
-        match self {
-            Site::Google => "SAPISID",
-            Site::Spotify => "sp_dc",
-        }
+/// The cookie that only a signed-in session has.
+fn session_cookie(site: Site) -> &'static str {
+    match site {
+        Site::Google => "SAPISID",
+        Site::Spotify => "sp_dc",
     }
 }
 
@@ -74,7 +72,7 @@ fn spawn(site: Site, profile_dir: PathBuf, done: impl FnOnce(Outcome) + Send + '
                 let mut cmd = std::process::Command::new(exe);
                 crate::proxy::pass_to(&mut cmd);
                 webkit_env(&mut cmd);
-                cmd.arg(site.flag())
+                cmd.arg(flag(site))
                     .arg(&profile_dir)
                     .arg(crate::i18n::current())
                     .stdin(std::process::Stdio::null())
@@ -213,7 +211,7 @@ fn run(site: Site, profile_dir: PathBuf) -> anyhow::Result<Outcome> {
     let mut event_loop = EventLoopBuilder::<()>::with_user_event().build();
 
     let window = WindowBuilder::new()
-        .with_title(site.title())
+        .with_title(title(site))
         .with_inner_size(tao::dpi::LogicalSize::new(480.0, 720.0))
         .build(&event_loop)?;
 
@@ -236,9 +234,9 @@ fn run(site: Site, profile_dir: PathBuf) -> anyhow::Result<Outcome> {
     // the way it does Firefox and Safari, and the copy lasts.
     let webview = build_in(
         crate::proxy::webview(builder, matches!(site, Site::Google))
-            .with_url(site.start())
+            .with_url(start(site))
             .with_on_page_load_handler(move |ev, url| {
-                if matches!(ev, PageLoadEvent::Finished) && url.starts_with(site.home()) {
+                if matches!(ev, PageLoadEvent::Finished) && url.starts_with(home(site)) {
                     let _ = proxy.send_event(());
                 }
             }),
@@ -249,11 +247,11 @@ fn run(site: Site, profile_dir: PathBuf) -> anyhow::Result<Outcome> {
     event_loop.run_return(|event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
-            Event::UserEvent(()) => match cookies_for(&webview, site.home()) {
+            Event::UserEvent(()) => match cookies_for(&webview, home(site)) {
                 Ok(cookies) => {
                     // Landing there while signed out also fires this; only a signed-in
                     // session has the session cookie (SAPISID, sp_dc).
-                    if let Some(c) = cookies.iter().find(|c| c.name() == site.session_cookie()) {
+                    if let Some(c) = cookies.iter().find(|c| c.name() == session_cookie(site)) {
                         outcome = Outcome::Cookie(match site {
                             Site::Spotify => c.value().to_owned(),
                             Site::Google => cookies.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; "),
