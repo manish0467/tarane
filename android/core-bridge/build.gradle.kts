@@ -39,6 +39,7 @@ tasks.named("preBuild") { dependsOn(buildRustBridge) }
 
 dependencies {
     implementation("androidx.activity:activity:1.12.2")
+    api("androidx.core:core:1.19.1")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
     api(platform("androidx.compose:compose-bom:2026.11.01"))
     api("androidx.compose.foundation:foundation")
