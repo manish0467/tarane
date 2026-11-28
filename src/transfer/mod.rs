@@ -217,6 +217,7 @@ pub struct Transfer {
     review_done: tokio::sync::Notify,
     data_dir: PathBuf,
     secrets: Arc<dyn crate::platform::SecretStore>,
+    proxy: Arc<dyn crate::platform::ProxyConfig>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -242,7 +243,7 @@ struct Saved {
 const SAVED_VERSION: u32 = 1;
 
 impl Transfer {
-    pub fn new(data_dir: &Path, secrets: Arc<dyn crate::platform::SecretStore>, wake: Arc<dyn Fn() + Send + Sync>) -> Arc<Self> {
+    pub fn new(data_dir: &Path, secrets: Arc<dyn crate::platform::SecretStore>, proxy: Arc<dyn crate::platform::ProxyConfig>, wake: Arc<dyn Fn() + Send + Sync>) -> Arc<Self> {
         let this = Arc::new(Self {
             job: Mutex::new(None),
             account: Mutex::new(if secrets.get(VAULT).is_some() { Account::Unknown } else { Account::SignedOut }),
@@ -255,6 +256,7 @@ impl Transfer {
             review_done: tokio::sync::Notify::new(),
             data_dir: data_dir.to_owned(),
             secrets,
+            proxy,
             wake,
         });
         *this.resumable.lock().unwrap() = this.find_resumable();
@@ -325,7 +327,7 @@ impl Transfer {
         let this = self.clone();
         rt.spawn(async move {
             let res = async {
-                let client = spotify::Client::connect(Some(&cookie), &this.data_dir).await?;
+                let client = spotify::Client::connect(Some(&cookie), &this.data_dir, this.proxy.as_ref()).await?;
                 client.account().await
             }
             .await;
@@ -382,7 +384,7 @@ impl Transfer {
         rt.spawn(async move {
             let res = async {
                 let Source::Playlist(id) = Source::parse(&link)? else { unreachable!() };
-                let client = spotify::Client::connect(this.cookie().as_deref(), &this.data_dir).await?;
+                let client = spotify::Client::connect(this.cookie().as_deref(), &this.data_dir, this.proxy.as_ref()).await?;
                 client.playlist_info(&id).await
             }
             .await
@@ -645,7 +647,7 @@ impl Transfer {
                 let t = Instant::now();
                 let cookie = self.cookie();
                 anyhow::ensure!(cookie.is_some() || source != Source::Liked, crate::tr!("transfer-error-liked-signed-out"));
-                let client = spotify::Client::connect(cookie.as_deref(), &self.data_dir).await?;
+                let client = spotify::Client::connect(cookie.as_deref(), &self.data_dir, self.proxy.as_ref()).await?;
                 let progress = |done: usize, total: usize| {
                     self.with_job(|j| j.read = (done, total));
                     self.wake();

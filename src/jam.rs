@@ -163,10 +163,10 @@ impl Jam {
     }
 
     /// Connect to room `code`: `create` starts it (we're the host), otherwise join.
-    pub fn start(rt: &tokio::runtime::Handle, wake: Arc<dyn Fn() + Send + Sync>, code: String, create: bool, name: String) -> Jam {
+    pub fn start(rt: &tokio::runtime::Handle, wake: Arc<dyn Fn() + Send + Sync>, proxy: Arc<dyn crate::platform::ProxyConfig>, code: String, create: bool, name: String) -> Jam {
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let (ev_tx, ev_rx) = unbounded();
-        let task = Conn { code: code.clone(), create, name, events: ev_tx, wake, offset: Arc::new(AtomicI64::new(0)) };
+        let task = Conn { code: code.clone(), create, name, events: ev_tx, wake, proxy, offset: Arc::new(AtomicI64::new(0)) };
         rt.spawn(task.run(out_rx));
         Jam { code, out: out_tx, events: ev_rx }
     }
@@ -325,6 +325,7 @@ struct Conn {
     name: String,
     events: Sender<Event>,
     wake: Arc<dyn Fn() + Send + Sync>,
+    proxy: Arc<dyn crate::platform::ProxyConfig>,
     /// Server clock minus ours, in ms.
     offset: Arc<AtomicI64>,
 }
@@ -390,7 +391,7 @@ impl Conn {
             let u = url?;
             let host = u.host_str().unwrap_or_default().to_owned();
             let port = u.port_or_known_default().unwrap_or(443);
-            let tcp = crate::proxy::connect(&host, port).await?;
+            let tcp = self.proxy.connect(&host, port).await?;
             anyhow::Ok(tokio_tungstenite::client_async_tls(u.as_str(), tcp).await?)
         };
         let ws = match tokio::time::timeout(Duration::from_secs(10), connect).await {

@@ -672,6 +672,7 @@ pub struct Backend {
     rt: Arc<Runtime>,
     api: Arc<ytmapi::Api>,
     secrets: Arc<dyn crate::platform::SecretStore>,
+    proxy: Arc<dyn crate::platform::ProxyConfig>,
     tx: Sender<Resp>,
     audio: AudioHandle,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -710,6 +711,7 @@ impl Backend {
     pub fn new(
         dirs: &dyn crate::platform::DataDirs,
         secrets: Arc<dyn crate::platform::SecretStore>,
+        proxy: Arc<dyn crate::platform::ProxyConfig>,
         tx: Sender<Resp>,
         audio: AudioHandle,
         wake: Arc<dyn Fn() + Send + Sync>,
@@ -722,17 +724,17 @@ impl Backend {
         let data_dir = dirs.data().to_owned();
         std::fs::create_dir_all(&data_dir)?;
         ytdlp::remove_leftover_cookies(&data_dir);
-        let http = crate::proxy::http();
+        let http = proxy.http();
         let lyrics = Arc::new(lyrics::Client::new(http.clone(), dirs));
         let translate = Arc::new(crate::translate::Client::new(http, &data_dir));
         let jsc = Arc::new(jsc::Solver::new(&data_dir));
-        let api = Arc::new(ytmapi::Api::new(&data_dir, secrets.clone()));
+        let api = Arc::new(ytmapi::Api::new(&data_dir, secrets.clone(), proxy.clone()));
         if crate::proxy::needs_relay()
             && let Err(e) = rt.block_on(crate::proxy::start_relay())
         {
             log::warn!("proxy relay: {e:#}");
         }
-        let backend = Self { rt: Arc::new(rt), api, secrets, tx, audio, wake, prefetched: Default::default(), staged: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), backup_stream: Default::default(), clean: Default::default(), visionos_hls: Default::default(), songs: Default::default(), batch: Default::default() };
+        let backend = Self { rt: Arc::new(rt), api, secrets, proxy, tx, audio, wake, prefetched: Default::default(), staged: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), backup_stream: Default::default(), clean: Default::default(), visionos_hls: Default::default(), songs: Default::default(), batch: Default::default() };
         backend.keep_signed_in();
         Ok(backend)
     }
@@ -824,13 +826,17 @@ impl Backend {
         self.secrets.clone()
     }
 
+    pub fn proxy(&self) -> Arc<dyn crate::platform::ProxyConfig> {
+        self.proxy.clone()
+    }
+
     pub fn api(&self) -> Arc<ytmapi::Api> {
         self.api.clone()
     }
 
     /// The shared client (see `proxy::http`).
     pub fn http(&self) -> reqwest::Client {
-        crate::proxy::http()
+        self.proxy.http()
     }
 
     pub fn spawn<F: Future<Output = ()> + Send + 'static>(&self, f: F) {
@@ -2429,7 +2435,7 @@ impl Backend {
     /// episode plays from its feed, and a song it plays comes from it with Premium, else
     /// from yt-dlp. A video that's gone costs that one request, as it did before.
     async fn signed_in_retry(&self, session: &webmusic::Session, video_id: &str, best: bool) -> anyhow::Result<(Source, ResolvedStream)> {
-        if let Some(feed) = session.feed(&self.http(), &self.jsc, video_id).await? {
+        if let Some(feed) = session.feed(&self.http(), &self.jsc, video_id, self.proxy.routed()).await? {
             return Ok((Source::Feed, self.feed_stream(feed).await?));
         }
         let source = if self.is_premium(session).await { Source::WebMusic } else { Source::YtDlp };
@@ -2440,7 +2446,7 @@ impl Backend {
     /// for anything else. The web player's refusal is only logged: the caller has its own
     /// error to give.
     async fn rss_episode(&self, session: &webmusic::Session, video_id: &str) -> anyhow::Result<Option<ResolvedStream>> {
-        match session.feed(&self.http(), &self.jsc, video_id).await {
+        match session.feed(&self.http(), &self.jsc, video_id, self.proxy.routed()).await {
             Ok(Some(feed)) => self.feed_stream(feed).await.map(Some),
             Ok(None) => Ok(None),
             Err(e) => {
@@ -2471,14 +2477,14 @@ impl Backend {
             }
             Source::WebMusic => {
                 let session = self.api.account().ok_or_else(|| anyhow::anyhow!("signed out"))?;
-                match session.audio_stream(&self.http(), &self.jsc, video_id, opus).await? {
+                match session.audio_stream(&self.http(), &self.jsc, video_id, opus, self.proxy.routed()).await? {
                     webmusic::Audio::YouTube(s) => plain(s, webmusic::UA),
                     webmusic::Audio::Feed(feed) => self.feed_stream(feed).await?,
                 }
             }
             Source::Feed => {
                 let session = self.api.account().ok_or_else(|| anyhow::anyhow!("signed out"))?;
-                let feed = session.feed(&self.http(), &self.jsc, video_id).await?.ok_or_else(|| anyhow::anyhow!("not an RSS podcast episode"))?;
+                let feed = session.feed(&self.http(), &self.jsc, video_id, self.proxy.routed()).await?.ok_or_else(|| anyhow::anyhow!("not an RSS podcast episode"))?;
                 self.feed_stream(feed).await?
             }
             Source::YtDlp | Source::YtDlpAfterBotCheck | Source::SafariHls => {
@@ -2545,7 +2551,7 @@ impl Backend {
             Err(Some(at)) if at.elapsed() < PREMIUM_RETRY => return false,
             Err(_) => {}
         }
-        match session.is_premium(&self.http()).await {
+        match session.is_premium(&self.http(), self.proxy.routed()).await {
             Ok(p) => {
                 log::info!("account has Premium: {p}");
                 *premium = Ok(p);
@@ -3093,7 +3099,7 @@ mod resolve_tests {
         println!("visionOS: {e:#}");
         assert!(not_available(&e), "{e:#}");
         let t = std::time::Instant::now();
-        let feed = session.feed(&http, &solver, &id).await.unwrap().expect("not an RSS episode");
+        let feed = session.feed(&http, &solver, &id, crate::proxy::active().resolve().is_some()).await.unwrap().expect("not an RSS episode");
         println!("web player: {} ms, {} (in {:?})", feed.duration_ms, feed.url, t.elapsed());
         assert!(feed.duration_ms > 0);
         let (file, size) = stream::probe_feed(&http, &feed.url, webmusic::UA).await.unwrap();

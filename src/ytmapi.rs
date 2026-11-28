@@ -30,6 +30,7 @@ struct Web {
 }
 
 pub struct Api {
+    proxy: Arc<dyn crate::platform::ProxyConfig>,
     secrets: Arc<dyn crate::platform::SecretStore>,
     file: PathBuf,
     web: tokio::sync::Mutex<Option<Web>>,
@@ -76,7 +77,7 @@ impl std::fmt::Display for Unavailable {
 impl std::error::Error for Unavailable {}
 
 impl Api {
-    pub fn new(data_dir: &Path, secrets: Arc<dyn crate::platform::SecretStore>) -> Self {
+    pub fn new(data_dir: &Path, secrets: Arc<dyn crate::platform::SecretStore>, proxy: Arc<dyn crate::platform::ProxyConfig>) -> Self {
         let file = data_dir.join("ytmapi.json");
         let web = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Web>(&b).ok());
         Self {
@@ -84,6 +85,7 @@ impl Api {
             web: tokio::sync::Mutex::new(web),
             account: RwLock::new(Session::load(data_dir, secrets.as_ref()).map(Arc::new)),
             secrets,
+            proxy,
             epoch: Default::default(),
             tz: local_tz(),
             checked: Default::default(),
@@ -159,7 +161,7 @@ impl Api {
         }
         self.take_in_replaced();
         let account = self.account().unwrap_or(account);
-        let set = account.rotate(&crate::proxy::http()).await?;
+        let set = account.rotate(&self.proxy.http()).await?;
         self.rotated_at.store(now, Relaxed);
         self.keep(&account, set.iter().map(String::as_str));
         Ok(())
@@ -241,8 +243,8 @@ impl Api {
         let mut slot = self.web.lock().await;
         let now = crate::unix_secs();
         // Tor changes exit every ten minutes or so, so check about as often there.
-        let refresh = if crate::proxy::can_switch_exit() { 9 * 60 } else { REFRESH.as_secs() };
-        let unchecked = crate::proxy::active().resolve().is_some() && !self.checked.load(Relaxed);
+        let refresh = if self.proxy.can_switch_exit() { 9 * 60 } else { REFRESH.as_secs() };
+        let unchecked = self.proxy.routed() && !self.checked.load(Relaxed);
         let stale = unchecked || slot.as_ref().is_none_or(|w| fresh || now.saturating_sub(w.at) > refresh || w.visitor_data.is_empty());
         let backing_off = now.saturating_sub(self.failed_at.load(Relaxed)) < 30;
         if stale && !(backing_off && !unchecked) {
@@ -256,7 +258,7 @@ impl Api {
                     }
                     Err(e) if e.is::<Unavailable>() => {
                         // Once per check: a working exit that fails again right away won't be fixed by more.
-                        if !std::mem::replace(&mut switched, true) && crate::proxy::new_circuit(offered_through).await {
+                        if !std::mem::replace(&mut switched, true) && self.proxy.new_circuit(|http| Box::pin(offered_through(http))).await {
                             continue;
                         }
                         log::warn!("{e}");
@@ -275,7 +277,7 @@ impl Api {
     }
 
     async fn read_web(&self) -> anyhow::Result<Web> {
-        let resp = crate::proxy::http()
+        let resp = self.proxy.http()
             .get(ORIGIN)
             .header("User-Agent", webmusic::UA)
             .header("Cookie", CONSENT)
@@ -440,7 +442,7 @@ impl Api {
         if self.restricted.load(Relaxed) {
             payload["context"]["user"]["enableSafetyMode"] = true.into();
         }
-        let mut req = crate::proxy::http()
+        let mut req = self.proxy.http()
             .post(format!("{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false"))
             .header("User-Agent", webmusic::UA)
             .header("Origin", ORIGIN)
@@ -485,7 +487,7 @@ impl Api {
     /// GET `url` as the signed-in account, the way the web player sends its stats pings.
     pub async fn get_signed_in(&self, url: &str, query: &[(&str, &str)]) -> anyhow::Result<()> {
         let account = self.account().ok_or_else(|| anyhow::anyhow!("sign in first"))?;
-        let req = crate::proxy::http()
+        let req = self.proxy.http()
             .get(url)
             .query(query)
             .header("User-Agent", webmusic::UA)
@@ -501,7 +503,7 @@ impl Api {
 
     /// Check a signed-in cookie with YouTube and read which account/channel it is for.
     pub async fn session_from_cookie(&self, cookie: &str) -> anyhow::Result<Session> {
-        let resp = crate::proxy::http()
+        let resp = self.proxy.http()
             .get("https://www.youtube.com/results?search_query=")
             .header("User-Agent", webmusic::UA)
             .header("Cookie", cookie)

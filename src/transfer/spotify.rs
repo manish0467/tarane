@@ -138,8 +138,8 @@ struct Hashes {
 
 impl Client {
     /// `sp_dc` signs in as the user it belongs to; `None` is anonymous.
-    pub async fn connect(sp_dc: Option<&str>, data_dir: &Path) -> Result<Self> {
-        let http = crate::proxy::apply(reqwest::Client::builder())
+    pub async fn connect(sp_dc: Option<&str>, data_dir: &Path, proxy: &dyn crate::platform::ProxyConfig) -> Result<Self> {
+        let http = proxy.apply(reqwest::Client::builder())
             .user_agent(UA)
             .connect_timeout(std::time::Duration::from_secs(5))
             .timeout(std::time::Duration::from_secs(20))
@@ -644,7 +644,7 @@ mod tests {
     async fn spotify_live() {
         let dir = std::env::temp_dir().join("ytm-rs-spotify-test");
         std::fs::create_dir_all(&dir).unwrap();
-        let c = Client::connect(None, &dir).await.unwrap();
+        let c = Client::connect(None, &dir, &crate::proxy::DesktopProxy).await.unwrap();
         let p = c.playlist("37i9dQZF1DXcBWIGoYBM5M", |_, _| {}).await.unwrap();
         println!("{}: {} songs, first {} by {:?} art {:?}", p.name, p.tracks.len(), p.tracks[0].name, p.tracks[0].artists, p.tracks[0].art);
         assert!(p.tracks.len() > 20);
@@ -661,7 +661,7 @@ mod library_live {
     async fn library_live() {
         let dir = directories::ProjectDirs::from("", "", "ytm-rs").unwrap().data_dir().to_path_buf();
         let cookie = String::from_utf8(crate::vault::get("spotify sp_dc", &dir).expect("signed in")).unwrap();
-        let c = super::Client::connect(Some(&cookie), &dir).await.unwrap();
+        let c = super::Client::connect(Some(&cookie), &dir, &crate::proxy::DesktopProxy).await.unwrap();
         let body = c
             .query("libraryV3", serde_json::json!({"filters": ["Playlists"], "order": null, "textFilter": null, "features": ["LIKED_SONGS"], "limit": 50, "offset": 0, "flatten": true, "folderUri": null, "includeFoldersWhenFlattening": true}))
             .await

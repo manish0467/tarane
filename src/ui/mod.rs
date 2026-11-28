@@ -978,7 +978,7 @@ impl App {
         }
         let transfer_handle = {
             let b = backend.clone();
-            crate::transfer::Transfer::new(backend.data_dir(), backend.secrets(), Arc::new(move || b.wake()))
+            crate::transfer::Transfer::new(backend.data_dir(), backend.secrets(), backend.proxy(), Arc::new(move || b.wake()))
         };
         let hotkeys = hotkeys::State::new(backend.data_dir());
         let mut app = Self {

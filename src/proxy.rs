@@ -576,6 +576,34 @@ fn plain(e: reqwest::Error, proxy: Option<&url::Url>) -> String {
     }
 }
 
+pub struct DesktopProxy;
+
+impl crate::platform::ProxyConfig for DesktopProxy {
+    fn http(&self) -> reqwest::Client {
+        http()
+    }
+
+    fn apply(&self, builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+        apply(builder)
+    }
+
+    fn routed(&self) -> bool {
+        active().resolve().is_some()
+    }
+
+    fn can_switch_exit(&self) -> bool {
+        can_switch_exit()
+    }
+
+    fn new_circuit(&self, available: crate::platform::ExitCheck) -> crate::platform::ProxyFuture<'_, bool> {
+        Box::pin(new_circuit(available))
+    }
+
+    fn connect<'a>(&'a self, host: &'a str, port: u16) -> crate::platform::ProxyFuture<'a, anyhow::Result<TcpStream>> {
+        Box::pin(connect(host, port))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

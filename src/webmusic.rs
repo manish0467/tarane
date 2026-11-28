@@ -262,7 +262,7 @@ impl Session {
         self.login == other.login
     }
 
-    async fn post(&self, http: &reqwest::Client, origin: &str, endpoint: &str, client: (&str, &str, &str), body: Value) -> anyhow::Result<Value> {
+    async fn post(&self, http: &reqwest::Client, origin: &str, endpoint: &str, client: (&str, &str, &str), body: Value, proxied: bool) -> anyhow::Result<Value> {
         let (number, version, ua) = client;
         let req = http
             .post(format!("{origin}/youtubei/v1/{endpoint}?prettyPrint=false"))
@@ -274,7 +274,7 @@ impl Session {
         let resp = self
             .sign(req, origin)?
             // The Premium check's browse page is about 1 MB, slow through Tor.
-            .timeout(std::time::Duration::from_secs(if crate::proxy::active().resolve().is_some() { 30 } else { 10 }))
+            .timeout(std::time::Duration::from_secs(if proxied { 30 } else { 10 }))
             .json(&body)
             .send()
             .await?;
@@ -339,11 +339,11 @@ impl Session {
 
     /// Whether the account has YouTube Premium, read from the YouTube top bar logo
     /// the way yt-dlp does.
-    pub async fn is_premium(&self, http: &reqwest::Client) -> anyhow::Result<bool> {
+    pub async fn is_premium(&self, http: &reqwest::Client, proxied: bool) -> anyhow::Result<bool> {
         const WEB: &str = "2.20260708.00.00";
         // English: the logo's tooltip is matched as English text below.
         let body = json!({"context": {"client": {"clientName": "WEB", "clientVersion": WEB, "hl": ENGLISH.hl, "gl": ENGLISH.gl}}, "browseId": "FEwhat_to_watch"});
-        let resp = self.post(http, "https://www.youtube.com", "browse", ("1", WEB, UA), body).await?;
+        let resp = self.post(http, "https://www.youtube.com", "browse", ("1", WEB, UA), body, proxied).await?;
         let logo = &resp["topbar"]["desktopTopbarRenderer"]["logo"]["topbarLogoRenderer"];
         Ok(logo["iconImage"]["iconType"] == "YOUTUBE_PREMIUM_LOGO"
             || logo["tooltipText"].to_string().to_lowercase().contains("premium"))
@@ -351,8 +351,8 @@ impl Session {
 
     /// The web player's answer for `video_id`, if it's playable. `sts`: the player
     /// script's signature timestamp, see [`player_body`].
-    async fn player(&self, http: &reqwest::Client, video_id: &str, sts: u32) -> anyhow::Result<Value> {
-        let resp = self.post(http, "https://music.youtube.com", "player", ("67", VERSION, UA), player_body(video_id, sts)).await?;
+    async fn player(&self, http: &reqwest::Client, video_id: &str, sts: u32, proxied: bool) -> anyhow::Result<Value> {
+        let resp = self.post(http, "https://music.youtube.com", "player", ("67", VERSION, UA), player_body(video_id, sts), proxied).await?;
         let status = &resp["playabilityStatus"];
         if status["status"] != "OK" {
             return Err(crate::innertube::Refused {
@@ -370,15 +370,15 @@ impl Session {
     /// The first lookup after a new player version waits while `solver` prepares it
     /// (~5 s, once for each version); that's bounded by the download's read timeout and
     /// the solver's own time limit, and a failure isn't retried for 10 minutes.
-    pub async fn feed(&self, http: &reqwest::Client, solver: &Solver, video_id: &str) -> anyhow::Result<Option<Feed>> {
+    pub async fn feed(&self, http: &reqwest::Client, solver: &Solver, video_id: &str, proxied: bool) -> anyhow::Result<Option<Feed>> {
         let player = solver.player(http).await?;
-        feed_of(&self.player(http, video_id, player.sts).await?)
+        feed_of(&self.player(http, video_id, player.sts, proxied).await?)
     }
 
     /// `opus`: Premium's Opus (774) first; otherwise AAC, which downloads save as .m4a.
-    pub async fn audio_stream(&self, http: &reqwest::Client, solver: &Solver, video_id: &str, opus: bool) -> anyhow::Result<Audio> {
+    pub async fn audio_stream(&self, http: &reqwest::Client, solver: &Solver, video_id: &str, opus: bool, proxied: bool) -> anyhow::Result<Audio> {
         let player = solver.player(http).await?;
-        let resp = self.player(http, video_id, player.sts).await?;
+        let resp = self.player(http, video_id, player.sts, proxied).await?;
         if let Some(feed) = feed_of(&resp)? {
             return Ok(Audio::Feed(feed));
         }
