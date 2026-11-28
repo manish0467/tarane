@@ -18,12 +18,12 @@ required-features = ["bindgen"]
 [dependencies]
 anyhow.workspace = true
 reqwest.workspace = true
+serde_json.workspace = true
 thiserror = "2"
 tokio = { workspace = true, features = ["fs"] }
 uniffi = "=0.29.4"
 ytm-core = { path = "../ytm-core", features = ["rustls"] }
 
 [dev-dependencies]
-serde_json.workspace = true
 uuid.workspace = true
 ytm-core = { path = "../ytm-core", features = ["test-support"] }

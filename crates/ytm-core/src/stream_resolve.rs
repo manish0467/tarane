@@ -1,7 +1,10 @@
 //! Shared audio source selection and player requests.
 
 use crate::{innertube, jsc, webmusic, ytmapi};
+use anyhow::Context;
 use std::future::Future;
+use std::sync::Arc;
+use tokio::sync::OnceCell;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Source {
@@ -160,7 +163,8 @@ pub struct Player<'a> {
     api: &'a ytmapi::Api,
     solver: &'a jsc::Solver,
     proxied: bool,
-    premium: tokio::sync::OnceCell<bool>,
+    premium: Arc<OnceCell<bool>>,
+    range_supported: Arc<OnceCell<bool>>,
     tried_web: std::sync::atomic::AtomicBool,
 }
 
@@ -171,8 +175,21 @@ impl<'a> Player<'a> {
             solver,
             proxied,
             premium: Default::default(),
+            range_supported: Default::default(),
             tried_web: Default::default(),
         }
+    }
+
+    /// Share status across requests for one account epoch.
+    pub fn with_premium_status(mut self, status: Arc<OnceCell<bool>>) -> Self {
+        self.premium = status;
+        self
+    }
+
+    /// Share the visionOS range probe result across requests using one client route.
+    pub fn with_range_status(mut self, status: Arc<OnceCell<bool>>) -> Self {
+        self.range_supported = status;
+        self
     }
 
     fn http(&self) -> reqwest::Client {
@@ -191,6 +208,19 @@ impl<'a> Player<'a> {
     }
 
     pub async fn visionos_hls(&self, video_id: &str) -> anyhow::Result<innertube::HlsStream> {
+        #[cfg(feature = "test-support")]
+        if let Some(response) = self
+            .api
+            .recorded("visionos/hls", &serde_json::json!({ "videoId": video_id }))
+        {
+            let url = response["manifestUrl"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("missing recorded HLS URL"))?;
+            let media = response["mediaPlaylist"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("missing recorded media playlist"))?;
+            return innertube::hls_media_stream(&response, video_id, url.to_owned(), media);
+        }
         let vd = self.api.visitor_data(false).await?;
         match innertube::hls_audio(&self.http(), video_id, &vd).await {
             Ok(s) => Ok(s),
@@ -253,6 +283,15 @@ pub enum AudioSource {
     Feed(webmusic::Feed),
 }
 
+#[derive(Debug)]
+struct RangeProbeTransport;
+
+impl std::fmt::Display for RangeProbeTransport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("visionOS range probe could not reach the server")
+    }
+}
+
 impl Player<'_> {
     pub async fn source(
         &self,
@@ -280,27 +319,36 @@ impl Player<'_> {
         }
     }
 
-    /// Portable playback: try the configured audio source order, then HLS if
-    /// progressive playback cannot be resolved.
-    pub async fn resolve(&self, video_id: &str, high_quality: bool) -> anyhow::Result<AudioSource> {
-        if high_quality
-            && !self.solver.ready()
-            && let Some(session) = self.api.account()
-            && self.is_premium(&session).await
+    /// Prepare the signed-in player ahead of playback on the host runtime.
+    pub async fn warm_if_premium(&self, session: &webmusic::Session, epoch: u64) {
+        if self.is_premium(session).await
+            && self.api.epoch() == epoch
             && let Err(error) = self.solver.warm(&self.http()).await
         {
             log::warn!("solver warm-up failed: {error:#}");
         }
-        let primary = match ResolverHost::resolve(self, video_id, false, high_quality, false).await
-        {
-            Ok((_, audio)) => return Ok(audio),
-            Err(error) => error,
-        };
-        if !self.tried_web.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Portable playback: try the configured audio source order, then HLS if
+    /// progressive playback cannot be resolved.
+    pub async fn resolve(&self, video_id: &str, high_quality: bool) -> anyhow::Result<AudioSource> {
+        let high_quality = high_quality && self.premium.get() == Some(&true) && self.solver.ready();
+        let prefer_hls = self.range_supported.get() == Some(&false);
+        let primary =
+            match ResolverHost::resolve(self, video_id, false, high_quality, prefer_hls).await {
+                Ok((_, audio)) => return Ok(audio),
+                Err(error) => error,
+            };
+        // A transport error on the range probe takes the per-song HLS path.
+        if !primary.is::<RangeProbeTransport>()
+            && !self.tried_web.load(std::sync::atomic::Ordering::Relaxed)
             && self.api.account().is_some()
             && let Ok(stream) = self.resolve_from(Source::WebMusic, video_id, true).await
         {
             return Ok(stream);
+        }
+        if prefer_hls {
+            return Err(primary);
         }
         self.source(Source::VisionOsHls, video_id, false)
             .await
@@ -323,15 +371,20 @@ impl ResolverHost for Player<'_> {
     }
 
     async fn is_premium(&self, session: &webmusic::Session) -> bool {
-        *self
-            .premium
-            .get_or_init(|| async {
-                session
-                    .is_premium(&self.http(), self.proxied)
-                    .await
-                    .unwrap_or(false)
+        self.premium
+            .get_or_try_init(|| async {
+                #[cfg(feature = "test-support")]
+                if let Some(response) = self
+                    .api
+                    .recorded("webmusic/premium", &serde_json::Value::Null)
+                {
+                    return Ok(response.as_bool().unwrap_or(false));
+                }
+                session.is_premium(&self.http(), self.proxied).await
             })
             .await
+            .copied()
+            .unwrap_or(false)
     }
 
     async fn resolve_from(
@@ -350,20 +403,22 @@ impl ResolverHost for Player<'_> {
             && stream.size > 1 << 20
         {
             // Some networks can read the first MiB but reject subsequent ranges.
-            let response = self
-                .http()
-                .get(&stream.url)
-                .header(reqwest::header::USER_AGENT, *user_agent)
-                .header(reqwest::header::RANGE, "bytes=1048576-1048576")
-                .timeout(std::time::Duration::from_secs(8))
-                .send()
-                .await
-                .map_err(reqwest::Error::without_url)?;
-            anyhow::ensure!(
-                response.status() == reqwest::StatusCode::PARTIAL_CONTENT,
-                "visionOS range request returned {}",
-                response.status()
-            );
+            let supported = self
+                .range_supported
+                .get_or_try_init(|| async {
+                    self.http()
+                        .get(&stream.url)
+                        .header(reqwest::header::USER_AGENT, *user_agent)
+                        .header(reqwest::header::RANGE, "bytes=1048576-1048576")
+                        .timeout(std::time::Duration::from_secs(8))
+                        .send()
+                        .await
+                        .map(|response| response.status() == reqwest::StatusCode::PARTIAL_CONTENT)
+                        .map_err(reqwest::Error::without_url)
+                        .context(RangeProbeTransport)
+                })
+                .await?;
+            anyhow::ensure!(*supported, "visionOS file cannot be read beyond 1 MiB");
         }
         Ok(audio)
     }

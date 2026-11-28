@@ -35,7 +35,7 @@ const PLAYLIST_MAX: usize = 5000;
 /// How often progress is written while searching or liking.
 const SAVE_EVERY: Duration = Duration::from_secs(5);
 /// The credential the Spotify sign-in (`sp_dc` cookie) is saved under.
-const VAULT: &str = "spotify sp_dc";
+pub const SPOTIFY_SECRET: &str = "spotify sp_dc";
 
 /// How a song came out of the search.
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -248,7 +248,7 @@ impl Transfer {
     pub fn new(data_dir: &Path, secrets: Arc<dyn crate::platform::SecretStore>, proxy: Arc<dyn crate::platform::ProxyConfig>, web: Arc<dyn crate::platform::WebChallenge>, wake: Arc<dyn Fn() + Send + Sync>) -> Arc<Self> {
         let this = Arc::new(Self {
             job: Mutex::new(None),
-            account: Mutex::new(if secrets.get(VAULT).is_some() { Account::Unknown } else { Account::SignedOut }),
+            account: Mutex::new(if secrets.get(SPOTIFY_SECRET).is_some() { Account::Unknown } else { Account::SignedOut }),
             lookup: Mutex::new(None),
             resumable: Mutex::new(None),
             signing_in: AtomicBool::new(false),
@@ -295,7 +295,7 @@ impl Transfer {
     pub fn set_cookie(self: &Arc<Self>, sp_dc: Option<String>, rt: &tokio::runtime::Handle) {
         match sp_dc {
             Some(c) => {
-                if let Err(e) = self.secrets.set(VAULT, c.as_bytes()) {
+                if let Err(e) = self.secrets.set(SPOTIFY_SECRET, c.as_bytes()) {
                     *self.account.lock().unwrap() = Account::Failed(translation::format("transfer-error-save-sign-in", &[("error", e.to_string().into())]));
                     return;
                 }
@@ -303,7 +303,7 @@ impl Transfer {
             }
             None => {
                 self.account_gen.fetch_add(1, Ordering::Relaxed);
-                self.secrets.delete(VAULT);
+                self.secrets.delete(SPOTIFY_SECRET);
                 self.web.forget_sign_in(&self.spotify_profile());
                 *self.account.lock().unwrap() = Account::SignedOut;
             }
@@ -316,7 +316,7 @@ impl Transfer {
     }
 
     fn cookie(&self) -> Option<String> {
-        self.secrets.get(VAULT).and_then(|b| String::from_utf8(b).ok())
+        self.secrets.get(SPOTIFY_SECRET).and_then(|b| String::from_utf8(b).ok())
     }
 
     /// Read the signed-in Spotify account and its playlists.
@@ -341,7 +341,7 @@ impl Transfer {
             *account = match res {
                 Ok(a) => Account::SignedIn { name: a.name, library: a.library },
                 Err(e) if e.is::<spotify::SignedOut>() => {
-                    this.secrets.delete(VAULT);
+                    this.secrets.delete(SPOTIFY_SECRET);
                     Account::Failed(e.to_string())
                 }
                 Err(e) => {

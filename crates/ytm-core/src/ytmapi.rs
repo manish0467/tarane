@@ -149,10 +149,21 @@ impl Api {
     /// Sign in: save the session and use it. Under the session's lock, like every
     /// save, so an older copy can't be saved over it. False when it couldn't be saved.
     pub fn sign_in(&self, s: Session) -> bool {
+        self.install_session(s, false)
+    }
+
+    /// Install a new sign-in only after the credential store has accepted it.
+    pub fn sign_in_persisted(&self, s: Session) -> bool {
+        self.install_session(s, true)
+    }
+
+    fn install_session(&self, session: Session, require_save: bool) -> bool {
         let mut slot = self.account.write().unwrap();
-        let saved = s.save(self.secrets.as_ref());
-        *slot = Some(Arc::new(s));
-        self.epoch.fetch_add(1, Relaxed);
+        let saved = session.save(self.secrets.as_ref());
+        if saved || !require_save {
+            *slot = Some(Arc::new(session));
+            self.epoch.fetch_add(1, Relaxed);
+        }
         saved
     }
 
@@ -530,6 +541,10 @@ impl Api {
 
     /// Check a signed-in cookie with YouTube and read which account/channel it is for.
     pub async fn session_from_cookie(&self, cookie: &str) -> anyhow::Result<Session> {
+        #[cfg(feature = "test-support")]
+        if let Some(response) = self.recorded("webmusic/session", &Value::Null) {
+            return session_from_html(cookie, response.as_str().unwrap_or_default());
+        }
         let resp = self.http()
             .get("https://www.youtube.com/results?search_query=")
             .header("User-Agent", webmusic::UA)
@@ -542,18 +557,22 @@ impl Api {
             self.keep(&a, resp.headers().get_all("set-cookie").iter().filter_map(|c| c.to_str().ok()));
         }
         let html = resp.error_for_status()?.text().await?;
-        anyhow::ensure!(html.contains("\"USER_SESSION_ID\":\""), NotSignedIn);
-        // `datasyncId` is "<page>||<user>" for a brand channel and "<user>||" for the
-        // account's own channel; requests for a brand channel name it in X-Goog-PageId.
-        let page_id = between(&html, "\"datasyncId\":\"", "\"").and_then(|d| {
-            let (page, user) = d.split_once("||")?;
-            (!user.is_empty()).then(|| page.to_owned())
-        });
-        let session_index = between(&html, "\"SESSION_INDEX\":\"", "\"").and_then(|s| s.parse().ok()).unwrap_or(0);
-        let mut session = Session::new(cookie.to_owned(), session_index, page_id);
-        session.visitor_data = between(&html, "\"VISITOR_DATA\":\"", "\"").filter(|v| !v.is_empty()).map(str::to_owned);
-        Ok(session)
+        session_from_html(cookie, &html)
     }
+}
+
+fn session_from_html(cookie: &str, html: &str) -> anyhow::Result<Session> {
+    anyhow::ensure!(html.contains("\"USER_SESSION_ID\":\""), NotSignedIn);
+    // `datasyncId` is "<page>||<user>" for a brand channel and "<user>||" for the
+    // account's own channel; requests for a brand channel name it in X-Goog-PageId.
+    let page_id = between(html, "\"datasyncId\":\"", "\"").and_then(|d| {
+        let (page, user) = d.split_once("||")?;
+        (!user.is_empty()).then(|| page.to_owned())
+    });
+    let session_index = between(html, "\"SESSION_INDEX\":\"", "\"").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let mut session = Session::new(cookie.to_owned(), session_index, page_id);
+    session.visitor_data = between(html, "\"VISITOR_DATA\":\"", "\"").filter(|v| !v.is_empty()).map(str::to_owned);
+    Ok(session)
 }
 
 /// youtube.com, loaded with the cookies, didn't show a signed-in page.
