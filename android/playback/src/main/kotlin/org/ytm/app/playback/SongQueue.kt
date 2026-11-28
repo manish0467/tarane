@@ -1,0 +1,201 @@
+package org.ytm.app.playback
+
+import android.net.Uri
+import android.os.Bundle
+import androidx.media3.common.*
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.*
+import org.ytm.app.core.MusicRepository
+import uniffi.ytm_ffi.PlaylistCursor
+import uniffi.ytm_ffi.Track
+import java.util.UUID
+import kotlin.random.Random
+
+fun Track.asMediaItem(playlist: String? = null, radio: Boolean = false): MediaItem {
+    val extras = Bundle().apply {
+        putString("artist", artists.firstOrNull()?.name)
+        putString("playlist", playlist)
+        putBoolean("radio", radio)
+    }
+    val metadata = MediaMetadata.Builder().setTitle(title).setArtist(artists.joinToString { it.name })
+        .setAlbumTitle(album?.name).setArtworkUri(thumbs.maxByOrNull { it.width }?.url?.let(Uri::parse))
+        .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setIsPlayable(true).setExtras(extras).build()
+    return MediaItem.Builder().setMediaId("$id/${UUID.randomUUID()}").setMediaMetadata(metadata)
+        .setUri("ytm://song/$id").build()
+}
+
+// Distribute each group around evenly spaced random positions. When one group is
+// about to outnumber its remaining slots it must go next to minimize adjacent repeats.
+private fun spread(items: List<MediaItem>, previous: String?, key: (MediaItem) -> String?): List<MediaItem> {
+    data class Group(val key: String, val songs: List<MediaItem>, val offset: Double, var index: Int = 0) {
+        val left get() = songs.size - index
+        val place get() = (index + offset) / songs.size
+    }
+    val groups = items.groupBy { key(it)?.trim()?.lowercase()?.takeIf(String::isNotEmpty) ?: it.mediaId }
+        .map { (k, songs) -> Group(k, songs, Random.nextDouble()) }
+    val places = java.util.TreeSet(compareBy<Group> { it.place }.thenBy { it.key }).apply { addAll(groups) }
+    val sizes = java.util.TreeSet(compareByDescending<Group> { it.left }.thenBy { it.key }).apply { addAll(groups) }
+    val limit = groups.maxOfOrNull { (it.left + (if (it.key == previous) 1 else 0) + items.size - it.left) /
+        (items.size - it.left + 1) }?.coerceAtLeast(1) ?: 1
+    var last = previous
+    return buildList {
+        for (left in items.size downTo 1) {
+            val biggest = sizes.first()
+            val first = places.first()
+            val g = when {
+                biggest.left.toLong() > limit.toLong() * (left - biggest.left) -> biggest
+                first.key == last -> places.higher(first) ?: first
+                else -> first
+            }
+            places.remove(g)
+            sizes.remove(g)
+            add(g.songs[g.index++])
+            last = g.key
+            if (g.left > 0) { places.add(g); sizes.add(g) }
+        }
+    }
+}
+
+private fun artist(item: MediaItem) = item.mediaMetadata.extras?.getString("artist")?.trim()?.lowercase()
+private fun shuffled(items: List<MediaItem>, previous: MediaItem?): List<MediaItem> {
+    val byArtist = items.shuffled().groupBy { artist(it) ?: it.mediaId }.values
+    val byAlbum = byArtist.flatMap { group -> spread(group, null) { it.mediaMetadata.albumTitle?.toString() } }
+    return spread(byAlbum, previous?.let(::artist), ::artist)
+}
+
+internal class SongQueue(private val engine: Player, private val music: MusicRepository, private val scope: CoroutineScope) :
+    ForwardingSimpleBasePlayer(engine) {
+    private var original: MutableList<String>? = null
+    private var paging: Job? = null
+    private var repeat = Player.REPEAT_MODE_OFF
+    private var fillGeneration = 0L
+    private var filling = false
+
+    override fun getState(): State = super.getState().buildUpon()
+        .setShuffleModeEnabled(original != null).setRepeatMode(repeat).build()
+
+    override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
+        repeat = repeatMode
+        applyRepeat()
+        invalidateState()
+        return Futures.immediateVoidFuture()
+    }
+
+    private fun applyRepeat() {
+        engine.repeatMode = if (filling && repeat == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_OFF else repeat
+    }
+    private fun items() = List(engine.mediaItemCount, engine::getMediaItemAt)
+
+    override fun handleSetShuffleModeEnabled(enabled: Boolean): ListenableFuture<*> {
+        val current = engine.currentMediaItem ?: return Futures.immediateVoidFuture()
+        if (enabled == (original != null)) return Futures.immediateVoidFuture()
+        val songs = items()
+        val ordered = if (enabled) {
+            original = songs.map { it.mediaId }.toMutableList()
+            listOf(current) + shuffled(songs.filter { it.mediaId != current.mediaId }, current)
+        } else {
+            val positions = original!!.withIndex().associate { it.value to it.index }
+            original = null
+            val index = engine.currentMediaItemIndex
+            val anchor = positions[current.mediaId] ?: songs.take(index).asReversed()
+                .firstNotNullOfOrNull { positions[it.mediaId] } ?: -1
+            songs.withIndex().sortedWith(compareBy<IndexedValue<MediaItem>> { positions[it.value.mediaId] ?: anchor }
+                .thenBy { if (it.value.mediaId in positions) 0 else if (current.mediaId in positions && it.index < index) -1 else 1 })
+                .map { it.value }
+        }
+        // Keep the current MediaSource (and its buffered position) alive.
+        engine.removeMediaItems(engine.currentMediaItemIndex + 1, engine.mediaItemCount)
+        engine.removeMediaItems(0, engine.currentMediaItemIndex)
+        val at = ordered.indexOfFirst { it.mediaId == current.mediaId }
+        engine.addMediaItems(0, ordered.take(at))
+        engine.addMediaItems(ordered.drop(at + 1))
+        invalidateState()
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+        val generation = ++fillGeneration
+        paging?.cancel()
+        val id = mediaItems.firstOrNull()?.mediaMetadata?.extras?.getString("playlist")
+        filling = id != null
+        applyRepeat()
+        val radio = mediaItems.singleOrNull()?.mediaMetadata?.extras?.getBoolean("radio") == true
+        val keepShuffle = original != null && !radio
+        original = null
+        if (radio && mediaItems.single().videoId == engine.currentMediaItem?.videoId) {
+            engine.removeMediaItems(engine.currentMediaItemIndex + 1, engine.mediaItemCount)
+            engine.removeMediaItems(0, engine.currentMediaItemIndex)
+            invalidateState()
+            startRadio(mediaItems.single().videoId)
+            return Futures.immediateVoidFuture()
+        }
+        val result = super.handleSetMediaItems(mediaItems, startIndex, startPositionMs)
+        if (keepShuffle) handleSetShuffleModeEnabled(true)
+        if (radio) startRadio(mediaItems.single().videoId)
+        if (id != null) paging = scope.launch {
+            try { fill(id, mediaItems.map { it.videoId }) }
+            finally {
+                if (isActive && fillGeneration == generation) {
+                    filling = false
+                    applyRepeat()
+                    if (repeat == Player.REPEAT_MODE_ALL && engine.playWhenReady && engine.playbackState == Player.STATE_ENDED) {
+                        engine.seekToDefaultPosition(0)
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private fun startRadio(seed: String) {
+        paging = scope.launch {
+            try {
+                val songs = music.client().moreQuickPicks(seed)
+                val seen = items().map { it.videoId }.toMutableSet()
+                append(songs.filter { seen.add(it.id) }.map { it.asMediaItem() })
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { android.util.Log.w("YtmApp", "Radio failed: ${e.javaClass.simpleName}") }
+        }
+    }
+
+    private fun append(songs: List<MediaItem>) {
+        if (songs.isEmpty()) return
+        val at = engine.mediaItemCount
+        val waiting = engine.playWhenReady && engine.playbackState == Player.STATE_ENDED
+        engine.addMediaItems(songs)
+        if (waiting) engine.seekToDefaultPosition(at)
+    }
+
+    private suspend fun fill(id: String, loaded: List<String>) {
+        var cursor: PlaylistCursor? = null
+        var offset = 0
+        try {
+            val client = music.client()
+            val first = client.playlist(id)
+            cursor = first.continuation
+            var tracks = try { first.collection.entries.map { it.track } } finally { first.collection.destroy() }
+            while (true) {
+                val overlap = minOf(tracks.size, loaded.size - offset)
+                if (tracks.take(overlap).map { it.id } != loaded.subList(offset, offset + overlap)) return
+                offset += overlap
+                val more = tracks.drop(overlap).map { it.asMediaItem() }
+                val order = original
+                if (order == null) append(more)
+                else if (more.isNotEmpty()) {
+                    order.addAll(more.map { it.mediaId })
+                    val keep = (engine.currentMediaItemIndex + 2).coerceAtMost(engine.mediaItemCount)
+                    val rest = items().drop(keep) + more
+                    engine.removeMediaItems(keep, engine.mediaItemCount)
+                    append(shuffled(rest, engine.getMediaItemAt(keep - 1)))
+                }
+                val next = cursor ?: break
+                val page = try { client.playlistMore(next) } finally { next.destroy(); cursor = null }
+                cursor = page.continuation
+                tracks = page.entries.map { it.track }
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { android.util.Log.w("YtmApp", "Queue paging failed: ${e.javaClass.simpleName}") }
+        finally { cursor?.destroy() }
+    }
+}
