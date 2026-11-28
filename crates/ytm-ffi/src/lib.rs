@@ -121,7 +121,7 @@ pub struct YtmClient {
     api: ytmapi::Api,
     solver: jsc::Solver,
     premium: std::sync::Mutex<(u64, Arc<tokio::sync::OnceCell<bool>>)>,
-    range_supported: Arc<tokio::sync::OnceCell<bool>>,
+    range_supported: std::sync::Mutex<Arc<tokio::sync::OnceCell<bool>>>,
     proxy: Arc<Proxy>,
     _dirs: Dirs,
     web: Box<dyn WebChallenge>,
@@ -432,6 +432,12 @@ impl YtmClient {
         .await
     }
 
+    /// Forget the range decision when the host reports a network change.
+    pub fn network_changed(&self) {
+        // Swap cells so a probe already in progress can't cache its old route's result.
+        *self.range_supported.lock().unwrap() = Arc::default();
+    }
+
     pub async fn resolve_stream(
         self: Arc<Self>,
         video_id: String,
@@ -484,10 +490,14 @@ impl YtmClient {
         premium.1.clone()
     }
 
+    fn range_status(&self) -> Arc<tokio::sync::OnceCell<bool>> {
+        self.range_supported.lock().unwrap().clone()
+    }
+
     fn player(&self) -> stream_resolve::Player<'_> {
         stream_resolve::Player::new(&self.api, &self.solver, self.proxy.routed())
             .with_premium_status(self.premium_status())
-            .with_range_status(self.range_supported.clone())
+            .with_range_status(self.range_status())
     }
 
     fn auth(&self) -> bool {

@@ -515,32 +515,44 @@ async fn high_quality_uses_standard_while_the_solver_is_cold() {
     );
 }
 
-async fn serves_one_probe(status: &'static str) -> (String, tokio::task::JoinHandle<()>) {
+async fn serves_probes(
+    statuses: Vec<Option<&'static str>>,
+) -> (String, tokio::task::JoinHandle<()>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/audio", listener.local_addr().unwrap());
     let serve = tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        let mut request = Vec::new();
-        while !request.ends_with(b"\r\n\r\n") {
-            request.push(stream.read_u8().await.unwrap());
+        for status in statuses {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(stream.read_u8().await.unwrap());
+            }
+            let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
+            assert!(request.contains("\r\nrange: bytes=1048576-1048576\r\n"));
+            if let Some(status) = status {
+                stream
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            } else {
+                // Hold the connection open without a response until the client times out.
+                let mut abandoned = Vec::new();
+                stream.read_to_end(&mut abandoned).await.unwrap();
+            }
         }
-        let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
-        assert!(request.contains("\r\nrange: bytes=1048576-1048576\r\n"));
-        stream
-            .write_all(
-                format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                    .as_bytes(),
-            )
-            .await
-            .unwrap();
     });
     (url, serve)
 }
 
 #[tokio::test]
 async fn successful_range_probe_is_shared_by_later_resolves() {
-    let (url, serve) = serves_one_probe("206 Partial Content").await;
+    let (url, serve) = serves_probes(vec![Some("206 Partial Content")]).await;
     let (_profile, client) = replay(move |endpoint, _| {
         assert_eq!(endpoint, "visionos/player");
         json!({"streamingData": {"adaptiveFormats": [
@@ -559,14 +571,14 @@ async fn successful_range_probe_is_shared_by_later_resolves() {
             Some(251)
         );
     }
-    assert_eq!(client.range_supported.get(), Some(&true));
+    assert_eq!(client.range_status().get(), Some(&true));
     serve.await.unwrap();
 }
 
 #[tokio::test]
 async fn failed_range_probe_makes_later_resolves_start_with_hls() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let (url, serve) = serves_one_probe("403 Forbidden").await;
+    let (url, serve) = serves_probes(vec![Some("403 Forbidden")]).await;
     let progressive_calls = Arc::new(AtomicUsize::new(0));
     let progressive = progressive_calls.clone();
     let (_profile, client) = replay(move |endpoint, _| match endpoint {
@@ -593,6 +605,52 @@ async fn failed_range_probe_makes_later_resolves_start_with_hls() {
         assert_eq!(stream.itag, Some(234));
     }
     assert_eq!(progressive_calls.load(Ordering::Relaxed), 1);
-    assert_eq!(client.range_supported.get(), Some(&false));
+    assert_eq!(client.range_status().get(), Some(&false));
     serve.await.unwrap();
+}
+
+#[tokio::test]
+async fn timed_out_range_probe_uses_hls_without_caching() {
+    let (url, serve) = serves_probes(vec![None, Some("206 Partial Content")]).await;
+    let (_profile, client) = signed(move |endpoint, _| match endpoint {
+        "visionos/player" => json!({"streamingData": {"adaptiveFormats": [
+            {"itag": 251, "url": url, "contentLength": "1048577"}
+        ]}}),
+        "visionos/hls" => json!({
+            "manifestUrl": "https://example.test/itag/234/index.m3u8",
+            "mediaPlaylist": "#EXTM3U\n#EXTINF:7.0,\nhttps://example.test/segment\n#EXT-X-ENDLIST\n"
+        }),
+        _ => panic!("unexpected endpoint {endpoint}"),
+    })
+    .await;
+    let first = client
+        .clone()
+        .resolve_stream("FDpg6FxVQZU".into(), StreamQuality::Standard)
+        .await
+        .unwrap();
+    assert!(matches!(first.source, StreamSource::Hls { .. }));
+    assert_eq!(client.range_status().get(), None);
+    let second = client
+        .clone()
+        .resolve_stream("FDpg6FxVQZU".into(), StreamQuality::Standard)
+        .await
+        .unwrap();
+    assert!(matches!(second.source, StreamSource::Progressive { .. }));
+    assert_eq!(client.range_status().get(), Some(&true));
+    serve.await.unwrap();
+}
+
+#[tokio::test]
+async fn network_changed_clears_range_decisions_and_isolates_old_probes() {
+    let (_profile, client) = open_client().await;
+    for cached in [false, true] {
+        client.range_status().set(cached).unwrap();
+        client.network_changed();
+        assert_eq!(client.range_status().get(), None);
+    }
+
+    let old_probe = client.range_status();
+    client.network_changed();
+    old_probe.set(false).unwrap();
+    assert_eq!(client.range_status().get(), None);
 }

@@ -1,6 +1,7 @@
 //! Shared audio source selection and player requests.
 
 use crate::{innertube, jsc, webmusic, ytmapi};
+use anyhow::Context;
 use std::future::Future;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
@@ -282,6 +283,15 @@ pub enum AudioSource {
     Feed(webmusic::Feed),
 }
 
+#[derive(Debug)]
+struct RangeProbeTransport;
+
+impl std::fmt::Display for RangeProbeTransport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("visionOS range probe could not reach the server")
+    }
+}
+
 impl Player<'_> {
     pub async fn source(
         &self,
@@ -329,7 +339,9 @@ impl Player<'_> {
                 Ok((_, audio)) => return Ok(audio),
                 Err(error) => error,
             };
-        if !self.tried_web.load(std::sync::atomic::Ordering::Relaxed)
+        // A transport error on the range probe takes the per-song HLS path.
+        if !primary.is::<RangeProbeTransport>()
+            && !self.tried_web.load(std::sync::atomic::Ordering::Relaxed)
             && self.api.account().is_some()
             && let Ok(stream) = self.resolve_from(Source::WebMusic, video_id, true).await
         {
@@ -393,7 +405,7 @@ impl ResolverHost for Player<'_> {
             // Some networks can read the first MiB but reject subsequent ranges.
             let supported = self
                 .range_supported
-                .get_or_init(|| async {
+                .get_or_try_init(|| async {
                     self.http()
                         .get(&stream.url)
                         .header(reqwest::header::USER_AGENT, *user_agent)
@@ -401,11 +413,11 @@ impl ResolverHost for Player<'_> {
                         .timeout(std::time::Duration::from_secs(8))
                         .send()
                         .await
-                        .is_ok_and(|response| {
-                            response.status() == reqwest::StatusCode::PARTIAL_CONTENT
-                        })
+                        .map(|response| response.status() == reqwest::StatusCode::PARTIAL_CONTENT)
+                        .map_err(reqwest::Error::without_url)
+                        .context(RangeProbeTransport)
                 })
-                .await;
+                .await?;
             anyhow::ensure!(*supported, "visionOS file cannot be read beyond 1 MiB");
         }
         Ok(audio)
