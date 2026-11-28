@@ -41,6 +41,7 @@ pub enum ChallengeKind {
 pub trait WebChallenge: Send + Sync {
     fn begin(&self, request_id: u64, kind: ChallengeKind);
     fn cancel(&self, request_id: u64);
+    fn forget_sign_in(&self, site: crate::SignInSite);
 }
 
 #[derive(uniffi::Enum)]

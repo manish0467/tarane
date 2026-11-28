@@ -1,9 +1,10 @@
-//! Kotlin-facing read-only YouTube Music client.
+//! Kotlin-facing YouTube Music client.
 //!
 //! UniFFI polls the exported futures through its Kotlin coroutine bridge. Each
 //! export submits its work to the same native Tokio runtime and awaits the
 //! join handle. Dropping the export future requests cancellation of that task.
 
+mod account;
 mod platform;
 mod records;
 
@@ -11,6 +12,8 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, LazyLock};
 
+use account::Challenges;
+pub use account::{Account, ChallengeOutcome, Channel, Channels, SignInResult, SignInSite};
 pub use platform::{
     ChallengeKind, ClientConfig, ClientEvent, ClientEvents, ProxyRoute, SecretStore, WebChallenge,
 };
@@ -62,6 +65,10 @@ pub enum YtmError {
     Timeout,
     #[error("Too many requests")]
     RateLimited { retry_after_ms: Option<u64> },
+    #[error("Sign-in could not be completed")]
+    ChallengeFailed,
+    #[error("The account or channel has changed")]
+    AccountChanged,
     #[error("Storage is unavailable")]
     Storage,
     #[error("YouTube Music request failed")]
@@ -113,7 +120,10 @@ pub struct YtmClient {
     range_supported: Arc<tokio::sync::OnceCell<bool>>,
     proxy: Arc<Proxy>,
     _dirs: Dirs,
-    _web: Box<dyn WebChallenge>,
+    web: Box<dyn WebChallenge>,
+    secrets: Arc<Secrets>,
+    challenges: Challenges,
+    account_changes: tokio::sync::RwLock<()>,
     events: Box<dyn ClientEvents>,
     identity: Arc<()>,
 }
@@ -263,7 +273,8 @@ impl YtmClient {
                 .map_err(|_| YtmError::Storage)?;
             let locale = config.locale.replace('_', "-");
             ytm_core::i18n::init(Some(&locale));
-            let api = ytmapi::Api::new(dirs.data(), Arc::new(Secrets(secrets)), proxy.clone());
+            let secrets = Arc::new(Secrets(secrets));
+            let api = ytmapi::Api::new(dirs.data(), secrets.clone(), proxy.clone());
             let mut parts = locale.split('-');
             let language = parts.next().unwrap_or_default().to_ascii_lowercase();
             let region = parts
@@ -279,7 +290,10 @@ impl YtmClient {
                 range_supported: Default::default(),
                 proxy,
                 _dirs: dirs,
-                _web: web,
+                web,
+                secrets,
+                challenges: Default::default(),
+                account_changes: Default::default(),
                 events,
                 identity: Arc::new(()),
             });
@@ -422,6 +436,7 @@ impl YtmClient {
             {
                 return Err(YtmError::InvalidArgument);
             }
+            let _account = self.account_changes.read().await;
             let player = self.player();
             self.finish(
                 player
@@ -439,22 +454,30 @@ impl YtmClient {
         let epoch = self.api.epoch();
         if let Some(session) = self.api.account() {
             let client = self.clone();
+            let premium = self.premium_status();
             tokio::spawn(async move {
                 if client.api.epoch() == epoch {
-                    client.player().warm_if_premium(&session, epoch).await;
+                    stream_resolve::Player::new(&client.api, &client.solver, client.proxy.routed())
+                        .with_premium_status(premium)
+                        .warm_if_premium(&session, epoch)
+                        .await;
                 }
             });
         }
     }
 
-    fn player(&self) -> stream_resolve::Player<'_> {
+    fn premium_status(&self) -> Arc<tokio::sync::OnceCell<bool>> {
         let mut premium = self.premium.lock().unwrap();
         let epoch = self.api.epoch();
         if premium.0 != epoch {
             *premium = (epoch, Arc::default());
         }
+        premium.1.clone()
+    }
+
+    fn player(&self) -> stream_resolve::Player<'_> {
         stream_resolve::Player::new(&self.api, &self.solver, self.proxy.routed())
-            .with_premium_status(premium.1.clone())
+            .with_premium_status(self.premium_status())
             .with_range_status(self.range_supported.clone())
     }
 

@@ -30,6 +30,7 @@ impl WebChallenge for Callbacks {
         panic!("unexpected challenge");
     }
     fn cancel(&self, _: u64) {}
+    fn forget_sign_in(&self, _: SignInSite) {}
 }
 
 impl ClientEvents for Callbacks {
