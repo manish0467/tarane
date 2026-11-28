@@ -284,9 +284,9 @@ impl Collection {
     /// The number of tracks or episodes in this collection.
     pub fn item_count(&self, count: u64) -> String {
         if self.is_show() {
-            crate::tr!("status-episodes", count = count)
+            crate::platform::translation::format("status-episodes", &[("count", count.into())])
         } else {
-            crate::tr!("status-songs", count = count)
+            crate::platform::translation::format("status-songs", &[("count", count.into())])
         }
     }
 
