@@ -1035,7 +1035,7 @@ pub fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, pin: Option<bool>,
                 && crate::downloads::has_list_folder(id)
                 && menu_action(ui, Some(icon::FOLDER_OPEN), crate::tr!("widget-show-in-folder"))
             {
-                crate::downloads::show_list(id, &[]);
+                super::downloads::show_list(id, &[]);
             }
             if let (Some(pinned), Target::Playlist(id)) = (pin, t)
                 && menu_action(ui, Some(if pinned { icon::PIN_OFF } else { icon::PIN }), if pinned { crate::tr!("widget-unpin-playlist") } else { crate::tr!("widget-pin-playlist") })
@@ -1244,7 +1244,7 @@ pub fn song_actions(ui: &mut Ui, t: &Track, liked: bool, remove: Option<usize>, 
     match crate::downloads::file_for(t) {
         Some(path) => {
             if menu_action(ui, Some(icon::FOLDER_OPEN), crate::tr!("widget-show-in-folder")) {
-                crate::downloads::show_file(&path);
+                super::downloads::show_file(&path);
             }
         }
         None => {
@@ -1313,7 +1313,7 @@ pub fn song_action_icons(ui: &mut Ui, t: &Track, liked: bool, acts: &mut Vec<Act
         match crate::downloads::file_for(t) {
             Some(path) => {
                 if icon(ui, icon::FOLDER_OPEN, crate::tr!("widget-show-in-folder")) {
-                    crate::downloads::show_file(&path);
+                    super::downloads::show_file(&path);
                 }
             }
             None => {

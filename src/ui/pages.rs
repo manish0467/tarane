@@ -1153,7 +1153,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                         if (crate::downloads::has_list_folder(id) || crate::downloads::any_listed(tracks))
                             && widgets::menu_action(ui, Some(icon::FOLDER_OPEN), tr!("widget-show-in-folder"))
                         {
-                            crate::downloads::show_list(id, tracks);
+                            super::downloads::show_list(id, tracks);
                         }
                         if let Some(kept) = kept
                             && widgets::menu_choice(ui, crate::tr!("ui-keep-downloaded"), kept)
@@ -1487,7 +1487,7 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
                     }
                 }
                 if pill(ui, crate::tr!("nav-open-folder"), Some(icon::FOLDER_OPEN), false).clicked() {
-                    crate::downloads::open_folder();
+                    super::downloads::open_folder();
                 }
                 if !songs.is_empty() {
                     select_pill(ui, &mut app.selection, &app.page);
@@ -2480,7 +2480,7 @@ fn settings_downloads(app: &mut App, ui: &mut Ui) {
             }
             ui.add_space(6.0);
             if pill(ui, tr!("settings-open"), Some(icon::FOLDER_OPEN), false).clicked() {
-                crate::downloads::open_folder();
+                super::downloads::open_folder();
             }
         });
         divider(ui);

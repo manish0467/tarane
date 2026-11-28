@@ -13,6 +13,7 @@ mod colorpick;
 mod comments;
 mod dev;
 mod dialogs;
+mod downloads;
 mod find;
 mod hotkeys;
 mod integrations;
