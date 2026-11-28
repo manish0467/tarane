@@ -39,7 +39,9 @@ impl ClientEvents for Callbacks {
     }
 }
 
-async fn open_client() -> (Profile, Arc<YtmClient>) {
+mod part_b;
+
+fn test_config() -> (Profile, ClientConfig) {
     let profile =
         Profile(std::env::temp_dir().join(format!("ytm-ffi-test-{}", uuid::Uuid::new_v4())));
     let path = |name| profile.0.join(name).to_str().unwrap().to_owned();
@@ -50,6 +52,11 @@ async fn open_client() -> (Profile, Arc<YtmClient>) {
         locale: "en-US".into(),
         proxy_route: ProxyRoute::Off,
     };
+    (profile, config)
+}
+
+async fn open_client() -> (Profile, Arc<YtmClient>) {
+    let (profile, config) = test_config();
     let client = YtmClient::open(
         config,
         Box::new(Callbacks),

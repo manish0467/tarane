@@ -207,6 +207,19 @@ impl<'a> Player<'a> {
     }
 
     pub async fn visionos_hls(&self, video_id: &str) -> anyhow::Result<innertube::HlsStream> {
+        #[cfg(feature = "test-support")]
+        if let Some(response) = self
+            .api
+            .recorded("visionos/hls", &serde_json::json!({ "videoId": video_id }))
+        {
+            let url = response["manifestUrl"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("missing recorded HLS URL"))?;
+            let media = response["mediaPlaylist"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("missing recorded media playlist"))?;
+            return innertube::hls_media_stream(&response, video_id, url.to_owned(), media);
+        }
         let vd = self.api.visitor_data(false).await?;
         match innertube::hls_audio(&self.http(), video_id, &vd).await {
             Ok(s) => Ok(s),
@@ -347,7 +360,16 @@ impl ResolverHost for Player<'_> {
 
     async fn is_premium(&self, session: &webmusic::Session) -> bool {
         self.premium
-            .get_or_try_init(|| async { session.is_premium(&self.http(), self.proxied).await })
+            .get_or_try_init(|| async {
+                #[cfg(feature = "test-support")]
+                if let Some(response) = self
+                    .api
+                    .recorded("webmusic/premium", &serde_json::Value::Null)
+                {
+                    return Ok(response.as_bool().unwrap_or(false));
+                }
+                session.is_premium(&self.http(), self.proxied).await
+            })
             .await
             .copied()
             .unwrap_or(false)

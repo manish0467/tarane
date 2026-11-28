@@ -1,0 +1,77 @@
+{
+  "musicResponsiveListItemRenderer": {
+    "flexColumns": [
+      {
+        "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "A Sky Full Of Stars",
+                "navigationEndpoint": {
+                  "watchEndpoint": {
+                    "videoId": "FDpg6FxVQZU"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "Coldplay",
+                "navigationEndpoint": {
+                  "browseEndpoint": {
+                    "browseId": "FEmusic_library_privately_owned_artist_detaila_po_CICr2crg7OWpchIIY29sZHBsYXk",
+                    "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                        "pageType": "MUSIC_PAGE_TYPE_UNKNOWN"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "musicResponsiveListItemFlexColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "Ghost Stories",
+                "navigationEndpoint": {
+                  "browseEndpoint": {
+                    "browseId": "FEmusic_library_privately_owned_release_detailb_po_CICr2crg7OWpchIOZ2hvc3Qgc3Rvcmllcw",
+                    "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                        "pageType": "MUSIC_PAGE_TYPE_ALBUM"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "fixedColumns": [
+      {
+        "musicResponsiveListItemFixedColumnRenderer": {
+          "text": {
+            "runs": [
+              {
+                "text": "4:28"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}
