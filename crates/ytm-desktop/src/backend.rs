@@ -2346,7 +2346,7 @@ impl Backend {
     }
 
     async fn resolve(&self, video_id: &str, best: bool) -> anyhow::Result<(Source, ResolvedStream)> {
-        ResolverHost::resolve(self, video_id, best, self.hq.load(Ordering::Relaxed), self.visionos_hls.load(Ordering::Relaxed)).await
+        ResolverHost::resolve(&DesktopResolver(self), video_id, best, self.hq.load(Ordering::Relaxed), self.visionos_hls.load(Ordering::Relaxed)).await
     }
 
     /// For a song visionOS says isn't available, ask the signed-in web player: an RSS
@@ -2575,7 +2575,7 @@ enum Found {
     Url(Source, ResolvedStream),
 }
 
-pub(crate) struct ResolvedStream {
+struct ResolvedStream {
     media: stream::Media,
     /// HLS: each segment's start (s).
     starts: Option<Vec<f64>>,
@@ -2689,41 +2689,42 @@ pub fn art_url(t: &Track) -> Option<String> {
     model::pick(&t.thumbs, 120).map(|u| sized(u, 544))
 }
 
-impl ResolverHost for Backend {
+struct DesktopResolver<'a>(&'a Backend);
+
+impl ResolverHost for DesktopResolver<'_> {
     type Stream = ResolvedStream;
 
-    fn api(&self) -> &ytmapi::Api { &self.api }
-    fn solver(&self) -> &jsc::Solver { &self.jsc }
-    fn warm_signed_in(&self) { Self::warm_signed_in(self); }
-    fn known_not_premium(&self) -> bool { Self::known_not_premium(self) }
-    async fn is_premium(&self, session: &webmusic::Session) -> bool { Self::is_premium(self, session).await }
+    fn api(&self) -> &ytmapi::Api { &self.0.api }
+    fn solver(&self) -> &jsc::Solver { &self.0.jsc }
+    fn warm_signed_in(&self) { self.0.warm_signed_in(); }
+    fn known_not_premium(&self) -> bool { self.0.known_not_premium() }
+    async fn is_premium(&self, session: &webmusic::Session) -> bool { self.0.is_premium(session).await }
 
     async fn resolve_from(&self, source: Source, video_id: &str, opus: bool) -> anyhow::Result<ResolvedStream> {
-        Self::resolve_from(self, source, video_id, opus).await
+        self.0.resolve_from(source, video_id, opus).await
     }
 
     async fn unavailable_fallback(&self, session: &webmusic::Session, video_id: &str, best: bool) -> anyhow::Result<(Source, ResolvedStream)> {
-        self.signed_in_retry(session, video_id, best).await
+        self.0.signed_in_retry(session, video_id, best).await
     }
 
     async fn account_fallback(&self, session: &webmusic::Session, video_id: &str, best: bool, e: anyhow::Error) -> anyhow::Result<(Source, ResolvedStream)> {
         // Should visionOS ask to sign in for an episode of a podcast added by RSS
         // (it says those aren't available, below), the web player has its file.
-        if let Some(s) = self.rss_episode(session, video_id).await? {
+        if let Some(s) = self.0.rss_episode(session, video_id).await? {
             return Ok((Source::Feed, s));
         }
         let blocked = bot_check(&e);
-        if !best && self.backup_stream.load(Ordering::Relaxed) && blocked {
-            match self.resolve_from(Source::SafariHls, video_id, false).await {
+        if !best && self.0.backup_stream.load(Ordering::Relaxed) && blocked {
+            match self.0.resolve_from(Source::SafariHls, video_id, false).await {
                 Ok(s) => return Ok((Source::SafariHls, s)),
                 Err(e) => log::warn!("Safari HLS failed for {video_id} ({e:#}); trying the file stream"),
             }
         }
         let source = if blocked { Source::YtDlpAfterBotCheck } else { Source::YtDlp };
-        Ok((source, self.resolve_from(source, video_id, false).await?))
+        Ok((source, self.0.resolve_from(source, video_id, false).await?))
     }
 }
-
 
 #[cfg(test)]
 mod unreachable_tests {
