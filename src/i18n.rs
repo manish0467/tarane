@@ -223,7 +223,7 @@ macro_rules! tr {
 mod tests {
     use super::*;
 
-    /// Every id in `src` that `tr!` asks for, with where.
+    /// Every literal translation ID in `src`, with its location.
     fn used_ids() -> Vec<(String, String)> {
         fn walk(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
             for e in std::fs::read_dir(dir).unwrap().flatten() {
@@ -232,14 +232,15 @@ mod tests {
                     walk(&p, out);
                 } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("i18n.rs") {
                     let src = std::fs::read_to_string(&p).unwrap();
-                    for (i, _) in src.match_indices("tr!(\"") {
-                        // Not include_str!( and the like.
-                        if src[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
-                            continue;
+                    for prefix in ["tr!(\"", "translation::text(\"", "translation::format(\""] {
+                        for (i, _) in src.match_indices(prefix) {
+                            if src[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                                continue;
+                            }
+                            let rest = &src[i + prefix.len()..];
+                            let id = &rest[..rest.find('"').unwrap()];
+                            out.push((id.to_owned(), p.display().to_string()));
                         }
-                        let rest = &src[i + 5..];
-                        let id = &rest[..rest.find('"').unwrap()];
-                        out.push((id.to_owned(), p.display().to_string()));
                     }
                 }
             }
