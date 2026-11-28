@@ -157,7 +157,7 @@ impl From<model::Collection> for Collection {
             thumbs: value.thumbs.into_iter().map(Into::into).collect(),
             count: value.count,
             owned: value.owned,
-            sorts: value.sorts.into_iter().map(Into::into).collect(),
+            sorts: Vec::new(),
             entries: entries(value.tracks, value.set_ids),
         }
     }
@@ -168,16 +168,7 @@ pub struct PlaylistSort {
     pub name: String,
     pub on: bool,
     pub manual: bool,
-}
-
-impl From<model::PlaylistSort> for PlaylistSort {
-    fn from(value: model::PlaylistSort) -> Self {
-        Self {
-            name: value.name,
-            on: value.on,
-            manual: value.manual,
-        }
-    }
+    pub token: std::sync::Arc<crate::PlaylistSortToken>,
 }
 
 #[derive(Debug, uniffi::Record)]

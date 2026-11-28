@@ -5,6 +5,7 @@
 //! join handle. Dropping the export future requests cancellation of that task.
 
 mod account;
+mod library;
 mod platform;
 mod records;
 
@@ -14,6 +15,9 @@ use std::sync::{Arc, LazyLock};
 
 use account::Challenges;
 pub use account::{Account, ChallengeOutcome, Channel, Channels, SignInResult, SignInSite};
+pub use library::{
+    AddResult, DuplicatePolicy, Library, PlaylistRemoval, PlaylistSortToken, SongRating,
+};
 pub use platform::{
     ChallengeKind, ClientConfig, ClientEvent, ClientEvents, ProxyRoute, SecretStore, WebChallenge,
 };
@@ -373,13 +377,17 @@ impl YtmClient {
     pub async fn playlist(self: Arc<Self>, id: String) -> Result<PlaylistPage, YtmError> {
         run(async move {
             require_text(&id)?;
+            let _account = self.account_changes.read().await;
             let epoch = self.api.epoch();
-            let (collection, token, limit) =
+            let (mut collection, token, limit) =
                 self.finish(ytm::playlist_start(&self.api, &id, self.auth(), None).await)?;
             let continuation =
                 self.cursor(token, limit.saturating_sub(collection.tracks.len()), epoch);
+            let sorts = self.playlist_sorts(&mut collection, epoch);
+            let mut collection: Collection = collection.into();
+            collection.sorts = sorts;
             Ok(PlaylistPage {
-                collection: collection.into(),
+                collection,
                 continuation,
             })
         })
@@ -391,6 +399,7 @@ impl YtmClient {
         cursor: Arc<PlaylistCursor>,
     ) -> Result<PlaylistEntriesPage, YtmError> {
         run(async move {
+            let _account = self.account_changes.read().await;
             if !Arc::ptr_eq(&cursor.owner, &self.identity) || cursor.epoch != self.api.epoch() {
                 return Err(YtmError::InvalidArgument);
             }

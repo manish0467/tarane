@@ -1,0 +1,351 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use ytm_core::{model, ytm};
+
+use crate::{Card, PlaylistSort, Track, YtmClient, YtmError, convert, require_text, run};
+
+#[derive(Debug, uniffi::Record)]
+pub struct Library {
+    pub playlists: Vec<Card>,
+    pub albums: Vec<Card>,
+    pub podcasts: Vec<Card>,
+    pub artists: Vec<Card>,
+    pub playlists_failed: bool,
+    pub albums_failed: bool,
+    pub artists_failed: bool,
+}
+
+#[derive(Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SongRating {
+    Like,
+    Dislike,
+    Indifferent,
+}
+
+impl From<ytm::SongRating> for SongRating {
+    fn from(rating: ytm::SongRating) -> Self {
+        match rating {
+            ytm::SongRating::Like => Self::Like,
+            ytm::SongRating::Dislike => Self::Dislike,
+            ytm::SongRating::Indifferent => Self::Indifferent,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, uniffi::Enum)]
+pub enum DuplicatePolicy {
+    Ask,
+    Skip,
+    Add,
+}
+
+impl From<DuplicatePolicy> for ytm::Duplicates {
+    fn from(policy: DuplicatePolicy) -> Self {
+        match policy {
+            DuplicatePolicy::Ask => Self::Ask,
+            DuplicatePolicy::Skip => Self::Skip,
+            DuplicatePolicy::Add => Self::Add,
+        }
+    }
+}
+
+#[derive(Debug, uniffi::Enum)]
+pub enum AddResult {
+    Added,
+    Duplicates { tracks: Vec<Track> },
+}
+
+#[derive(Debug, uniffi::Record)]
+pub struct PlaylistRemoval {
+    pub video_id: String,
+    pub set_video_id: String,
+}
+
+/// Server-supplied sort actions belonging to one playlist and account epoch.
+#[derive(Debug, uniffi::Object)]
+pub struct PlaylistSortToken {
+    owner: Arc<()>,
+    epoch: u64,
+    playlist_id: String,
+    actions: serde_json::Value,
+}
+
+#[uniffi::export]
+impl YtmClient {
+    pub async fn library(self: Arc<Self>) -> Result<Library, YtmError> {
+        run(async move {
+            let _account = self.account_changes.read().await;
+            self.require_account()?;
+            let podcasts = async {
+                if ytm::podcasts() {
+                    ytm::saved_podcasts(&self.api).await.unwrap_or_default()
+                } else {
+                    vec![]
+                }
+            };
+            let (playlists, albums, podcasts, artists) = tokio::join!(
+                ytm::saved_playlists(&self.api),
+                ytm::saved_albums(&self.api),
+                podcasts,
+                ytm::subscribed_artists(&self.api),
+            );
+            let playlists = match (playlists, &albums) {
+                (Err(error), Err(_)) => return self.finish(Err(error)),
+                (playlists, _) => playlists,
+            };
+            self.finish(Ok(Library {
+                playlists_failed: playlists.is_err(),
+                albums_failed: albums.is_err(),
+                artists_failed: artists.is_err(),
+                playlists: playlists
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(saved_playlist_visible)
+                    .map(Into::into)
+                    .collect(),
+                albums: convert(albums.unwrap_or_default()),
+                podcasts: convert(podcasts),
+                artists: convert(artists.unwrap_or_default()),
+            }))
+        })
+        .await
+    }
+
+    pub async fn history(self: Arc<Self>) -> Result<Vec<Track>, YtmError> {
+        run(async move {
+            let _account = self.account_changes.read().await;
+            self.require_account()?;
+            self.finish(ytm::history(&self.api).await.map(convert))
+        })
+        .await
+    }
+
+    pub async fn uploads(self: Arc<Self>) -> Result<Vec<Track>, YtmError> {
+        run(async move {
+            let _account = self.account_changes.read().await;
+            self.require_account()?;
+            self.finish(ytm::uploads(&self.api).await.map(convert))
+        })
+        .await
+    }
+
+    pub async fn song_rating(
+        self: Arc<Self>,
+        video_id: String,
+    ) -> Result<Option<SongRating>, YtmError> {
+        run(async move {
+            require_text(&video_id)?;
+            let _account = self.account_changes.read().await;
+            self.require_account()?;
+            self.finish(
+                ytm::song_rating(&self.api, &video_id)
+                    .await
+                    .map(|rating| rating.map(Into::into)),
+            )
+        })
+        .await
+    }
+
+    /// When unliking, returns the other version's video ID if its like was also removed.
+    pub async fn like(
+        self: Arc<Self>,
+        video_id: String,
+        liked: bool,
+    ) -> Result<Option<String>, YtmError> {
+        run(async move {
+            require_text(&video_id)?;
+            let _change = self.account_changes.write().await;
+            self.require_account()?;
+            self.finish(ytm::set_like(&self.api, &video_id, liked).await)?;
+            if liked {
+                return Ok(None);
+            }
+            self.finish(
+                ytm::remove_other_half_like(
+                    &self.api,
+                    &video_id,
+                    self.api.epoch(),
+                    &HashSet::new(),
+                )
+                .await,
+            )
+        })
+        .await
+    }
+
+    pub async fn save_collection(
+        self: Arc<Self>,
+        save_id: String,
+        saved: bool,
+    ) -> Result<(), YtmError> {
+        run(async move {
+            require_text(&save_id)?;
+            let _change = self.account_changes.write().await;
+            self.require_account()?;
+            self.finish(ytm::save_collection(&self.api, &save_id, saved).await)
+        })
+        .await
+    }
+
+    pub async fn create_playlist(
+        self: Arc<Self>,
+        title: String,
+        video_ids: Vec<String>,
+    ) -> Result<String, YtmError> {
+        run(async move {
+            if title
+                .trim_matches(|c: char| c.is_whitespace() || matches!(c, '<' | '>'))
+                .is_empty()
+            {
+                return Err(YtmError::InvalidArgument);
+            }
+            video_ids.iter().try_for_each(|id| require_text(id))?;
+            let _change = self.account_changes.write().await;
+            self.require_account()?;
+            self.finish(ytm::create_playlist_with(&self.api, &title, &video_ids).await)
+        })
+        .await
+    }
+
+    pub async fn add_to_playlist(
+        self: Arc<Self>,
+        id: String,
+        tracks: Vec<Track>,
+        duplicates: DuplicatePolicy,
+    ) -> Result<AddResult, YtmError> {
+        run(async move {
+            require_text(&id)?;
+            tracks
+                .iter()
+                .try_for_each(|track| require_text(&track.id))?;
+            let _change = self.account_changes.write().await;
+            self.require_account()?;
+            if tracks.is_empty() {
+                return Ok(AddResult::Added);
+            }
+            let video_ids = tracks
+                .iter()
+                .map(|track| track.id.clone())
+                .collect::<Vec<_>>();
+            let added =
+                self.finish(ytm::add_videos(&self.api, &id, &video_ids, duplicates.into()).await)?;
+            Ok(if added {
+                AddResult::Added
+            } else {
+                AddResult::Duplicates { tracks }
+            })
+        })
+        .await
+    }
+
+    pub async fn remove_from_playlist(
+        self: Arc<Self>,
+        id: String,
+        entries: Vec<PlaylistRemoval>,
+    ) -> Result<(), YtmError> {
+        run(async move {
+            require_text(&id)?;
+            let entries = entries
+                .into_iter()
+                .map(|entry| {
+                    require_text(&entry.video_id)?;
+                    require_text(&entry.set_video_id)?;
+                    Ok((entry.video_id, entry.set_video_id))
+                })
+                .collect::<Result<Vec<_>, YtmError>>()?;
+            let _change = self.account_changes.write().await;
+            self.require_account()?;
+            if entries.is_empty() {
+                return Ok(());
+            }
+            self.finish(ytm::remove_videos(&self.api, &id, &entries).await)
+        })
+        .await
+    }
+
+    pub async fn move_in_playlist(
+        self: Arc<Self>,
+        id: String,
+        set_id: String,
+        before_set_id: Option<String>,
+    ) -> Result<(), YtmError> {
+        run(async move {
+            require_text(&id)?;
+            require_text(&set_id)?;
+            if let Some(before) = &before_set_id {
+                require_text(before)?;
+                if *before == set_id {
+                    return Err(YtmError::InvalidArgument);
+                }
+            }
+            let _change = self.account_changes.write().await;
+            self.require_account()?;
+            self.finish(ytm::move_video(&self.api, &id, &set_id, before_set_id.as_deref()).await)
+        })
+        .await
+    }
+
+    pub async fn sort_playlist(
+        self: Arc<Self>,
+        id: String,
+        sort_token: Arc<PlaylistSortToken>,
+    ) -> Result<(), YtmError> {
+        run(async move {
+            let _change = self.account_changes.write().await;
+            if !Arc::ptr_eq(&self.identity, &sort_token.owner) || id != sort_token.playlist_id {
+                return Err(YtmError::InvalidArgument);
+            }
+            self.require_epoch(sort_token.epoch)?;
+            self.require_account()?;
+            self.finish(ytm::sort_playlist(&self.api, &id, sort_token.actions.clone()).await)
+        })
+        .await
+    }
+
+    pub async fn subscribe(
+        self: Arc<Self>,
+        channel_id: String,
+        subscribed: bool,
+    ) -> Result<(), YtmError> {
+        run(async move {
+            require_text(&channel_id)?;
+            let _change = self.account_changes.write().await;
+            self.require_account()?;
+            self.finish(ytm::set_subscribed(&self.api, &channel_id, subscribed).await)
+        })
+        .await
+    }
+}
+
+impl YtmClient {
+    pub(crate) fn playlist_sorts(
+        &self,
+        collection: &mut model::Collection,
+        epoch: u64,
+    ) -> Vec<PlaylistSort> {
+        std::mem::take(&mut collection.sorts)
+            .into_iter()
+            .map(|sort| PlaylistSort {
+                name: sort.name,
+                on: sort.on,
+                manual: sort.manual,
+                token: Arc::new(PlaylistSortToken {
+                    owner: self.identity.clone(),
+                    epoch,
+                    playlist_id: collection.id.clone(),
+                    actions: sort.actions,
+                }),
+            })
+            .collect()
+    }
+}
+
+/// The "Episodes for later" system playlist is shown only when it has episodes.
+fn saved_playlist_visible(card: &model::Card) -> bool {
+    card.target != model::Target::Playlist("SE".into())
+        || card
+            .subtitle
+            .split(|c: char| !c.is_ascii_digit())
+            .any(|n| n.parse::<u64>().is_ok_and(|n| n > 0))
+}
