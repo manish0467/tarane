@@ -72,3 +72,14 @@ impl crate::platform::ProxyConfig for Direct {
         Box::pin(async move { Ok(tokio::net::TcpStream::connect((host, port)).await?) })
     }
 }
+
+/// Run the opt-in account tests in a temporary profile with an explicit session fixture.
+pub(super) fn signed_api() -> (Profile, crate::ytmapi::Api) {
+    use crate::platform::DataDirs;
+    let profile = Profile::new();
+    let path = std::env::var_os("YTM_TEST_SESSION").expect("set YTM_TEST_SESSION to a test account's session JSON file");
+    let session: crate::webmusic::Session = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let api = crate::test_api(profile.data());
+    assert!(api.sign_in(session));
+    (profile, api)
+}

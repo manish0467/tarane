@@ -2839,12 +2839,12 @@ mod tests {
     }
 
     /// The signed-in account's channels, as Settings lists them.
-    /// `YTM_DATA_DIR=<profile> cargo test --release -- --ignored channels_live --nocapture`
+    /// `YTM_TEST_SESSION=<session.json> cargo test --release -- --ignored channels_live --nocapture`
     #[tokio::test]
     #[ignore]
     async fn channels_live() {
-        let api = crate::test_api(&std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap()));
-        let current = api.account().expect("no session in the vault").channel().map(str::to_owned);
+        let (_profile, api) = crate::test_platform::signed_api();
+        let current = api.account().expect("no test session").channel().map(str::to_owned);
         for c in channels(&api).await.unwrap() {
             let mark = if c.page_id == current { "*" } else { " " };
             println!("{mark} {} {:?} channel {} page {:?}", c.name, c.handle, c.has_channel, c.page_id);

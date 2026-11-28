@@ -1367,13 +1367,12 @@ mod tests {
 mod live {
     /// A signed-in session's health: the validity check the app signs out on, a signed-in
     /// request, a cookie rotation, then both again.
-    /// `YTM_DATA_DIR=<profile> cargo test --release -- --ignored session_live --nocapture`
+    /// `YTM_TEST_SESSION=<session.json> cargo test --release -- --ignored session_live --nocapture`
     #[tokio::test]
     #[ignore]
     async fn session_live() {
-        let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::test_api(&dir);
-        let a = api.account().expect("no session in the vault");
+        let (_profile, api) = crate::test_platform::signed_api();
+        let a = api.account().expect("no test session");
         let names = |c: &str| c.split(';').filter_map(|kv| kv.trim().split_once('=').map(|(k, _)| k.to_owned())).collect::<Vec<_>>().join(",");
         println!("cookies: {}", names(&a.cookie));
         for round in 0..2 {
@@ -1398,16 +1397,15 @@ mod live {
     /// The bulk paths end to end on a test account: searches the way a transfer does,
     /// likes everything found the way a selection or transfer does, then unlikes it all,
     /// checking Liked Music after each and timing them.
-    /// `YTM_DATA_DIR=<test profile> cargo test --release -- --ignored bulk_live --nocapture`
+    /// `YTM_TEST_SESSION=<session.json> cargo test --release -- --ignored bulk_live --nocapture`
     #[tokio::test]
     #[ignore]
     async fn bulk_live() {
         use futures_util::{StreamExt, stream};
         use std::time::Instant;
-        let _ = env_logger::builder().filter_level(log::LevelFilter::Warn).filter_module("ytm_rs::ytmapi", log::LevelFilter::Info).try_init();
-        let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::test_api(&dir);
-        assert!(api.account().is_some(), "no session in the vault");
+        let _ = env_logger::builder().filter_level(log::LevelFilter::Warn).filter_module("ytm_core::ytmapi", log::LevelFilter::Info).try_init();
+        let (_profile, api) = crate::test_platform::signed_api();
+        assert!(api.account().is_some(), "no test session");
         let n: usize = std::env::var("YTM_BULK_N").ok().and_then(|v| v.parse().ok()).unwrap_or(150);
         async fn listed(api: &crate::ytmapi::Api) -> std::collections::HashSet<String> {
             crate::ytm::playlist(api, "LM", true, None).await.map(|p| p.tracks.into_iter().map(|t| t.id).collect()).unwrap_or_default()
@@ -1455,12 +1453,11 @@ mod live {
     }
 
     /// Unlikes everything in Liked Music the way a selection does, and checks.
-    /// `YTM_DATA_DIR=<test profile> cargo test --release -- --ignored unlike_all_live --nocapture`
+    /// `YTM_TEST_SESSION=<session.json> cargo test --release -- --ignored unlike_all_live --nocapture`
     #[tokio::test]
     #[ignore]
     async fn unlike_all_live() {
-        let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::test_api(&dir);
+        let (_profile, api) = crate::test_platform::signed_api();
         let ids: Vec<String> = crate::ytm::playlist(&api, "LM", true, None).await.unwrap().tracks.into_iter().map(|t| t.id).collect();
         let t = std::time::Instant::now();
         let (done, failed, _) = crate::ytm::like_many(&api, ids.clone(), false, &Default::default(), |_, _| {}).await;
@@ -1477,7 +1474,7 @@ mod live {
         let dir = std::env::temp_dir().join("ytm-rs-refusals-test");
         let api = crate::test_api(&dir);
         let visitor = api.visitor_data(false).await.unwrap();
-        let http = crate::proxy::http();
+        let http = api.http();
         let queries = ["drake", "sza", "adele", "queen", "abba", "eminem", "rihanna", "beyonce", "coldplay", "muse"];
         let (mut ours, mut browser) = ((0, 0), (0, 0));
         for i in 0..40 {
@@ -1520,7 +1517,7 @@ mod live {
         let n: usize = std::env::var("YTM_MATCH_N").ok().and_then(|v| v.parse().ok()).unwrap_or(200);
         let tracks: Vec<super::Track> = serde_json::from_value(v["tracks"].clone()).unwrap();
         let tracks: Vec<super::Track> = tracks.into_iter().filter(|t| !t.local).skip(std::env::var("YTM_MATCH_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0)).take(n).collect();
-        let _ = env_logger::builder().filter_level(log::LevelFilter::Warn).filter_module("ytm_rs::ytmapi", log::LevelFilter::Info).is_test(false).try_init();
+        let _ = env_logger::builder().filter_level(log::LevelFilter::Warn).filter_module("ytm_core::ytmapi", log::LevelFilter::Info).is_test(false).try_init();
         let api = crate::test_api(&std::env::temp_dir().join("ytm-rs-match-speed"));
         assert!(api.account().is_none());
         let t0 = std::time::Instant::now();
@@ -1545,13 +1542,12 @@ mod live {
     }
 
     /// Read-only: what music.youtube.com does from a Liked Music row's menu and like button.
-    /// `YTM_DATA_DIR=<profile> cargo test --release -- --ignored liked_menu_live --nocapture`
+    /// `YTM_TEST_SESSION=<session.json> cargo test --release -- --ignored liked_menu_live --nocapture`
     #[tokio::test]
     #[ignore]
     async fn liked_menu_live() {
-        let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::test_api(&dir);
-        assert!(api.account().is_some(), "no session in the vault");
+        let (_profile, api) = crate::test_platform::signed_api();
+        assert!(api.account().is_some(), "no test session");
         let v = api.call("browse", serde_json::json!({ "browseId": "VLLM" }), true).await.unwrap();
         let shelf = &v["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"]["sectionListRenderer"]["contents"][0];
         let shelf = if shelf["musicPlaylistShelfRenderer"].is_null() { &shelf["musicShelfRenderer"] } else { &shelf["musicPlaylistShelfRenderer"] };
@@ -1571,14 +1567,13 @@ mod live {
     /// On a test account: likes songs from a radio, then takes them out of Liked Music three
     /// ways, 20 each (fast unlikes, one playlist edit, unlikes 400 ms apart), and watches
     /// what Liked Music lists after each.
-    /// `YTM_DATA_DIR=<test profile> cargo test --release -- --ignored removal_methods_live --nocapture`
+    /// `YTM_TEST_SESSION=<session.json> cargo test --release -- --ignored removal_methods_live --nocapture`
     #[tokio::test]
     #[ignore]
     async fn removal_methods_live() {
         use std::time::{Duration, Instant};
-        let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::test_api(&dir);
-        assert!(api.account().is_some(), "no session in the vault");
+        let (_profile, api) = crate::test_platform::signed_api();
+        assert!(api.account().is_some(), "no test session");
         async fn liked(api: &crate::ytmapi::Api) -> crate::model::Collection {
             crate::ytm::playlist(api, "LM", true, None).await.unwrap()
         }
@@ -1657,14 +1652,13 @@ mod live {
     /// How YouTube Music takes a run of unlikes: unlikes the newest `YTM_LAG_N` liked songs
     /// `YTM_LAG_GAP` ms apart, watches Liked Music, then likes them again oldest first so
     /// the order is as before.
-    /// `YTM_DATA_DIR=<profile> cargo test --release -- --ignored unlike_lag_live --nocapture`
+    /// `YTM_TEST_SESSION=<session.json> cargo test --release -- --ignored unlike_lag_live --nocapture`
     #[tokio::test]
     #[ignore]
     async fn unlike_lag_live() {
         use std::time::{Duration, Instant};
-        let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::test_api(&dir);
-        assert!(api.account().is_some(), "no session in the vault");
+        let (_profile, api) = crate::test_platform::signed_api();
+        assert!(api.account().is_some(), "no test session");
         let n: usize = std::env::var("YTM_LAG_N").ok().and_then(|v| v.parse().ok()).unwrap_or(20);
         let gap = Duration::from_millis(std::env::var("YTM_LAG_GAP").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
         async fn listed(api: &crate::ytmapi::Api) -> anyhow::Result<Vec<String>> {
@@ -1729,8 +1723,7 @@ mod live {
     #[tokio::test]
     #[ignore]
     async fn matching_live() {
-        let dir = directories::ProjectDirs::from("", "", "ytm-rs").unwrap().data_dir().to_path_buf();
-        let api = crate::test_api(&dir);
+        let (_profile, api) = crate::test_platform::signed_api();
         assert!(api.account().is_some(), "not signed in");
         let songs: &[(&str, &[&str])] = &[
             ("GO (feat. Juice WRLD)", &["The Kid LAROI", "Juice WRLD"]),
@@ -1750,13 +1743,12 @@ mod live {
         assert_eq!(sure, songs.len());
     }
 
-    /// `YTM_DATA_DIR=<profile> cargo test --release -- --ignored liked_music_live --nocapture`
+    /// `YTM_TEST_SESSION=<session.json> cargo test --release -- --ignored liked_music_live --nocapture`
     #[tokio::test]
     #[ignore]
     async fn liked_music_live() {
-        let dir = std::path::PathBuf::from(std::env::var("YTM_DATA_DIR").unwrap());
-        let api = crate::test_api(&dir);
-        assert!(api.account().is_some(), "no session in the vault");
+        let (_profile, api) = crate::test_platform::signed_api();
+        assert!(api.account().is_some(), "no test session");
         for limit in [100, 1000, 20_000] {
             let t = std::time::Instant::now();
             match crate::ytm::playlist(&api, "LM", true, Some(limit)).await {
