@@ -358,7 +358,7 @@ pub async fn album(api: &Api, id: &str) -> anyhow::Result<Collection> {
             let v = api.call_in_english("browse", json!({ "browseId": id }), false).await;
             v.ok().and_then(|v| parse_album(&v, id)).map(|(e, _)| e.tracks.into_iter().map(|t| t.title).collect::<Vec<_>>()).filter(|t| t.len() == a.tracks.len())
         };
-        songs_for_videos(&mut a, &videos, english.as_deref()).await;
+        songs_for_videos(api, &mut a, &videos, english.as_deref()).await;
     }
     Ok(a)
 }
@@ -642,9 +642,9 @@ fn words(s: &str) -> String {
 /// VR client lists an album's playlist as the album's songs, in album order, without a
 /// sign-in; one request for the whole album.
 /// `english`: the album's titles in English, row for row, when the page came in another language.
-async fn songs_for_videos(a: &mut Collection, videos: &[usize], english: Option<&[String]>) {
+async fn songs_for_videos(api: &Api, a: &mut Collection, videos: &[usize], english: Option<&[String]>) {
     let Some(list) = a.save_id.clone().filter(|l| l.starts_with("OLAK")) else { return };
-    let songs = match crate::innertube::album_queue(&crate::proxy::http(), &list).await {
+    let songs = match crate::innertube::album_queue(&api.http(), &list).await {
         Ok(q) => album_songs(&q),
         Err(e) => {
             log::debug!("album {}: Android VR song list failed: {e:#}", a.id);

@@ -101,6 +101,10 @@ impl Api {
         }
     }
 
+    pub fn http(&self) -> reqwest::Client {
+        self.proxy.http()
+    }
+
     /// Restricted Mode: YouTube leaves out explicit songs and what else it finds mature.
     pub fn set_restricted(&self, on: bool) {
         self.restricted.store(on, Relaxed);
@@ -162,7 +166,7 @@ impl Api {
         }
         self.take_in_replaced();
         let account = self.account().unwrap_or(account);
-        let set = account.rotate(&self.proxy.http()).await?;
+        let set = account.rotate(&self.http()).await?;
         self.rotated_at.store(now, Relaxed);
         self.keep(&account, set.iter().map(String::as_str));
         Ok(())
@@ -278,7 +282,7 @@ impl Api {
     }
 
     async fn read_web(&self) -> anyhow::Result<Web> {
-        let resp = self.proxy.http()
+        let resp = self.http()
             .get(ORIGIN)
             .header("User-Agent", webmusic::UA)
             .header("Cookie", CONSENT)
@@ -443,7 +447,7 @@ impl Api {
         if self.restricted.load(Relaxed) {
             payload["context"]["user"]["enableSafetyMode"] = true.into();
         }
-        let mut req = self.proxy.http()
+        let mut req = self.http()
             .post(format!("{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false"))
             .header("User-Agent", webmusic::UA)
             .header("Origin", ORIGIN)
@@ -488,7 +492,7 @@ impl Api {
     /// GET `url` as the signed-in account, the way the web player sends its stats pings.
     pub async fn get_signed_in(&self, url: &str, query: &[(&str, &str)]) -> anyhow::Result<()> {
         let account = self.account().ok_or_else(|| anyhow::anyhow!("sign in first"))?;
-        let req = self.proxy.http()
+        let req = self.http()
             .get(url)
             .query(query)
             .header("User-Agent", webmusic::UA)
@@ -504,7 +508,7 @@ impl Api {
 
     /// Check a signed-in cookie with YouTube and read which account/channel it is for.
     pub async fn session_from_cookie(&self, cookie: &str) -> anyhow::Result<Session> {
-        let resp = self.proxy.http()
+        let resp = self.http()
             .get("https://www.youtube.com/results?search_query=")
             .header("User-Agent", webmusic::UA)
             .header("Cookie", cookie)
