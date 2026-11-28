@@ -4,7 +4,7 @@ plugins {
 }
 android {
     namespace = "org.ytm.app.collection"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig { minSdk = 26 }
 }
 dependencies {
