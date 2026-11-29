@@ -187,6 +187,7 @@ val LocalSongActions = staticCompositionLocalOf<SongActions> { error("Missing so
 private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = null) {
     val actions = LocalSongActions.current
     val openTarget = LocalOpenTarget.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val requestNotifications = LocalDownloadNotificationPermission.current
     var open by remember { mutableStateOf(false) }
     Box {
@@ -211,6 +212,7 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
             track.album?.id?.let { album ->
                 DropdownMenuItem(text = { Text("Go to album") }, onClick = { open = false; openTarget(Target.Album(album)) })
             }
+            DropdownMenuItem(text = { Text("Share") }, onClick = { open = false; share(context, track.title, Links.song(track.id)) })
             if (playlistId != null && setId != null) {
                 DropdownMenuItem(text = { Text("Remove from playlist") }, onClick = {
                     open = false

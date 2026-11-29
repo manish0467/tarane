@@ -34,6 +34,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
@@ -88,6 +90,7 @@ fun LibraryScreen(
     onTarget: (Target) -> Unit,
     openDownloads: () -> Unit,
     openTransfer: () -> Unit,
+    openList: (TrackList) -> Unit = {},
     headerAction: (@Composable () -> Unit)? = null,
 ) {
     val model = viewModel { LibraryViewModel(music) }
@@ -107,6 +110,10 @@ fun LibraryScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ShortcutTile("Liked songs", Icons.Filled.Favorite, 345f, Modifier.weight(1f)) { onTarget(Target.Playlist(LIKED_MUSIC)) }
                     ShortcutTile("Downloads", Icons.Filled.DownloadDone, 150f, Modifier.weight(1f), openDownloads)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ShortcutTile("History", Icons.Filled.History, 30f, Modifier.weight(1f)) { openList(TrackList.HISTORY) }
+                    ShortcutTile("Uploads", Icons.Filled.CloudUpload, 195f, Modifier.weight(1f)) { openList(TrackList.UPLOADS) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ShortcutTile("Spotify", Icons.Filled.SwapHoriz, 135f, Modifier.weight(1f), openTransfer)

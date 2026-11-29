@@ -90,6 +90,8 @@ import org.ytm.app.account.AccountButton
 import org.ytm.app.collection.CollectionKind
 import org.ytm.app.collection.CollectionScreen
 import org.ytm.app.collection.LibraryScreen
+import org.ytm.app.collection.TrackList
+import org.ytm.app.collection.TrackListScreen
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.YtmApplication
 import org.ytm.app.home.HomeScreen
@@ -247,6 +249,10 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
                                 })
                             }
                         }
+                        composable("tracks/{list}", arguments = listOf(navArgument("list") { type = NavType.StringType })) { entry ->
+                            val list = TrackList.valueOf(requireNotNull(entry.arguments?.getString("list")))
+                            TrackListScreen(music, list) { nav.popBackStack() }
+                        }
                         composable("browse/charts") { BrowseScreen(music, BrowseDestination.Charts, ::target) { nav.popBackStack() } }
                         composable("browse/new") { BrowseScreen(music, BrowseDestination.NewReleases, ::target) { nav.popBackStack() } }
                         composable(
@@ -258,7 +264,8 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
                             BrowseScreen(music, BrowseDestination.Category(params, title), ::target) { nav.popBackStack() }
                         }
                         composable(Tab.LIBRARY.route) {
-                            LibraryScreen(music, ::target, { nav.navigate("downloads") }, { nav.navigate("spotify-transfer") }) {
+                            LibraryScreen(music, ::target, { nav.navigate("downloads") }, { nav.navigate("spotify-transfer") },
+                                { list -> nav.navigate("tracks/${list.name}") }) {
                                 AccountButton(music) { nav.navigate("settings") }
                             }
                         }

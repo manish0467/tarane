@@ -23,6 +23,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import org.ytm.app.core.Corners
 import org.ytm.app.core.Dimens
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.LibraryAdd
+import androidx.compose.material.icons.filled.LibraryAddCheck
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import org.ytm.app.core.Links
+import org.ytm.app.core.share
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -104,6 +118,12 @@ private data class Details(
     val setIds: List<String?> = emptyList(),
     val topPlaylist: String? = null,
     val groups: List<Pair<String, List<Card>>> = emptyList(),
+    /** What Save to library saves (albums and others' playlists); null when it can't be saved. */
+    val saveId: String? = null,
+    /** An artist's channel, for Subscribe; null for releases. */
+    val channelId: String? = null,
+    val subscribed: Boolean = false,
+    val subscribers: ULong? = null,
 )
 
 private data class CollectionState(
@@ -153,6 +173,9 @@ private class CollectionViewModel(
                                 "From your library" to artist.library, "Playlists" to artist.playlists,
                                 "Similar artists" to artist.similar,
                             ),
+                            channelId = artist.channelId,
+                            subscribed = artist.subscribed,
+                            subscribers = artist.subscribers,
                         )
                     }
                 }
@@ -185,6 +208,44 @@ private class CollectionViewModel(
         }
     }
 
+    val messages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /** Adds the album or playlist to the library, or takes it out. */
+    fun save(saved: Boolean) {
+        val saveId = ((state.value.content as? LoadState.Ready)?.value)?.saveId ?: return
+        viewModelScope.launch {
+            when (val result = load { music.client().saveCollection(saveId, saved) }) {
+                is LoadState.Ready -> {
+                    music.playlistsChanged()
+                    messages.tryEmit(if (saved) "Saved to your library" else "Removed from your library")
+                }
+                is LoadState.Failed -> messages.tryEmit(result.message)
+                LoadState.Loading -> Unit
+            }
+        }
+    }
+
+    /** Subscribes to the artist's channel, or unsubscribes, updating the page as it goes. */
+    fun subscribe() {
+        val details = (state.value.content as? LoadState.Ready)?.value ?: return
+        val channel = details.channelId ?: return
+        val wanted = !details.subscribed
+        mutable.value = state.value.copy(content = LoadState.Ready(details.copy(subscribed = wanted)))
+        viewModelScope.launch {
+            when (val result = load { music.client().subscribe(channel, wanted) }) {
+                is LoadState.Ready -> music.playlistsChanged()
+                is LoadState.Failed -> {
+                    // Put the button back as it was.
+                    (mutable.value.content as? LoadState.Ready)?.value?.let {
+                        mutable.value = mutable.value.copy(content = LoadState.Ready(it.copy(subscribed = !wanted)))
+                    }
+                    messages.tryEmit(result.message)
+                }
+                LoadState.Loading -> Unit
+            }
+        }
+    }
+
     private fun replaceCursor(next: PlaylistCursor?) {
         cursor?.destroy()
         cursor = next
@@ -206,6 +267,7 @@ private fun Collection.details(): Details = try {
         tracksTitle = "Tracks",
         editable = owned,
         setIds = entries.map { it.setVideoId },
+        saveId = saveId?.takeUnless { owned },
     )
 } finally {
     destroy()
@@ -226,6 +288,15 @@ fun CollectionScreen(
     val list = rememberLazyListState()
     LoadMoreWhenNearEnd(list, enabled = state.hasMore && !state.paging && state.pageError == null, load = model::more)
     val details = (state.content as? LoadState.Ready)?.value
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(model) {
+        model.messages.collect { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() }
+    }
+    val shareTarget = when (kind) {
+        CollectionKind.ALBUM -> Target.Album(id)
+        CollectionKind.PLAYLIST -> Target.Playlist(id)
+        CollectionKind.ARTIST -> Target.Artist(id)
+    }
     // The page takes its colour from its own cover, as Apple Music's release pages do.
     val colors = rememberArtColors(details?.thumbs?.maxByOrNull { it.width }?.url)
     val tint by animateColorAsState(colors?.accent ?: glass.glow, tween(Motion.SLOW), label = "page")
@@ -250,8 +321,11 @@ fun CollectionScreen(
                     val loaded = result.value
                     val playlist = id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore }
                     item {
-                        if (kind == CollectionKind.ARTIST) ArtistHeader(loaded, page, playlist)
-                        else ReleaseHeader(loaded, kind, page, tint, playlist, hasMore = state.hasMore)
+                        if (kind == CollectionKind.ARTIST) ArtistHeader(loaded, page, playlist, model::subscribe) {
+                            share(context, loaded.title, Links.of(shareTarget))
+                        }
+                        else ReleaseHeader(loaded, kind, page, tint, playlist, hasMore = state.hasMore,
+                            save = model::save) { share(context, loaded.title, Links.of(shareTarget)) }
                     }
                     val visible = loaded.tracks.visibleSongIndices(hideExplicit)
                     if (visible.isNotEmpty()) {
@@ -300,7 +374,16 @@ private fun BoxScope.HeaderBackdrop(thumbs: List<Thumb>, page: Color) {
 }
 
 @Composable
-private fun ReleaseHeader(details: Details, kind: CollectionKind, page: Color, tint: Color, playlist: String?, hasMore: Boolean) {
+private fun ReleaseHeader(
+    details: Details,
+    kind: CollectionKind,
+    page: Color,
+    tint: Color,
+    playlist: String?,
+    hasMore: Boolean,
+    save: (Boolean) -> Unit,
+    shareIt: () -> Unit,
+) {
     val actions = LocalSongActions.current
     val requestNotifications = LocalDownloadNotificationPermission.current
     val hideExplicit = LocalHideExplicit.current
@@ -334,6 +417,20 @@ private fun ReleaseHeader(details: Details, kind: CollectionKind, page: Color, t
                         requestNotifications()
                         actions.download(details.tracks, playlist)
                     }
+                    var more by remember { mutableStateOf(false) }
+                    Box {
+                        GlassIconButton(Icons.Filled.MoreHoriz, "More options", size = 48.dp) { more = true }
+                        DropdownMenu(more, onDismissRequest = { more = false }) {
+                            if (details.saveId != null) {
+                                DropdownMenuItem(text = { Text("Save to library") }, leadingIcon = { Icon(Icons.Filled.LibraryAdd, null) },
+                                    onClick = { more = false; save(true) })
+                                DropdownMenuItem(text = { Text("Remove from library") }, leadingIcon = { Icon(Icons.Filled.LibraryAddCheck, null) },
+                                    onClick = { more = false; save(false) })
+                            }
+                            DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Filled.Share, null) },
+                                onClick = { more = false; shareIt() })
+                        }
+                    }
                 }
             }
             details.description?.takeIf(String::isNotBlank)?.let {
@@ -346,7 +443,7 @@ private fun ReleaseHeader(details: Details, kind: CollectionKind, page: Color, t
 
 /** An artist: their picture across the whole width, the name over its foot. */
 @Composable
-private fun ArtistHeader(details: Details, page: Color, playlist: String?) {
+private fun ArtistHeader(details: Details, page: Color, playlist: String?, subscribe: () -> Unit, shareIt: () -> Unit) {
     val actions = LocalSongActions.current
     val hideExplicit = LocalHideExplicit.current
     val glass = LocalGlass.current
@@ -358,13 +455,31 @@ private fun ArtistHeader(details: Details, page: Color, playlist: String?) {
         )))
         Column(Modifier.align(Alignment.BottomStart).padding(horizontal = Dimens.gutter, vertical = Dimens.gap)) {
             Text(details.title, style = MaterialTheme.typography.displaySmall, color = glass.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            details.subtitle?.takeIf(String::isNotBlank)?.let {
+            (details.subscribers?.let { "${compact(it)} subscribers" } ?: details.subtitle)?.takeIf(String::isNotBlank)?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = glass.inkDim, maxLines = 1)
             }
-            if (playable.isNotEmpty()) Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlowButton("Play", Icons.Filled.PlayArrow) { actions.play(playable, 0, playlist) }
-                GlassButton("Shuffle", Icons.Filled.Shuffle) { actions.playShuffled(playable, playlist) }
+            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (playable.isNotEmpty()) {
+                    GlowButton("Play", Icons.Filled.PlayArrow) { actions.play(playable, 0, playlist) }
+                    GlassIconButton(Icons.Filled.Shuffle, "Shuffle", size = 48.dp) { actions.playShuffled(playable, playlist) }
+                }
+                if (details.channelId != null) {
+                    GlassButton(if (details.subscribed) "Subscribed" else "Subscribe",
+                        if (details.subscribed) Icons.Filled.Check else Icons.Filled.Add, onClick = subscribe)
+                }
+                GlassIconButton(Icons.Filled.Share, "Share", size = 48.dp, onClick = shareIt)
             }
         }
     }
+}
+
+/** 1234567 as "1.2M", as YouTube shows subscriber counts. */
+private fun compact(n: ULong): String {
+    val v = n.toDouble()
+    return when {
+        v >= 1e9 -> "%.1fB".format(v / 1e9)
+        v >= 1e6 -> "%.1fM".format(v / 1e6)
+        v >= 1e3 -> "%.1fK".format(v / 1e3)
+        else -> n.toString()
+    }.replace(".0", "")
 }
