@@ -1,0 +1,381 @@
+package org.ytm.app.core
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+
+/** The page content the floating bars blur; null where nothing has been registered. */
+val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
+
+/**
+ * A frosted glass surface: the content behind blurred and tinted toward the page, with a
+ * hairline edge. Where blur is off (before Android 12, low-RAM phones, or no source) it
+ * falls back to a near-opaque fill, so text on it stays readable.
+ */
+fun Modifier.glassSurface(shape: Shape, tint: Color? = null, strong: Boolean = false): Modifier = this.then(
+    Modifier.composedGlass(shape, tint, strong),
+)
+
+// The ⅓ input scale is what keeps the blur cheap enough to run on every frame of a scroll.
+@OptIn(ExperimentalHazeApi::class)
+private fun Modifier.composedGlass(shape: Shape, tint: Color?, strong: Boolean): Modifier =
+    composed {
+        val glass = LocalGlass.current
+        val haze = LocalHazeState.current
+        val base = glass.raised
+        val wash = tint?.let { it.copy(alpha = if (glass.dark) 0.16f else 0.10f) }
+        val edge = Modifier.border(1.dp, if (strong) glass.hairlineStrong else glass.hairline, shape)
+        if (haze != null && glass.blur) {
+            val style = HazeStyle(
+                backgroundColor = glass.page,
+                tint = HazeTint(base.copy(alpha = if (glass.dark) 0.62f else 0.70f)),
+                blurRadius = 28.dp,
+                noiseFactor = 0.06f,
+            )
+            clip(shape)
+                .hazeEffect(haze, style) { inputScale = HazeInputScale.Fixed(0.34f) }
+                .then(if (wash != null) Modifier.background(wash) else Modifier)
+                .then(edge)
+        } else {
+            clip(shape).background(base.copy(alpha = 0.94f)).then(if (wash != null) Modifier.background(wash) else Modifier).then(edge)
+        }
+    }
+
+/**
+ * The main action on a page: a solid pill in the page's ink (white on dark) with dark
+ * text and a glow of the accent under it, like the website's primary button.
+ */
+@Composable
+fun GlowButton(text: String, icon: ImageVector? = null, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val glass = LocalGlass.current
+    val fill = if (glass.dark) Color.White else glass.ink
+    val ink = if (glass.dark) Color(0xFF120A0A) else Color.White
+    Row(
+        modifier
+            .height(48.dp)
+            .shadow(18.dp, CircleShape, ambientColor = glass.glow, spotColor = glass.glow)
+            .clip(CircleShape)
+            .background(if (enabled) fill else fill.copy(alpha = 0.4f))
+            .pressable(enabled, haptic = true, onClick = onClick)
+            .semantics { role = Role.Button }
+            .padding(horizontal = 22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        icon?.let { Icon(it, null, Modifier.size(20.dp), tint = ink) }
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+    }
+}
+
+/** A secondary action: a frosted pill with a hairline edge, like the website's ghost button. */
+@Composable
+fun GlassButton(text: String, icon: ImageVector? = null, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val glass = LocalGlass.current
+    Row(
+        modifier
+            .height(48.dp)
+            .clip(CircleShape)
+            .background(glass.fillStrong)
+            .border(1.dp, glass.hairlineStrong, CircleShape)
+            .pressable(enabled, onClick = onClick)
+            .semantics { role = Role.Button }
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        val ink = if (enabled) glass.ink else glass.inkFaint
+        icon?.let { Icon(it, null, Modifier.size(20.dp), tint = ink) }
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+    }
+}
+
+/** A round glass button for an icon-only action. */
+@Composable
+fun GlassIconButton(
+    icon: ImageVector,
+    description: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    enabled: Boolean = true,
+    tint: Color? = null,
+    onClick: () -> Unit,
+) {
+    val glass = LocalGlass.current
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(glass.fillStrong)
+            .border(1.dp, glass.hairline, CircleShape)
+            .pressable(enabled, onClick = onClick)
+            .semantics { role = Role.Button; contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(size * 0.48f), tint = tint ?: if (enabled) glass.ink else glass.inkFaint)
+    }
+}
+
+/** A filter or mood: glass when off, solid ink with page-coloured text when on. */
+@Composable
+fun GlassChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val glass = LocalGlass.current
+    val fill by animateColorAsState(if (selected) glass.ink else glass.fill, tween(Motion.QUICK), label = "chip")
+    val ink by animateColorAsState(if (selected) glass.page else glass.ink, tween(Motion.QUICK), label = "chipText")
+    Box(
+        modifier
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .border(1.dp, if (selected) Color.Transparent else glass.hairlineStrong, CircleShape)
+            .pressable(onClick = onClick)
+            .semantics { role = Role.Tab; this.selected = selected }
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+    }
+}
+
+/**
+ * Pick one of a few options: a glass track with the selected option as a solid pill that
+ * slides between the others (BitChord's `PillSegmentedControl`, simplified).
+ */
+@Composable
+fun PillSegmentedControl(options: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+    val glass = LocalGlass.current
+    BoxWithConstraints(
+        modifier
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(glass.fill)
+            .border(1.dp, glass.hairline, CircleShape)
+            .padding(3.dp),
+    ) {
+        val segment = maxWidth / options.size
+        val x by animateDpAsState(segment * selected, tween(Motion.STANDARD, easing = Motion.easeOut), label = "segment")
+        Box(Modifier.offset(x = x).width(segment).fillMaxHeight().clip(CircleShape).background(glass.ink))
+        Row(Modifier.fillMaxWidth().fillMaxHeight()) {
+            options.forEachIndexed { index, label ->
+                val ink by animateColorAsState(if (index == selected) glass.page else glass.inkDim, tween(Motion.QUICK), label = "segText")
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
+                        .pressable { onSelect(index) }
+                        .semantics { role = Role.Tab; this.selected = index == selected },
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1) }
+            }
+        }
+    }
+}
+
+/**
+ * The scrubber: a hairline capsule with no thumb that thickens under the finger and
+ * settles back on release (BitChord's `ThinSlider`, which follows Apple Music's).
+ * [fraction] is the position 0..1; [onSeek] gets the dragged position live and
+ * [onSeekEnd] the final one. [onScrub] reports when a drag starts and ends.
+ */
+@Composable
+fun ThinSlider(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onScrub: (Boolean) -> Unit = {},
+    onSeek: (Float) -> Unit = {},
+    onSeekEnd: (Float) -> Unit,
+) {
+    val glass = LocalGlass.current
+    // The gesture handlers are set up once; read the latest callbacks through these.
+    val scrub by rememberUpdatedState(onScrub)
+    val seek by rememberUpdatedState(onSeek)
+    val seekEnd by rememberUpdatedState(onSeekEnd)
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val thickness by animateDpAsState(if (dragging != null) 10.dp else 5.dp, tween(Motion.QUICK, easing = Motion.easeOut), label = "thin")
+    val shown = (dragging ?: fraction).coerceIn(0f, 1f)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .semantics { contentDescription = "Seek" }
+            .then(if (!enabled) Modifier else Modifier
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        val f = (offset.x / size.width).coerceIn(0f, 1f)
+                        seekEnd(f)
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            dragging = (offset.x / size.width).coerceIn(0f, 1f)
+                            scrub(true)
+                        },
+                        onDragEnd = {
+                            dragging?.let(seekEnd)
+                            dragging = null
+                            scrub(false)
+                        },
+                        onDragCancel = { dragging = null; scrub(false) },
+                    ) { change, delta ->
+                        change.consume()
+                        val next = ((dragging ?: 0f) + delta / size.width).coerceIn(0f, 1f)
+                        dragging = next
+                        seek(next)
+                    }
+                })
+            .drawBehind {
+                val h = thickness.toPx()
+                val top = (size.height - h) / 2f
+                val radius = CornerRadius(h / 2f)
+                drawRoundRect(glass.ink.copy(alpha = 0.18f), Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, h), radius)
+                drawRoundRect(glass.ink.copy(alpha = if (dragging != null) 1f else 0.9f), Offset(0f, top),
+                    androidx.compose.ui.geometry.Size(size.width * shown, h), radius)
+            },
+    )
+}
+
+/**
+ * A grey stand-in for content still loading, with a highlight sweeping across it
+ * (BitChord's `Skeletons`). The sweep is read while drawing, so a screenful of these
+ * redraws without recomposing.
+ */
+fun Modifier.skeleton(shape: Shape = Shapes.small): Modifier = composed {
+    val glass = LocalGlass.current
+    val sweep = if (glass.motion) {
+        rememberInfiniteTransition(label = "skeleton")
+            .animateFloat(-1f, 2f, infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart), label = "sweep")
+    } else null
+    clip(shape).background(glass.fillStrong).drawWithCache {
+        onDrawBehind {
+            val t = sweep?.value ?: return@onDrawBehind
+            val band = size.width * 0.6f
+            val x = t * size.width
+            drawRect(Brush.horizontalGradient(
+                listOf(Color.Transparent, glass.ink.copy(alpha = 0.07f), Color.Transparent),
+                startX = x - band, endX = x + band,
+            ))
+        }
+    }
+}
+
+/** A shelf of placeholder cards, laid out like [CardShelf] so nothing jumps when it loads. */
+@Composable
+fun SkeletonShelf() {
+    Box(Modifier.padding(start = Dimens.gutter, top = 22.dp, bottom = 10.dp).width(160.dp).height(22.dp).skeleton(CircleShape))
+    Row(Modifier.padding(horizontal = Dimens.gutter), horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
+        repeat(3) {
+            androidx.compose.foundation.layout.Column {
+                Box(Modifier.size(Dimens.cardArt).skeleton(Shapes.card))
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.width(120.dp).height(14.dp).skeleton(CircleShape))
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.width(80.dp).height(12.dp).skeleton(CircleShape))
+            }
+        }
+    }
+}
+
+/** Placeholder song rows, laid out like [TrackRow]. */
+@Composable
+fun SkeletonRows(count: Int = 5) {
+    val widths = listOf(0.62f, 0.48f, 0.7f, 0.55f, 0.66f)
+    repeat(count) { i ->
+        Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(Dimens.rowArt).skeleton(Shapes.art))
+            Spacer(Modifier.width(Dimens.gap))
+            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                Box(Modifier.fillMaxWidth(widths[i % widths.size]).height(14.dp).skeleton(CircleShape))
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth(widths[(i + 2) % widths.size] * 0.6f).height(12.dp).skeleton(CircleShape))
+            }
+        }
+    }
+}
+
+/** A section's heading in display type, with an optional "See all" chip. */
+@Composable
+fun SectionHeader(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, top = 26.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (action != null && onAction != null) GlassChip(action, selected = false, onClick = onAction)
+    }
+}
+
+/** Three bars bouncing while [playing], still otherwise: marks the song that's playing. */
+@Composable
+fun EqualizerBars(playing: Boolean, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+    val motion = LocalGlass.current.motion && playing
+    val transition = rememberInfiniteTransition(label = "eq")
+    val heights = listOf(0.9f to 420, 0.6f to 300, 0.8f to 520).map { (peak, period) ->
+        if (motion) transition.animateFloat(0.25f, peak, infiniteRepeatable(tween(period), RepeatMode.Reverse), label = "bar").value
+        else peak * 0.6f
+    }
+    Row(modifier.size(18.dp).semantics { contentDescription = "Playing" }, horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom) {
+        heights.forEach { h ->
+            Box(Modifier.weight(1f).fillMaxHeight(h).clip(androidx.compose.foundation.shape.RoundedCornerShape(1.dp)).background(color))
+        }
+    }
+}

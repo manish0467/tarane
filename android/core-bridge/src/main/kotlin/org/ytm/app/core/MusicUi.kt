@@ -130,15 +130,19 @@ fun SectionTitle(title: String) {
     }
 }
 
+/** A cover, with smooth corners (or round, for artists), fading in over a glass placeholder. */
 @Composable
-fun Artwork(thumbs: List<Thumb>, modifier: Modifier, round: Boolean = false) {
+fun Artwork(thumbs: List<Thumb>, modifier: Modifier, round: Boolean = false, shape: androidx.compose.ui.graphics.Shape? = null) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val url = thumbs.maxByOrNull { it.width }?.url
+    val request = remember(url) { coil.request.ImageRequest.Builder(context).data(url).crossfade(250).build() }
     AsyncImage(
-        model = thumbs.maxByOrNull { it.width }?.url,
+        model = request,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = modifier
-            .clip(if (round) CircleShape else Corners.art)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .clip(shape ?: if (round) CircleShape else Shapes.art)
+            .background(LocalGlass.current.fillStrong),
     )
 }
 
