@@ -190,3 +190,26 @@ fun chromePadding(extraBottom: Dp = 16.dp): androidx.compose.foundation.layout.P
         bottom = chrome.calculateBottomPadding() + extraBottom,
     )
 }
+
+/** Links that open a song, album, playlist or artist on music.youtube.com. */
+object Links {
+    fun song(id: String) = "https://music.youtube.com/watch?v=$id"
+    fun playlist(id: String) = "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
+    fun browse(id: String) = "https://music.youtube.com/browse/$id"
+    fun artist(id: String) = "https://music.youtube.com/channel/$id"
+    fun of(target: uniffi.ytm_ffi.Target): String = when (target) {
+        is uniffi.ytm_ffi.Target.Song -> song(target.track.id)
+        is uniffi.ytm_ffi.Target.Album -> browse(target.id)
+        is uniffi.ytm_ffi.Target.Playlist -> playlist(target.id)
+        is uniffi.ytm_ffi.Target.Artist -> artist(target.id)
+    }
+}
+
+/** Opens Android's share sheet for [url], with [title] as the subject. */
+fun share(context: android.content.Context, title: String, url: String) {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(android.content.Intent.EXTRA_SUBJECT, title)
+        .putExtra(android.content.Intent.EXTRA_TEXT, url)
+    context.startActivity(android.content.Intent.createChooser(send, title).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+}

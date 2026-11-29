@@ -64,6 +64,18 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import org.ytm.app.core.LocalGlass
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CloseFullscreen
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.ui.platform.LocalContext
+import org.ytm.app.core.Links
+import org.ytm.app.core.share
+import org.ytm.app.playback.toTrack
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
@@ -244,9 +256,14 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
     val glass = LocalGlass.current
     val song = state.current
     var mode by rememberSaveable { mutableStateOf(PlayerMode.COVER) }
+    var fullLyrics by rememberSaveable { mutableStateOf(false) }
+    var sleepPicker by remember { mutableStateOf(false) }
+    val sleepUntil by model.sleepTimer.collectAsStateWithLifecycle()
     var options by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf<AudioControls?>(null) }
     val tick = rememberTick()
+    val context = LocalContext.current
+    val openTargetMenu = LocalOpenTarget.current
     // Now Playing is always dark, so its status bar icons are light even in the light theme.
     val view = LocalView.current
     DisposableEffect(view) {
@@ -289,8 +306,20 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
     val swipeShown by animateFloatAsState(swipe, spring(stiffness = Spring.StiffnessMediumLow), label = "swipe")
     // Apple's cue: the cover sits back a little while paused.
     val coverScale by animateFloatAsState(if (state.playing) 1f else 0.86f, spring(0.6f, Spring.StiffnessLow), label = "cover")
+    // Pull the player down to close it; lists inside it scroll first.
+    var pull by remember { mutableFloatStateOf(0f) }
+    val pullShown by animateFloatAsState(pull, spring(stiffness = Spring.StiffnessMedium), label = "pull")
     Column(
-        Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = Dimens.gutter),
+        Modifier.fillMaxSize()
+            .graphicsLayer { translationY = pullShown; alpha = 1f - (pullShown / 2400f).coerceIn(0f, 0.5f) }
+            .pointerInput(Unit) {
+                val threshold = with(density) { 140.dp.toPx() }
+                detectVerticalDragGestures(
+                    onDragEnd = { if (pull > threshold) close() else pull = 0f },
+                    onDragCancel = { pull = 0f },
+                ) { change, delta -> change.consume(); pull = (pull + delta).coerceAtLeast(0f) }
+            }
+            .systemBarsPadding().padding(horizontal = Dimens.gutter),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -299,6 +328,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                 Text("PLAYING FROM", style = MaterialTheme.typography.labelSmall, color = glass.inkDim)
                 Text(song.mediaMetadata.albumTitle?.toString() ?: "Your queue", style = MaterialTheme.typography.labelLarge,
                     color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                sleepUntil?.let { until -> SleepChip(until) { sleepPicker = true } }
             }
             Box {
                 GlassIconButton(Icons.Filled.MoreHoriz, "Playback options", size = 40.dp) { options = true }
@@ -309,6 +339,27 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                         onClick = { options = false; controls = AudioControls.SPEED })
                     DropdownMenuItem(text = { Text("Equalizer") }, leadingIcon = { Icon(Icons.Filled.Equalizer, null) },
                         onClick = { options = false; controls = AudioControls.EQUALIZER })
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text("Start radio") }, leadingIcon = { Icon(Icons.Filled.Radio, null) },
+                        onClick = { options = false; model.radio(song.toTrack()) })
+                    DropdownMenuItem(text = { Text("Full-screen lyrics") }, leadingIcon = { Icon(Icons.Filled.Lyrics, null) },
+                        onClick = { options = false; fullLyrics = true })
+                    DropdownMenuItem(text = { Text(if (sleepUntil != null) "Sleep timer · on" else "Sleep timer") },
+                        leadingIcon = { Icon(Icons.Filled.Bedtime, null) },
+                        onClick = { options = false; sleepPicker = true })
+                    DropdownMenuItem(text = { Text("Share song") }, leadingIcon = { Icon(Icons.Filled.Share, null) },
+                        onClick = { options = false; share(context, song.mediaMetadata.title?.toString().orEmpty(), Links.song(id)) })
+                    val extras = song.mediaMetadata.extras
+                    val ids = extras?.getStringArray("artistIds").orEmpty()
+                    extras?.getStringArray("artistNames").orEmpty().forEachIndexed { i, name ->
+                        val artist = ids.getOrNull(i)?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
+                        DropdownMenuItem(text = { Text("Go to $name") }, leadingIcon = { Icon(Icons.Filled.Person, null) },
+                            onClick = { options = false; close(); openTargetMenu(Target.Artist(artist)) })
+                    }
+                    extras?.getString("albumId")?.takeIf { it.isNotBlank() }?.let { album ->
+                        DropdownMenuItem(text = { Text("Go to album") }, leadingIcon = { Icon(Icons.Filled.Album, null) },
+                            onClick = { options = false; close(); openTargetMenu(Target.Album(album)) })
+                    }
                 }
             }
         }
@@ -393,6 +444,9 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                             style = MaterialTheme.typography.bodyMedium, color = glass.inkDim,
                             modifier = if (openArtist != null) Modifier.clickable(onClick = openArtist) else Modifier)
                     }
+                    if (shown == PlayerMode.LYRICS) GlassIconButton(Icons.Filled.OpenInFull, "Full-screen lyrics", size = 40.dp) {
+                        fullLyrics = true
+                    }
                     GlassIconButton(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                         if (liked) "Unlike" else "Like", size = 40.dp, enabled = !saving && !reading,
                         tint = if (liked) glass.glow else null, onClick = like)
@@ -466,6 +520,37 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
         Spacer(Modifier.height(12.dp))
     }
     controls?.let { PlaybackControls(model, it) { controls = null } }
+    if (sleepPicker) SleepTimerDialog(sleepUntil != null, { sleepPicker = false }) { minutes -> sleepPicker = false; model.sleepIn(minutes) }
+    // The lyrics alone, over the cover's mesh, for reading along.
+    AnimatedVisibility(fullLyrics, enter = fadeIn(tween(Motion.STANDARD)), exit = fadeOut(tween(Motion.QUICK))) {
+        BackHandler { fullLyrics = false }
+        Box(Modifier.fillMaxSize()) {
+            MeshBackdrop(LocalNowPlayingColors.current, song.mediaId)
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+            Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = Dimens.gutter)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
+                    Cover(song, Modifier.size(48.dp), Shapes.art)
+                    Column(Modifier.weight(1f)) {
+                        Text(song.mediaMetadata.title?.toString().orEmpty(), style = MaterialTheme.typography.titleMedium,
+                            color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(song.mediaMetadata.artist?.toString().orEmpty(), style = MaterialTheme.typography.bodySmall,
+                            color = glass.inkDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    GlassIconButton(if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        if (state.playing) "Pause" else "Play", size = 40.dp) { tick(); model.toggle() }
+                    GlassIconButton(Icons.Filled.CloseFullscreen, "Close full-screen lyrics", size = 40.dp) { fullLyrics = false }
+                }
+                val response by model.lyrics.collectAsStateWithLifecycle()
+                Box(Modifier.weight(1f).fadeEdges()) {
+                    LyricsContent(id, response, position) {
+                        position = it
+                        model.seek(it)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -487,3 +572,42 @@ private fun RowScope.ToolbarItem(icon: ImageVector, label: String, selected: Boo
 
 /** Which panel the middle of the player shows. */
 internal enum class PlayerMode { COVER, LYRICS, QUEUE }
+
+/** "Sleeps in 12 min" under the header while the sleep timer runs; tap to change it. */
+@Composable
+private fun SleepChip(until: Long, open: () -> Unit) {
+    val glass = LocalGlass.current
+    var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(until) { while (true) { now = android.os.SystemClock.elapsedRealtime(); delay(15_000) } }
+    val label = if (until == SLEEP_END_OF_SONG) "Sleeps after this song"
+        else "Sleeps in ${((until - now) / 60_000L + 1).coerceAtLeast(1)} min"
+    Row(Modifier.padding(top = 4.dp).clip(CircleShape).background(glass.fillStrong).clickable(onClick = open)
+        .padding(horizontal = 10.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Bedtime, null, Modifier.size(12.dp), tint = glass.glow)
+        Spacer(Modifier.width(4.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = glass.ink)
+    }
+}
+
+/** Pick when playback stops: in a number of minutes, after this song, or never. */
+@Composable
+private fun SleepTimerDialog(running: Boolean, dismiss: () -> Unit, pick: (Int?) -> Unit) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("Sleep timer") },
+        text = {
+            Column {
+                listOf(15, 30, 45, 60, 90).forEach { minutes ->
+                    TextButton(onClick = { pick(minutes) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("$minutes minutes", Modifier.fillMaxWidth())
+                    }
+                }
+                TextButton(onClick = { pick(SLEEP_END_OF_SONG.toInt()) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("End of this song", Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = { if (running) TextButton(onClick = { pick(null) }) { Text("Turn off") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+    )
+}
