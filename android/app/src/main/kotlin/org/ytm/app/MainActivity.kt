@@ -54,6 +54,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -210,6 +211,8 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
         }
         SharedTransitionLayout(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             CompositionLocalProvider(
+                // Without a Scaffold nothing sets the page's text colour, so set it here.
+                LocalContentColor provides MaterialTheme.colorScheme.onBackground,
                 LocalSharedTransition provides this,
                 LocalHazeState provides haze,
                 LocalChromePadding provides PaddingValues(top = top, bottom = if (immersive) 0.dp else bars),

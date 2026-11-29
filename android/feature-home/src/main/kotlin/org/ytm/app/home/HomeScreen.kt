@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -124,15 +126,20 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction:
                     val first = list.firstVisibleItemIndex == 0
                     translationY = if (first) -list.firstVisibleItemScrollOffset.toFloat() else -size.height
                 }
-                .drawBehind {
+                // Drawn offscreen so the fade below can cut the glow's alpha, not paint over it.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
                     drawRect(Brush.radialGradient(
-                        listOf(glass.glow.copy(alpha = if (glass.dark) 0.42f else 0.26f), Color.Transparent),
-                        center = Offset(size.width * 0.15f, size.height * 0.05f), radius = size.width * 0.95f,
+                        listOf(glass.glow.copy(alpha = if (glass.dark) 0.30f else 0.20f), Color.Transparent),
+                        center = Offset(size.width * 0.1f, 0f), radius = size.width * 0.85f,
                     ))
                     drawRect(Brush.radialGradient(
-                        listOf(glass.glow.copy(alpha = if (glass.dark) 0.22f else 0.14f), Color.Transparent),
-                        center = Offset(size.width * 0.95f, size.height * 0.25f), radius = size.width * 0.7f,
+                        listOf(glass.glow.copy(alpha = if (glass.dark) 0.14f else 0.10f), Color.Transparent),
+                        center = Offset(size.width * 0.95f, size.height * 0.15f), radius = size.width * 0.6f,
                     ))
+                    // Fade to nothing well before the box ends, so the glow never shows an edge.
+                    drawRect(Brush.verticalGradient(0f to Color.Black, 0.55f to Color.Black, 1f to Color.Transparent),
+                        blendMode = BlendMode.DstIn)
                 }
                 .grain(0.12f),
         )

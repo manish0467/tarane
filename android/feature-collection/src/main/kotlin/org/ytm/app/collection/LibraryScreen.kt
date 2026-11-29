@@ -109,7 +109,7 @@ fun LibraryScreen(
                     ShortcutTile("Downloads", Icons.Filled.DownloadDone, 150f, Modifier.weight(1f), openDownloads)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ShortcutTile("Spotify import", Icons.Filled.SwapHoriz, 135f, Modifier.weight(1f), openTransfer)
+                    ShortcutTile("Spotify", Icons.Filled.SwapHoriz, 135f, Modifier.weight(1f), openTransfer)
                     ShortcutTile("New playlist", Icons.Filled.Add, 255f, Modifier.weight(1f)) { creating = true }
                 }
             }

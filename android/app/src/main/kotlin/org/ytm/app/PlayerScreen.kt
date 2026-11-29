@@ -403,7 +403,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             ToolbarItem(Icons.Filled.Lyrics, "Lyrics") { lyrics = true }
-            ToolbarItem(Icons.AutoMirrored.Filled.QueueMusic, "Up next · ${state.queue.size}") { queue = true }
+            ToolbarItem(Icons.AutoMirrored.Filled.QueueMusic, "Queue") { queue = true }
             ToolbarItem(Icons.Filled.Groups, "Jam") { model.showJam() }
         }
         Spacer(Modifier.height(12.dp))

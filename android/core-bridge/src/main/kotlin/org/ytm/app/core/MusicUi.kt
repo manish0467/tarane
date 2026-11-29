@@ -285,7 +285,7 @@ fun QuickPicksGrid(title: String, songs: List<Track>, rows: Int = 4) {
     SectionHeader(title)
     LazyRow(
         state = state,
-        flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
+        flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state, androidx.compose.foundation.gestures.snapping.SnapPosition.Start),
         contentPadding = PaddingValues(end = Dimens.gutter),
     ) {
         items(columns.size) { c ->
@@ -318,7 +318,7 @@ fun CardShelf(
         LazyRow(
             state = state,
             // Settle with a card on the leading edge rather than one cut in half.
-            flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
+            flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state, androidx.compose.foundation.gestures.snapping.SnapPosition.Start),
             contentPadding = PaddingValues(horizontal = Dimens.gutter),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
