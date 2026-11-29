@@ -162,6 +162,10 @@ private fun ExplicitBadge() {
 
 interface SongActions {
     fun play(songs: List<Track>, index: Int, playlist: String? = null)
+    /** Play [songs] from a random one with shuffle on. */
+    fun playShuffled(songs: List<Track>, playlist: String? = null) {
+        if (songs.isNotEmpty()) play(songs, songs.indices.random(), playlist)
+    }
     fun enqueue(track: Track, next: Boolean)
     fun radio(track: Track)
     fun download(tracks: List<Track>, playlist: String? = null)

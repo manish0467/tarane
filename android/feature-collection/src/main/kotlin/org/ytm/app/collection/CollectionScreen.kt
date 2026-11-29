@@ -23,6 +23,30 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import org.ytm.app.core.Corners
 import org.ytm.app.core.Dimens
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.compositeOver
+import org.ytm.app.core.GlassButton
+import org.ytm.app.core.GlowButton
+import org.ytm.app.core.LocalChromePadding
+import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.Motion
+import org.ytm.app.core.SectionHeader
+import org.ytm.app.core.Shapes
+import org.ytm.app.core.SkeletonRows
+import org.ytm.app.core.rememberArtColors
+import org.ytm.app.core.skeleton
 import org.ytm.app.core.GlassIconButton
 import org.ytm.app.core.chromePadding
 import androidx.compose.foundation.layout.Box
@@ -197,91 +221,150 @@ fun CollectionScreen(
 ) {
     val model = viewModel(key = "${kind.name}:$id") { CollectionViewModel(music, kind, id) }
     val hideExplicit = LocalHideExplicit.current
-    val actions = LocalSongActions.current
-    val requestNotifications = LocalDownloadNotificationPermission.current
     val state by model.state.collectAsStateWithLifecycle()
+    val glass = LocalGlass.current
     val list = rememberLazyListState()
     LoadMoreWhenNearEnd(list, enabled = state.hasMore && !state.paging && state.pageError == null, load = model::more)
-    Box(Modifier.fillMaxSize()) {
-    LazyColumn(state = list, contentPadding = chromePadding()) {
-        when (val result = state.content) {
-            LoadState.Loading -> item { LoadingRow() }
-            is LoadState.Failed -> item { MessageRow(result.message, model::refresh) }
-            is LoadState.Ready -> {
-                val details = result.value
-                item {
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(Dimens.gapSmall),
-                    ) {
-                        if (details.thumbs.isNotEmpty()) {
-                            Artwork(details.thumbs, Modifier.size(Dimens.headerArt).shadow(16.dp, if (kind == CollectionKind.ARTIST) CircleShape else Corners.art),
-                                round = kind == CollectionKind.ARTIST)
-                        }
-                        Text(details.title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(top = Dimens.gap))
-                        details.subtitle?.takeIf(String::isNotBlank)?.let {
-                            Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        val playable = details.tracks.visibleSongIndices(hideExplicit)
-                        if (kind != CollectionKind.ARTIST && (details.tracks.isNotEmpty() || state.hasMore)) {
-                            Row(Modifier.padding(top = Dimens.gapSmall), horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
-                                if (playable.isNotEmpty()) Button(onClick = {
-                                    actions.play(details.tracks, playable.first(), id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore })
-                                }) {
-                                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Play")
-                                }
-                                OutlinedButton(onClick = {
-                                    requestNotifications()
-                                    actions.download(details.tracks, id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore })
-                                }) {
-                                    Icon(Icons.Filled.Download, null, Modifier.size(20.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Download")
-                                }
-                            }
-                        }
-                        details.description?.takeIf(String::isNotBlank)?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Dimens.gapSmall))
-                        }
+    val details = (state.content as? LoadState.Ready)?.value
+    // The page takes its colour from its own cover, as Apple Music's release pages do.
+    val colors = rememberArtColors(details?.thumbs?.maxByOrNull { it.width }?.url)
+    val tint by animateColorAsState(colors?.accent ?: glass.glow, tween(Motion.SLOW), label = "page")
+    val page = tint.copy(alpha = if (glass.dark) 0.10f else 0.07f).compositeOver(glass.page)
+    val bottom = LocalChromePadding.current.calculateBottomPadding() + 16.dp
+    Box(Modifier.fillMaxSize().background(page)) {
+        LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottom)) {
+            when (val result = state.content) {
+                LoadState.Loading -> item {
+                    Column(Modifier.statusBarsPadding().padding(top = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(Dimens.headerArt).skeleton(Shapes.card))
+                        Spacer(Modifier.height(20.dp))
+                        Box(Modifier.width(200.dp).height(24.dp).skeleton(CircleShape))
+                        Spacer(Modifier.height(24.dp))
+                        SkeletonRows(6)
                     }
                 }
-                if (details.tracks.visibleSongIndices(hideExplicit).isNotEmpty()) {
-                    item { SectionTitle(details.tracksTitle) }
-                    items(details.tracks.visibleSongIndices(hideExplicit)) { index ->
-                        TrackRow(
-                            details.tracks, index,
-                            playlist = id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore },
-                            editablePlaylist = id.takeIf { kind == CollectionKind.PLAYLIST && details.editable },
-                            setId = details.setIds.getOrNull(index),
-                        )
-                    }
+                is LoadState.Failed -> item {
+                    Column(Modifier.statusBarsPadding().padding(top = 64.dp)) { MessageRow(result.message, model::refresh) }
                 }
-                details.topPlaylist?.let { id ->
+                is LoadState.Ready -> {
+                    val loaded = result.value
+                    val playlist = id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore }
                     item {
-                        TextButton(onClick = { onTarget(Target.Playlist(id)) }, modifier = Modifier.padding(start = Dimens.gap)) {
-                            Text("See all songs")
+                        if (kind == CollectionKind.ARTIST) ArtistHeader(loaded, page, playlist)
+                        else ReleaseHeader(loaded, kind, page, tint, playlist, hasMore = state.hasMore)
+                    }
+                    val visible = loaded.tracks.visibleSongIndices(hideExplicit)
+                    if (visible.isNotEmpty()) {
+                        if (kind == CollectionKind.ARTIST) item { SectionHeader(loaded.tracksTitle) }
+                        items(visible) { index ->
+                            TrackRow(
+                                loaded.tracks, index,
+                                playlist = playlist,
+                                editablePlaylist = id.takeIf { kind == CollectionKind.PLAYLIST && loaded.editable },
+                                setId = loaded.setIds.getOrNull(index),
+                                number = if (kind == CollectionKind.ALBUM) index + 1 else null,
+                            )
                         }
                     }
+                    loaded.topPlaylist?.let { top ->
+                        item {
+                            GlassButton("See all songs", Icons.AutoMirrored.Filled.ArrowForward,
+                                Modifier.padding(horizontal = Dimens.gutter, vertical = Dimens.gap)) { onTarget(Target.Playlist(top)) }
+                        }
+                    }
+                    loaded.groups.filter { it.second.isNotEmpty() }.forEach { (title, cards) ->
+                        item { CardShelf(title, cards, onTarget) }
+                    }
+                    if (visible.isEmpty() && loaded.groups.all { it.second.isEmpty() } && !state.hasMore) {
+                        item { MessageRow("No tracks or collections to show.") }
+                    }
+                    if (state.paging) item { SkeletonRows(3) }
+                    else if (state.pageError != null) item { MessageRow(state.pageError.orEmpty(), model::more) }
                 }
-                details.groups.filter { it.second.isNotEmpty() }.forEach { (title, cards) ->
-                    item { CardShelf(title, cards, onTarget) }
-                }
-                if (details.tracks.visibleSongIndices(hideExplicit).isEmpty() && details.groups.all { it.second.isEmpty() } && !state.hasMore) {
-                    item { MessageRow("No tracks or collections to show.") }
-                }
-                if (state.paging) item { LoadingRow() }
-                else if (state.pageError != null) item { MessageRow(state.pageError.orEmpty(), model::more) }
+            }
+        }
+        GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back",
+            Modifier.statusBarsPadding().padding(start = Dimens.gap, top = 4.dp), onClick = onBack)
+    }
+}
 
+/** The cover blurred behind a header, fading into [page] at its foot. */
+@Composable
+private fun BoxScope.HeaderBackdrop(thumbs: List<Thumb>, page: Color) {
+    if (thumbs.isNotEmpty() && LocalGlass.current.blur) {
+        Artwork(thumbs, Modifier.matchParentSize().blur(70.dp).alpha(0.55f), shape = RectangleShape)
+    }
+    Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+        listOf(page.copy(alpha = 0.15f), page.copy(alpha = 0.55f), page),
+    )))
+}
+
+@Composable
+private fun ReleaseHeader(details: Details, kind: CollectionKind, page: Color, tint: Color, playlist: String?, hasMore: Boolean) {
+    val actions = LocalSongActions.current
+    val requestNotifications = LocalDownloadNotificationPermission.current
+    val hideExplicit = LocalHideExplicit.current
+    val glass = LocalGlass.current
+    Box {
+        HeaderBackdrop(details.thumbs, page)
+        Column(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = Dimens.gutter, end = Dimens.gutter, top = 56.dp, bottom = Dimens.gap),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (details.thumbs.isNotEmpty()) {
+                Artwork(details.thumbs,
+                    Modifier.size(240.dp).shadow(32.dp, Shapes.card, ambientColor = tint, spotColor = tint),
+                    shape = Shapes.card)
+            }
+            Text(details.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center,
+                color = glass.ink, modifier = Modifier.padding(top = 22.dp))
+            details.subtitle?.takeIf(String::isNotBlank)?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = glass.inkDim,
+                    modifier = Modifier.padding(top = 4.dp))
+            }
+            val playable = details.tracks.filterIndexed { i, _ -> i in details.tracks.visibleSongIndices(hideExplicit) }
+            if (details.tracks.isNotEmpty() || hasMore) {
+                Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlowButton("Play", Icons.Filled.PlayArrow, enabled = playable.isNotEmpty()) {
+                        val first = details.tracks.visibleSongIndices(hideExplicit).firstOrNull() ?: return@GlowButton
+                        actions.play(details.tracks, first, playlist)
+                    }
+                    GlassButton("Shuffle", Icons.Filled.Shuffle, enabled = playable.isNotEmpty()) { actions.playShuffled(playable, playlist) }
+                    GlassIconButton(Icons.Filled.Download, if (kind == CollectionKind.ALBUM) "Download album" else "Download playlist", size = 48.dp) {
+                        requestNotifications()
+                        actions.download(details.tracks, playlist)
+                    }
+                }
+            }
+            details.description?.takeIf(String::isNotBlank)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    color = glass.inkFaint, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
             }
         }
     }
-    GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back",
-        Modifier.statusBarsPadding().padding(start = Dimens.gap, top = 4.dp), onClick = onBack)
+}
+
+/** An artist: their picture across the whole width, the name over its foot. */
+@Composable
+private fun ArtistHeader(details: Details, page: Color, playlist: String?) {
+    val actions = LocalSongActions.current
+    val hideExplicit = LocalHideExplicit.current
+    val glass = LocalGlass.current
+    val playable = details.tracks.filterIndexed { i, _ -> i in details.tracks.visibleSongIndices(hideExplicit) }
+    Box(Modifier.fillMaxWidth().aspectRatio(0.95f)) {
+        if (details.thumbs.isNotEmpty()) Artwork(details.thumbs, Modifier.matchParentSize(), shape = RectangleShape)
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.25f), 0.45f to Color.Transparent, 1f to page,
+        )))
+        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = Dimens.gutter, vertical = Dimens.gap)) {
+            Text(details.title, style = MaterialTheme.typography.displaySmall, color = glass.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            details.subtitle?.takeIf(String::isNotBlank)?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = glass.inkDim, maxLines = 1)
+            }
+            if (playable.isNotEmpty()) Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlowButton("Play", Icons.Filled.PlayArrow) { actions.play(playable, 0, playlist) }
+                GlassButton("Shuffle", Icons.Filled.Shuffle) { actions.playShuffled(playable, playlist) }
+            }
+        }
     }
 }
