@@ -8771,10 +8771,12 @@ name = "ytm-ffi"
 version = "0.4.0"
 dependencies = [
  "anyhow",
+ "hyper-util",
  "reqwest",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tower-service",
  "uniffi",
  "uuid 1.27.0",
  "ytm-core",

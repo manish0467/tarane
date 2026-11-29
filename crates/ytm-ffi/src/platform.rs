@@ -89,6 +89,7 @@ impl core::DataDirs for Dirs {
 }
 
 pub(crate) struct Proxy {
+    socket_route: hyper_util::client::proxy::matcher::Matcher,
     client: reqwest::Client,
     policy: HttpRoute,
 }
@@ -112,6 +113,21 @@ impl HttpRoute {
 
 impl Proxy {
     pub fn new(route: ProxyRoute) -> Result<Self, YtmError> {
+        use hyper_util::client::proxy::matcher::Matcher;
+        let socket_route = match &route {
+            ProxyRoute::System => Matcher::from_system(),
+            ProxyRoute::Off => Matcher::builder().build(),
+            ProxyRoute::Custom { url } => {
+                let matcher = Matcher::builder().all(url).build();
+                if matcher
+                    .intercept(&"https://example.org".parse().unwrap())
+                    .is_none()
+                {
+                    return Err(YtmError::InvalidArgument);
+                }
+                matcher
+            }
+        };
         let policy = match route {
             ProxyRoute::Off => HttpRoute::Off,
             ProxyRoute::System => HttpRoute::System,
@@ -126,7 +142,11 @@ impl Proxy {
             .timeout(std::time::Duration::from_secs(30))
             .build()
             .map_err(|_| YtmError::Internal)?;
-        Ok(Self { client, policy })
+        Ok(Self {
+            client,
+            policy,
+            socket_route,
+        })
     }
 }
 
@@ -153,11 +173,79 @@ impl core::ProxyConfig for Proxy {
         port: u16,
     ) -> core::ProxyFuture<'a, anyhow::Result<tokio::net::TcpStream>> {
         Box::pin(async move {
-            anyhow::ensure!(
-                matches!(self.policy, HttpRoute::Off),
-                "raw TCP proxying is unavailable"
-            );
-            Ok(tokio::net::TcpStream::connect((host, port)).await?)
+            use hyper_util::client::legacy::connect::{
+                HttpConnector,
+                proxy::{SocksV5, Tunnel},
+            };
+            use tower_service::Service;
+
+            let dst = format!("https://{host}:{port}/").parse()?;
+            let Some(proxy) = self.socket_route.intercept(&dst) else {
+                return Ok(tokio::net::TcpStream::connect((host, port)).await?);
+            };
+            let mut tcp = HttpConnector::new();
+            tcp.enforce_http(false);
+            let uri = proxy.uri();
+            let stream = match uri.scheme_str() {
+                Some("http") => {
+                    let mut tunnel = Tunnel::new(uri.clone(), tcp);
+                    if let Some(auth) = proxy.basic_auth() {
+                        tunnel = tunnel.with_auth(auth.clone());
+                    }
+                    tunnel.call(dst).await?
+                }
+                Some("socks5" | "socks5h") => {
+                    let mut tunnel = SocksV5::new(uri.clone(), tcp);
+                    if let Some((user, pass)) = proxy.raw_auth() {
+                        tunnel = tunnel.with_auth(user.to_owned(), pass.to_owned());
+                    }
+                    tunnel.call(dst).await?
+                }
+                _ => anyhow::bail!("unsupported Jam proxy scheme"),
+            };
+            Ok(stream.into_inner())
         })
+    }
+}
+
+#[cfg(test)]
+mod jam_tests {
+    use super::*;
+    use ytm_core::platform::ProxyConfig;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn system_route_can_open_a_jam_socket_without_a_proxy() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut proxy = Proxy::new(ProxyRoute::System).unwrap();
+        // Isolate the test from proxy settings on the machine running it.
+        proxy.socket_route = hyper_util::client::proxy::matcher::Matcher::builder().build();
+        let socket = proxy
+            .connect("127.0.0.1", listener.local_addr().unwrap().port())
+            .await
+            .unwrap();
+        assert_eq!(socket.peer_addr().unwrap(), listener.local_addr().unwrap());
+    }
+
+    #[tokio::test]
+    async fn custom_http_route_tunnels_to_the_relay() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = Proxy::new(ProxyRoute::Custom {
+            url: format!("http://{}", listener.local_addr().unwrap()),
+        })
+        .unwrap();
+        let server = tokio::spawn(async move {
+            let (mut client, _) = listener.accept().await.unwrap();
+            let mut lines = BufReader::new(&mut client).lines();
+            assert_eq!(
+                lines.next_line().await.unwrap().unwrap(),
+                "CONNECT relay.example:443 HTTP/1.1"
+            );
+            while !lines.next_line().await.unwrap().unwrap().is_empty() {}
+            client.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        });
+        proxy.connect("relay.example", 443).await.unwrap();
+        server.await.unwrap();
     }
 }
