@@ -2063,6 +2063,14 @@ pub async fn edit_playlist(api: &Api, id: &str, title: &str, description: &str, 
     Ok(())
 }
 
+/// Change only the title, preserving the playlist's description and visibility.
+pub async fn rename_playlist(api: &Api, id: &str, title: &str) -> anyhow::Result<()> {
+    write(api, "browse/edit_playlist", json!({"playlistId": id, "actions": [
+        {"action": "ACTION_SET_PLAYLIST_NAME", "playlistName": title}
+    ]})).await?;
+    Ok(())
+}
+
 /// Make an uploaded picture (`Session::upload_playlist_cover`'s id) a playlist's cover.
 pub async fn set_playlist_cover(api: &Api, id: &str, blob: &str) -> anyhow::Result<()> {
     let image = json!({"imageKey": {"type": "PLAYLIST_IMAGE_TYPE_CUSTOM_THUMBNAIL", "name": "studio_square_thumbnail"}, "playlistScottyEncryptedBlobId": blob});

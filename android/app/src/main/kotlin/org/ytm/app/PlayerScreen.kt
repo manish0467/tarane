@@ -6,6 +6,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +53,20 @@ private fun SongLabel(song: MediaItem, modifier: Modifier) {
 }
 
 @Composable
+private fun PlayerButton(
+    image: ImageVector,
+    label: String,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    action: () -> Unit,
+) {
+    IconButton(onClick = action, enabled = enabled) {
+        if (selected) Icon(image, label, tint = MaterialTheme.colorScheme.primary)
+        else Icon(image, label)
+    }
+}
+
+@Composable
 internal fun MiniPlayer(model: PlayerModel, open: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val song = state.current ?: return
@@ -46,8 +75,9 @@ internal fun MiniPlayer(model: PlayerModel, open: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Cover(song, Modifier.size(48.dp))
             SongLabel(song, Modifier.weight(1f))
-            TextButton({ model.toggle() }) { Text(if (state.playing) "Pause" else "Play") }
-            TextButton({ model.next() }) { Text("Next") }
+            PlayerButton(if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (state.playing) "Pause" else if (state.failed) "Retry" else "Play") { model.toggle() }
+            PlayerButton(Icons.Filled.SkipNext, "Next") { model.next() }
         }
     }
 }
@@ -60,6 +90,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val song = state.current
     var queue by remember { mutableStateOf(false) }
+    var lyrics by remember { mutableStateOf(false) }
     if (song == null) {
         TextButton(onClick = close) { Text("Queue empty · Back") }
         return
@@ -78,13 +109,14 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
     }
     var position by remember(song.mediaId) { mutableLongStateOf(model.position()) }
     var drag by remember(song.mediaId) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(song.mediaId, state.playing) {
+    LaunchedEffect(song.mediaId, state.playing, state.position) {
         do { position = model.position(); delay(350) } while (state.playing)
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = close) { Text("Back") }
+            PlayerButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", action = close)
+            TextButton({ lyrics = true }) { Text("Lyrics") }
             TextButton({ queue = true }) { Text("Queue · ${state.queue.size}") }
         } }
         item { Cover(song, Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f)) }
@@ -99,18 +131,27 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
             Text("${time(drag?.toLong() ?: position)} / ${time(state.duration)}")
         }
         item { Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ model.previous() }) { Text("Previous") }
-            Button({ model.toggle() }) { Text(if (state.playing) "Pause" else if (state.failed) "Retry" else "Play") }
-            TextButton({ model.next() }) { Text("Next") }
+            PlayerButton(Icons.Filled.SkipPrevious, "Previous") { model.previous() }
+            FilledIconButton({ model.toggle() }) {
+                Icon(if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    if (state.playing) "Pause" else if (state.failed) "Retry" else "Play")
+            }
+            PlayerButton(Icons.Filled.SkipNext, "Next") { model.next() }
         } }
         item { Row {
-            TextButton({ model.shuffle() }) { Text(if (state.shuffled) "Shuffle on" else "Shuffle off") }
-            TextButton({ model.repeat() }) { Text(when (state.repeat) {
-                Player.REPEAT_MODE_ALL -> "Repeat all"
-                Player.REPEAT_MODE_ONE -> "Repeat one"
-                else -> "Repeat off"
-            }) }
-            TextButton(enabled = !saving && !reading, onClick = {
+            PlayerButton(Icons.Filled.Shuffle,
+                if (state.shuffled) "Shuffle on" else "Shuffle off", selected = state.shuffled) { model.shuffle() }
+            PlayerButton(
+                if (state.repeat == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                when (state.repeat) {
+                    Player.REPEAT_MODE_ALL -> "Repeat all"
+                    Player.REPEAT_MODE_ONE -> "Repeat one"
+                    else -> "Repeat off"
+                },
+                selected = state.repeat != Player.REPEAT_MODE_OFF,
+            ) { model.repeat() }
+            PlayerButton(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                if (liked) "Unlike" else "Like", enabled = !saving && !reading, selected = liked) {
                 saving = true
                 scope.launch {
                     try {
@@ -121,8 +162,15 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
                     catch (e: Exception) { model.messages.emit(e.readableMessage()) }
                     finally { saving = false }
                 }
-            }) { Text(if (liked) "Unlike" else "Like") }
+            }
         } }
+    }
+    if (lyrics) ModalBottomSheet(onDismissRequest = { lyrics = false }) {
+        val response by model.lyrics.collectAsStateWithLifecycle()
+        LyricsContent(id, response, position) {
+            position = it
+            model.seek(it)
+        }
     }
     if (queue) ModalBottomSheet(onDismissRequest = { queue = false }) {
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
@@ -132,9 +180,9 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
                         if (index == state.index) Text("Current", style = MaterialTheme.typography.labelSmall)
                         SongLabel(item, Modifier.fillMaxWidth())
                     }
-                    TextButton({ model.move(index, index - 1) }, enabled = index > 0) { Text("Up") }
-                    TextButton({ model.move(index, index + 1) }, enabled = index < state.queue.lastIndex) { Text("Down") }
-                    TextButton({ model.remove(index) }, enabled = index != state.index) { Text("Remove") }
+                    PlayerButton(Icons.Filled.ArrowUpward, "Move up", enabled = index > 0) { model.move(index, index - 1) }
+                    PlayerButton(Icons.Filled.ArrowDownward, "Move down", enabled = index < state.queue.lastIndex) { model.move(index, index + 1) }
+                    PlayerButton(Icons.Filled.Close, "Remove from queue", enabled = index != state.index) { model.remove(index) }
                 }
             }
         }

@@ -116,12 +116,19 @@ interface SongActions {
     fun play(songs: List<Track>, index: Int, playlist: String? = null)
     fun enqueue(track: Track, next: Boolean)
     fun radio(track: Track)
+    fun addToPlaylist(track: Track)
+    fun removeFromPlaylist(track: Track, playlistId: String, setId: String)
 }
+
+val LocalHideExplicit = staticCompositionLocalOf { false }
+
+fun List<Track>.visibleSongIndices(hideExplicit: Boolean): List<Int> =
+    indices.filter { !hideExplicit || !this[it].explicit }
 
 val LocalSongActions = staticCompositionLocalOf<SongActions> { error("Missing song actions") }
 
 @Composable
-private fun SongMenu(track: Track) {
+private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = null) {
     val actions = LocalSongActions.current
     var open by remember { mutableStateOf(false) }
     Box {
@@ -130,12 +137,25 @@ private fun SongMenu(track: Track) {
             DropdownMenuItem(text = { Text("Play next") }, onClick = { open = false; actions.enqueue(track, true) })
             DropdownMenuItem(text = { Text("Add to queue") }, onClick = { open = false; actions.enqueue(track, false) })
             DropdownMenuItem(text = { Text("Start radio") }, onClick = { open = false; actions.radio(track) })
+            DropdownMenuItem(text = { Text("Add to playlist") }, onClick = { open = false; actions.addToPlaylist(track) })
+            if (playlistId != null && setId != null) {
+                DropdownMenuItem(text = { Text("Remove from playlist") }, onClick = {
+                    open = false
+                    actions.removeFromPlaylist(track, playlistId, setId)
+                })
+            }
         }
     }
 }
 
 @Composable
-fun TrackRow(songs: List<Track>, index: Int, playlist: String? = null) {
+fun TrackRow(
+    songs: List<Track>,
+    index: Int,
+    playlist: String? = null,
+    editablePlaylist: String? = null,
+    setId: String? = null,
+) {
     val track = songs[index]
     val actions = LocalSongActions.current
     Row(
@@ -151,12 +171,21 @@ fun TrackRow(songs: List<Track>, index: Int, playlist: String? = null) {
                 Text(artists, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        SongMenu(track)
+        SongMenu(track, editablePlaylist, setId)
     }
 }
 
 @Composable
-fun CardShelf(title: String, cards: List<Card>, onTarget: (Target) -> Unit) {
+fun CardShelf(
+    title: String,
+    allCards: List<Card>,
+    onTarget: (Target) -> Unit,
+    onManage: ((Card) -> Unit)? = null,
+) {
+    val hideExplicit = LocalHideExplicit.current
+    val cards = remember(allCards, hideExplicit) {
+        if (hideExplicit) allCards.filter { (it.target as? Target.Song)?.track?.explicit != true } else allCards
+    }
     if (cards.isEmpty()) return
     val actions = LocalSongActions.current
     val songs = remember(cards) { cards.mapNotNull { (it.target as? Target.Song)?.track } }
@@ -170,14 +199,16 @@ fun CardShelf(title: String, cards: List<Card>, onTarget: (Target) -> Unit) {
             items(cards.size) { index ->
                 val card = cards[index]
                 val shape = RoundedCornerShape(12.dp)
+                val manage = onManage?.takeIf { (card.target as? Target.Playlist)?.id?.startsWith("PL") == true }
                 Column(
-                    Modifier.size(width = 144.dp, height = if (card.target is Target.Song) 247.dp else 201.dp).clip(shape)
+                    Modifier.size(width = 144.dp, height = if (card.target is Target.Song || manage != null) 247.dp else 201.dp).clip(shape)
                         .clickable { if (songIndices[index] >= 0) actions.play(songs, songIndices[index]) else onTarget(card.target) },
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Artwork(card.thumbs, Modifier.size(144.dp), round = card.round)
                     Text(card.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                     (card.target as? Target.Song)?.let { SongMenu(it.track) }
+                    if (manage != null) TextButton(onClick = { manage(card) }) { Text("Manage") }
                     if (card.subtitle.isNotBlank()) {
                         Text(card.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -27,6 +27,8 @@ import org.ytm.app.core.MessageRow
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
 import org.ytm.app.core.SectionTitle
+import org.ytm.app.core.LocalHideExplicit
+import org.ytm.app.core.visibleSongIndices
 import org.ytm.app.core.TrackRow
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.HomePage
@@ -47,7 +49,7 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            music.accountRevision.collect { refresh() }
+            music.browseRevision.collect { refresh(null) }
         }
     }
 
@@ -84,6 +86,7 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
 @Composable
 fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
     val model = viewModel { HomeViewModel(music) }
+    val hideExplicit = LocalHideExplicit.current
     val state by model.state.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
         item { ScreenHeading("Home") }
@@ -110,9 +113,9 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
                         is ShelfKind.Cards -> if (kind.cards.isNotEmpty()) item {
                             CardShelf(shelf.title, kind.cards, onTarget)
                         }
-                        is ShelfKind.Songs -> if (kind.tracks.isNotEmpty()) {
+                        is ShelfKind.Songs -> if (kind.tracks.visibleSongIndices(hideExplicit).isNotEmpty()) {
                             item { SectionTitle(shelf.title) }
-                            items(kind.tracks.size) { index -> TrackRow(kind.tracks, index) }
+                            items(kind.tracks.visibleSongIndices(hideExplicit)) { index -> TrackRow(kind.tracks, index) }
                         }
                     }
                 }

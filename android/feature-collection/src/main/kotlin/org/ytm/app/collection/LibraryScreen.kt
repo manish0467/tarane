@@ -2,8 +2,9 @@ package org.ytm.app.collection
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,6 +22,7 @@ import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.LibrarySnapshot
+import uniffi.ytm_ffi.Card
 import uniffi.ytm_ffi.Target
 
 private class LibraryViewModel(private val music: MusicRepository) : ViewModel() {
@@ -29,7 +31,7 @@ private class LibraryViewModel(private val music: MusicRepository) : ViewModel()
     private var request: Job? = null
 
     init {
-        viewModelScope.launch { music.accountRevision.collect { refresh() } }
+        viewModelScope.launch { music.libraryRevision.collect { refresh() } }
     }
 
     fun refresh() {
@@ -43,6 +45,11 @@ private class LibraryViewModel(private val music: MusicRepository) : ViewModel()
 fun LibraryScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
     val model = viewModel { LibraryViewModel(music) }
     val state by model.state.collectAsStateWithLifecycle()
+    val account by music.accountRevision.collectAsStateWithLifecycle()
+    var creating by remember(account) { mutableStateOf(false) }
+    var selected by remember(account) { mutableStateOf<Card?>(null) }
+    if (creating) PlaylistManagementDialog(music, null) { creating = false }
+    selected?.let { card -> PlaylistManagementDialog(music, card) { selected = null } }
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
         item { ScreenHeading("Library") }
         when (val result = state) {
@@ -50,12 +57,17 @@ fun LibraryScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
             is LoadState.Failed -> item { MessageRow(result.message, model::refresh) }
             is LoadState.Ready -> {
                 val library = result.value
+                item { TextButton(onClick = { creating = true }) { Text("Create playlist") } }
                 val groups = listOf("Playlists" to library.playlists, "Albums" to library.albums,
                     "Artists" to library.artists, "Shows" to library.podcasts)
                 val failures = listOf("playlists" to library.playlistsFailed, "albums" to library.albumsFailed,
                     "artists" to library.artistsFailed).filter { it.second }.map { it.first }
                 groups.filter { it.second.isNotEmpty() }.forEach { (title, cards) ->
-                    item { CardShelf(title, cards, onTarget) }
+                    item {
+                        CardShelf(title, cards, onTarget, onManage = if (title == "Playlists") {
+                            { selected = it }
+                        } else null)
+                    }
                 }
                 if (failures.isNotEmpty()) {
                     item { MessageRow("Could not load ${failures.joinToString()}.", model::refresh) }

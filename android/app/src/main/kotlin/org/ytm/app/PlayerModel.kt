@@ -13,6 +13,7 @@ import org.ytm.app.core.*
 import org.ytm.app.playback.PlaybackService
 import org.ytm.app.playback.asMediaItem
 import uniffi.ytm_ffi.Track
+import uniffi.ytm_ffi.Lyrics
 import uniffi.ytm_ffi.SongRating
 import androidx.core.content.ContextCompat
 
@@ -24,6 +25,7 @@ internal data class Playing(
     val repeat: Int = Player.REPEAT_MODE_OFF,
     val duration: Long = 0,
     val failed: Boolean = false,
+    val position: Long = 0,
 ) {
     val current get() = queue.getOrNull(index)
 }
@@ -36,6 +38,9 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     private val mutable = MutableStateFlow(Playing())
     val state = mutable.asStateFlow()
+    private val lyricsState = MutableStateFlow<Pair<String, LoadState<Lyrics?>>?>(null)
+    val lyrics = lyricsState.asStateFlow()
+
     fun position() = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
 
     private val listener = object : Player.Listener {
@@ -46,6 +51,12 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     }
 
     init {
+        viewModelScope.launch {
+            state.map { it.current?.mediaId?.substringBefore('/') }.distinctUntilChanged().collectLatest { id ->
+                lyricsState.value = id?.let { it to LoadState.Loading }
+                if (id != null) lyricsState.value = id to load { music.client().lyrics(id) }
+            }
+        }
         future.addListener({
             try {
                 val controller = future.get()
@@ -61,7 +72,7 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         val p = player ?: return
         mutable.value = Playing(List(p.mediaItemCount, p::getMediaItemAt), p.currentMediaItemIndex,
             p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playerError == null,
-            p.shuffleModeEnabled, p.repeatMode, p.duration.coerceAtLeast(0), p.playerError != null)
+            p.shuffleModeEnabled, p.repeatMode, p.duration.coerceAtLeast(0), p.playerError != null, position())
     }
 
     private fun command(action: suspend (MediaController) -> Unit) = viewModelScope.launch {
@@ -93,6 +104,16 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
             p.prepare()
             p.play()
         }
+    }
+
+    private val playlistEdit = MutableStateFlow<SongPlaylistEdit?>(null)
+    val edit = playlistEdit.asStateFlow()
+    fun closePlaylistEdit() { playlistEdit.value = null }
+
+    override fun addToPlaylist(track: Track) { playlistEdit.value = SongPlaylistEdit.Add(track) }
+
+    override fun removeFromPlaylist(track: Track, playlistId: String, setId: String) {
+        playlistEdit.value = SongPlaylistEdit.Remove(track, playlistId, setId)
     }
 
     fun toggle() = command { p ->

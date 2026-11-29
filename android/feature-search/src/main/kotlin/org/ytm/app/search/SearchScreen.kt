@@ -34,6 +34,8 @@ import org.ytm.app.core.MessageRow
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
 import org.ytm.app.core.SectionTitle
+import org.ytm.app.core.LocalHideExplicit
+import org.ytm.app.core.visibleSongIndices
 import org.ytm.app.core.TrackRow
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.SearchResults
@@ -54,7 +56,10 @@ private class SearchViewModel(private val music: MusicRepository) : ViewModel() 
 
     init {
         viewModelScope.launch {
-            music.accountRevision.drop(1).collect { edit(mutable.value.query) }
+            music.browseRevision.drop(1).collect {
+                val state = mutable.value
+                if (state.results != null) search(state.query) else edit(state.query)
+            }
         }
     }
 
@@ -85,6 +90,7 @@ private class SearchViewModel(private val music: MusicRepository) : ViewModel() 
 @Composable
 fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
     val model = viewModel { SearchViewModel(music) }
+    val hideExplicit = LocalHideExplicit.current
     val state by model.state.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     fun submit(text: String) {
@@ -115,12 +121,12 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
                     "Albums" to found.albums, "Artists" to found.artists, "Playlists" to found.playlists,
                     "Community playlists" to found.community, "Shows" to found.podcasts,
                 )
-                if (trackGroups.all { it.second.isEmpty() } && cardGroups.all { it.second.isEmpty() }) {
+                if (trackGroups.all { it.second.visibleSongIndices(hideExplicit).isEmpty() } && cardGroups.all { it.second.isEmpty() }) {
                     item { MessageRow("No results for “${found.query}”.") }
                 }
-                trackGroups.filter { it.second.isNotEmpty() }.forEach { (title, tracks) ->
+                trackGroups.filter { it.second.visibleSongIndices(hideExplicit).isNotEmpty() }.forEach { (title, tracks) ->
                     item { SectionTitle(title) }
-                    items(tracks.size) { index -> TrackRow(tracks, index) }
+                    items(tracks.visibleSongIndices(hideExplicit)) { index -> TrackRow(tracks, index) }
                 }
                 cardGroups.filter { it.second.isNotEmpty() }.forEach { (title, cards) ->
                     item { CardShelf(title, cards, onTarget) }

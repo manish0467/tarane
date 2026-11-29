@@ -25,5 +25,6 @@ dependencies {
     implementation(project(":feature-account"))
     implementation("androidx.activity:activity-compose:1.12.2")
     implementation("androidx.compose.material:material-icons-core-android:1.7.8")
+    implementation("androidx.compose.material:material-icons-extended-android:1.7.8")
     implementation("androidx.navigation:navigation-compose:2.10.2")
 }

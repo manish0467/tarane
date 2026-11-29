@@ -6,6 +6,7 @@
 
 mod account;
 mod library;
+mod lyrics;
 mod platform;
 mod records;
 
@@ -18,6 +19,7 @@ pub use account::{Account, ChallengeOutcome, Channel, Channels, SignInResult, Si
 pub use library::{
     AddResult, DuplicatePolicy, LibrarySnapshot, PlaylistRemoval, PlaylistSortToken, SongRating,
 };
+pub use lyrics::{Lyrics, LyricsLine};
 pub use platform::{
     ChallengeKind, ClientConfig, ClientEvent, ClientEvents, ProxyRoute, SecretStore, WebChallenge,
 };
@@ -120,6 +122,7 @@ impl From<anyhow::Error> for YtmError {
 pub struct YtmClient {
     api: ytmapi::Api,
     solver: jsc::Solver,
+    lyrics: ytm_core::lyrics::Client,
     premium: std::sync::Mutex<(u64, Arc<tokio::sync::OnceCell<bool>>)>,
     range_supported: std::sync::Mutex<Arc<tokio::sync::OnceCell<bool>>>,
     proxy: Arc<Proxy>,
@@ -287,9 +290,11 @@ impl YtmClient {
             let hl = locale::language(&locale).map_or(language.as_str(), |entry| entry.0);
             api.set_locale(locale::Locale::from_codes(Some(hl), region.as_deref()));
             let solver = jsc::Solver::new(dirs.cache());
+            let lyrics = ytm_core::lyrics::Client::without_challenge(api.http(), &dirs);
             let client = Arc::new(Self {
                 api,
                 solver,
+                lyrics,
                 premium: Default::default(),
                 range_supported: Default::default(),
                 proxy,
@@ -432,6 +437,10 @@ impl YtmClient {
         .await
     }
 
+    pub fn set_podcasts(&self, enabled: bool) {
+        ytm::set_podcasts(enabled);
+    }
+
     /// Forget the range decision when the host reports a network change.
     pub fn network_changed(&self) {
         // Swap cells so a probe already in progress can't cache its old route's result.
@@ -444,13 +453,7 @@ impl YtmClient {
         quality: StreamQuality,
     ) -> Result<StreamInfo, YtmError> {
         run(async move {
-            if video_id.len() != 11
-                || !video_id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-            {
-                return Err(YtmError::InvalidArgument);
-            }
+            require_video_id(&video_id)?;
             let _account = self.account_changes.read().await;
             let player = self.player();
             self.finish(
@@ -525,6 +528,18 @@ impl YtmClient {
                 remaining,
             })
         })
+    }
+}
+
+fn require_video_id(id: &str) -> Result<(), YtmError> {
+    if id.len() == 11
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        Ok(())
+    } else {
+        Err(YtmError::InvalidArgument)
     }
 }
 

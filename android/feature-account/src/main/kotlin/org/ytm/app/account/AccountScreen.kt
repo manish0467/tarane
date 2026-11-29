@@ -14,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -56,7 +57,7 @@ private class AccountViewModel(private val music: MusicRepository) : ViewModel()
     private var refreshJob: Job? = null
 
     init {
-        refresh()
+        viewModelScope.launch { music.accountRevision.collect { refresh() } }
         viewModelScope.launch {
             music.events.collect { event ->
                 if (event == ClientEvent.SESSION_REJECTED) {
@@ -116,11 +117,12 @@ private class AccountViewModel(private val music: MusicRepository) : ViewModel()
 }
 
 @Composable
-fun AccountScreen(music: MusicRepository) {
+fun AccountScreen(music: MusicRepository, openSettings: () -> Unit) {
     val model = viewModel { AccountViewModel(music) }
     val state by model.state.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
         item { ScreenHeading("Account") }
+        item { TextButton(onClick = openSettings, modifier = Modifier.padding(horizontal = 20.dp)) { Text("Settings") } }
         state.message?.let { message -> item { MessageRow(message) } }
         when (val result = state.account) {
             LoadState.Loading -> item { LoadingRow() }
