@@ -19,6 +19,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -193,7 +194,8 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
                 }
             },
         ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding)) {
+            // Now Playing draws under the status bar, over its own backdrop, and pads itself.
+            Box(Modifier.fillMaxSize().padding(if (route == "playing") PaddingValues() else padding)) {
                 NavHost(nav, startDestination = Tab.HOME.route) {
                     composable("downloads") { DownloadsScreen(music, downloads, model) { nav.popBackStack() } }
                     composable("playing") { PlayerScreen(model) { nav.popBackStack() } }

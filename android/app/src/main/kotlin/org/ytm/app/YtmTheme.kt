@@ -70,7 +70,11 @@ internal fun rememberArtAccent(uri: Uri?): Color? {
     return accent
 }
 
-private fun onAccent(accent: Color) = if (accent.luminance() > 0.4f) Color(0xFF101010) else Color.White
+/** White or near-black on the accent, whichever has more contrast (WCAG ratio). */
+private fun onAccent(accent: Color): Color {
+    val l = accent.luminance()
+    return if ((l + 0.05f) / 0.05f > 1.05f / (l + 0.05f)) Color(0xFF101010) else Color.White
+}
 
 private fun darkScheme(accent: Color) = darkColorScheme(
     primary = accent,
