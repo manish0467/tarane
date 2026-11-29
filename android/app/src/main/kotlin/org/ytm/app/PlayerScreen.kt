@@ -483,6 +483,13 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
             val times = MaterialTheme.typography.labelMedium
             Text(time(drag?.toLong() ?: position), style = times, color = glass.inkDim)
             Spacer(Modifier.weight(1f))
+            val prefs by model.settings.values.collectAsStateWithLifecycle()
+            val back = prefs?.skipBackSeconds ?: 10
+            val forward = prefs?.skipForwardSeconds ?: 10
+            SkipButton("−${back}s", "Back $back seconds") { tick(); model.skip(-back) }
+            Spacer(Modifier.width(8.dp))
+            SkipButton("+${forward}s", "Forward $forward seconds") { tick(); model.skip(forward) }
+            Spacer(Modifier.weight(1f))
             Text("-" + time((duration - (drag?.toLong() ?: position)).coerceAtLeast(0)), style = times, color = glass.inkDim)
         }
         Spacer(Modifier.height(14.dp))
@@ -616,4 +623,15 @@ private fun SleepTimerDialog(running: Boolean, dismiss: () -> Unit, pick: (Int?)
         confirmButton = { if (running) TextButton(onClick = { pick(null) }) { Text("Turn off") } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
     )
+}
+
+/** A small glass pill that jumps within the song by the seconds on it. */
+@Composable
+private fun SkipButton(label: String, description: String, onClick: () -> Unit) {
+    val glass = LocalGlass.current
+    Box(
+        Modifier.height(24.dp).clip(CircleShape).background(glass.fillStrong)
+            .pressable(onClick = onClick).semantics { contentDescription = description }.padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, style = MaterialTheme.typography.labelMedium, color = glass.ink) }
 }

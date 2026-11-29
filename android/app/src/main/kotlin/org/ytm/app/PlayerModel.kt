@@ -195,6 +195,9 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     fun seek(ms: Long) = command { it.seekTo(ms) }
     fun shuffle() = command { it.shuffleModeEnabled = !it.shuffleModeEnabled }
 
+    /** Jump back (negative) or forward within the song, as the notification's skip buttons do. */
+    fun skip(seconds: Int) = command { org.ytm.app.playback.skipBy(it, seconds * 1000L) }
+
     /** When the sleep timer stops playback: an elapsed-realtime deadline, [SLEEP_END_OF_SONG], or null when off. */
     private val sleep = MutableStateFlow<Long?>(null)
     val sleepTimer = sleep.asStateFlow()

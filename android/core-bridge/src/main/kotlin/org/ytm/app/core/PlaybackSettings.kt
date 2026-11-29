@@ -39,6 +39,9 @@ data class PlaybackPreferences(
     val reduceMotion: Boolean = false,
     /** Whether the app takes its colours from the playing song's cover. */
     val coverColors: Boolean = true,
+    /** How far the skip back and skip forward buttons jump, in seconds. */
+    val skipBackSeconds: Int = 10,
+    val skipForwardSeconds: Int = 10,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -65,6 +68,11 @@ private val equalizer = booleanPreferencesKey("equalizer_enabled")
 private val theme = stringPreferencesKey("theme")
 private val reduceMotion = booleanPreferencesKey("reduce_motion")
 private val coverColors = booleanPreferencesKey("cover_colors")
+private val skipBack = intPreferencesKey("skip_back_seconds")
+private val skipForward = intPreferencesKey("skip_forward_seconds")
+
+/** The jumps the skip buttons offer; Android has an icon for each. */
+val SKIP_CHOICES = listOf(5, 10, 15, 30)
 private const val BAND_PREFIX = "equalizer_hz_"
 
 class PlaybackSettings internal constructor(context: Context, scope: CoroutineScope) {
@@ -90,6 +98,8 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             theme = ThemeMode.entries.firstOrNull { it.name == prefs[theme] } ?: ThemeMode.DARK,
             reduceMotion = prefs[reduceMotion] ?: false,
             coverColors = prefs[coverColors] ?: true,
+            skipBackSeconds = prefs[skipBack]?.takeIf { it in SKIP_CHOICES } ?: 10,
+            skipForwardSeconds = prefs[skipForward]?.takeIf { it in SKIP_CHOICES } ?: 10,
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -120,6 +130,8 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun theme(mode: ThemeMode) { store.edit { it[theme] = mode.name } }
     suspend fun reduceMotion(enabled: Boolean) { store.edit { it[reduceMotion] = enabled } }
     suspend fun coverColors(enabled: Boolean) { store.edit { it[coverColors] = enabled } }
+    suspend fun skipBack(seconds: Int) { store.edit { it[skipBack] = seconds } }
+    suspend fun skipForward(seconds: Int) { store.edit { it[skipForward] = seconds } }
     suspend fun bandLevel(frequencyHz: Int, value: Int) {
         store.edit { it[intPreferencesKey("$BAND_PREFIX$frequencyHz")] = value }
     }

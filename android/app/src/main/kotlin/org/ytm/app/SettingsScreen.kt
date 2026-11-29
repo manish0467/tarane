@@ -25,6 +25,7 @@ import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
 import org.ytm.app.account.AccountSection
 import org.ytm.app.core.Dimens
+import org.ytm.app.core.SKIP_CHOICES
 import org.ytm.app.search.clearSearchHistory
 import coil.imageLoader
 import androidx.compose.foundation.clickable
@@ -87,6 +88,18 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 SettingSwitch("Reduce motion", settings.reduceMotion, subtitle = "Keep the player backdrop and placeholders still") {
                     change { music.settings.reduceMotion(it) }
                 }
+            }
+            SettingsGroup("Skip buttons") {
+                // The notification, lock screen and player jump back or forward by these.
+                val labels = SKIP_CHOICES.map { "${it}s" }
+                Text("Skip back", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.ink)
+                PillSegmentedControl(labels, SKIP_CHOICES.indexOf(settings.skipBackSeconds).coerceAtLeast(0),
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { change { music.settings.skipBack(SKIP_CHOICES[it]) } }
+                Text("Skip forward", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.ink)
+                PillSegmentedControl(labels, SKIP_CHOICES.indexOf(settings.skipForwardSeconds).coerceAtLeast(0),
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { change { music.settings.skipForward(SKIP_CHOICES[it]) } }
             }
             SettingsGroup("Playback") {
                 SettingSwitch("High stream quality", settings.quality == StreamQuality.HIGH) { change { music.settings.quality(it) } }
