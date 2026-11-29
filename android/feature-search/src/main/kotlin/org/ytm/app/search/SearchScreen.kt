@@ -193,7 +193,7 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, recognize: 
             TextField(
                 value = state.query,
                 onValueChange = model::edit,
-                placeholder = { Text("Songs, artists, albums, podcasts") },
+                placeholder = { Text("Songs, artists, albums", maxLines = 1) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     Row {
@@ -221,7 +221,7 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, recognize: 
             )
         }
         item {
-            val scopes = listOf(SearchScope.EVERYWHERE to "YouTube Music", SearchScope.LIBRARY to "Library", SearchScope.UPLOADS to "Uploads")
+            val scopes = listOf(SearchScope.EVERYWHERE to "All", SearchScope.LIBRARY to "Library", SearchScope.UPLOADS to "Uploads")
             PillSegmentedControl(scopes.map { it.second }, scopes.indexOfFirst { it.first == state.scope },
                 Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, top = 12.dp)) { model.scope(scopes[it].first) }
         }
@@ -249,9 +249,9 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, recognize: 
                 null -> if (state.query.isBlank()) {
                     if (recent.isNotEmpty()) {
                         item {
-                            Row(Modifier.fillMaxWidth().padding(end = Dimens.gap), verticalAlignment = Alignment.CenterVertically) {
-                                SectionTitle("Recent searches")
-                                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                            Row(Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gap, top = 18.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text("Recent searches", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = glass.ink)
                                 TextButton(onClick = model::forgetAll) { Text("Clear") }
                             }
                         }

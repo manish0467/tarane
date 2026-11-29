@@ -70,7 +70,8 @@ private fun LyricsLines(lyrics: Lyrics, position: Long, seek: (Long) -> Unit) {
     }
     val style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 36.sp)
     LazyColumn(state = list, modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = Dimens.gutter, vertical = Dimens.gap)) {
+        // The player already pads its sides; only room at the ends here.
+        contentPadding = PaddingValues(vertical = Dimens.gap)) {
         item {
             Text("Lyrics · ${lyrics.source}", style = MaterialTheme.typography.labelMedium,
                 color = glass.inkDim, modifier = Modifier.padding(bottom = Dimens.gap))
