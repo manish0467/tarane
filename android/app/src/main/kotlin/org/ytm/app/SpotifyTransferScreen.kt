@@ -29,7 +29,6 @@ internal fun SpotifyTransferScreen(music: MusicRepository, close: () -> Unit) {
     val job = jobs.firstOrNull { !it.state.isFinished } ?: jobs.maxByOrNull { info ->
         info.tags.firstNotNullOfOrNull { it.removePrefix("started-").toLongOrNull() } ?: 0L
     }
-    val active = job?.state?.isFinished == false
     val requestNotifications = LocalDownloadNotificationPermission.current
     val scope = rememberCoroutineScope()
     var playlists by remember { mutableStateOf<List<SpotifyPlaylist>?>(null) }
@@ -75,7 +74,7 @@ internal fun SpotifyTransferScreen(music: MusicRepository, close: () -> Unit) {
             message?.let { Text(it) }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        if (active && job != null) {
+        if (job != null && !job.state.isFinished) {
             item {
                 val progress = job.progress
                 val total = progress.getLong("total", 0)
