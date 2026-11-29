@@ -64,6 +64,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import org.ytm.app.core.LocalGlass
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.runtime.staticCompositionLocalOf
+import org.ytm.app.core.EqualizerBars
+import org.ytm.app.core.GlassButton
+import org.ytm.app.core.GlassIconButton
+import org.ytm.app.core.LocalNowPlayingColors
+import org.ytm.app.core.ThinSlider
 import org.ytm.app.core.Motion
 import org.ytm.app.core.Shapes
 import org.ytm.app.core.glassSurface
@@ -96,11 +109,12 @@ private fun PlayerButton(
     enabled: Boolean = true,
     selected: Boolean = false,
     size: Dp = 24.dp,
+    tint: Color? = null,
     action: () -> Unit,
 ) {
     IconButton(onClick = action, enabled = enabled) {
         Icon(image, label, Modifier.size(size),
-            tint = if (selected) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+            tint = tint ?: if (selected) MaterialTheme.colorScheme.primary else LocalContentColor.current)
     }
 }
 
@@ -160,7 +174,7 @@ internal fun MiniPlayer(model: PlayerModel, open: () -> Unit) {
                 .graphicsLayer { translationX = shift * 0.35f; alpha = 1f - (kotlin.math.abs(shift) / 600f).coerceAtMost(0.5f) },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Cover(song, Modifier.size(42.dp), Shapes.art)
+            Cover(song, Modifier.size(42.dp).sharedCover(song.mediaId), Shapes.art)
             Column(Modifier.weight(1f)) {
                 Text(song.mediaMetadata.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall, color = glass.ink)
@@ -180,40 +194,54 @@ internal fun MiniPlayer(model: PlayerModel, open: () -> Unit) {
     }
 }
 
-/** The cover, blurred and darkened behind Now Playing (a plain accent wash before Android 12). */
+/** The Now Playing route's and the bars' animation scopes, for the cover's shared movement. */
+internal val LocalSharedTransition = staticCompositionLocalOf<SharedTransitionScope?> { null }
+internal val LocalCoverAnimation = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
+
+/**
+ * The cover travels between the mini player and Now Playing as the player opens and
+ * closes (BitChord's `PlayerDock`): one shared element, keyed by the song.
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun Backdrop(song: MediaItem) {
-    val accent = MaterialTheme.colorScheme.primary
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        if (Build.VERSION.SDK_INT >= 31) {
-            AsyncImage(song.mediaMetadata.artworkUri, null, Modifier.fillMaxSize().blur(80.dp).alpha(0.55f),
-                contentScale = ContentScale.Crop)
-        }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
-            accent.copy(alpha = 0.30f), Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.85f),
-        ))))
-    }
+internal fun Modifier.sharedCover(key: String): Modifier {
+    val shared = LocalSharedTransition.current ?: return this
+    val animation = LocalCoverAnimation.current ?: return this
+    return with(shared) { this@sharedCover.sharedElement(rememberSharedContentState("cover-$key"), animation) }
 }
 
 private fun time(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 
+/** A control glyph with a small dot under it when its mode is on (shuffle, repeat). */
+@Composable
+private fun ModeButton(image: ImageVector, label: String, on: Boolean, action: () -> Unit) {
+    val glass = LocalGlass.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        PlayerButton(image, label, size = 24.dp, tint = if (on) glass.ink else glass.ink.copy(alpha = 0.55f), action = action)
+        Box(Modifier.size(4.dp).clip(CircleShape).background(if (on) glass.glow else Color.Transparent))
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingTheme { Surface(color = MaterialTheme.colorScheme.background) {
+internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingTheme {
     val state by model.state.collectAsStateWithLifecycle()
+    val glass = LocalGlass.current
     val song = state.current
     var queue by remember { mutableStateOf(false) }
     var lyrics by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf<AudioControls?>(null) }
+    val tick = rememberTick()
+    MeshBackdrop(LocalNowPlayingColors.current, song?.mediaId.orEmpty())
     if (song == null) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(Dimens.gutter), verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
-            PlayerButton(Icons.Filled.KeyboardArrowDown, "Close", action = close)
-            Text("Nothing playing", style = MaterialTheme.typography.headlineSmall)
-            Text("Pick a song to start, or join a Jam.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilledTonalButton({ model.showJam() }) { Text("Jam") }
+            GlassIconButton(Icons.Filled.KeyboardArrowDown, "Close", onClick = close)
+            Text("Nothing playing", style = MaterialTheme.typography.headlineMedium, color = glass.ink)
+            Text("Pick a song to start, or join a Jam.", color = glass.inkDim)
+            GlassButton("Jam", Icons.Filled.Groups) { model.showJam() }
         }
-        return@Surface
+        return@NowPlayingTheme
     }
     val id = song.mediaId.substringBefore('/')
     val revision by model.accountRevision.collectAsStateWithLifecycle()
@@ -232,131 +260,165 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
     LaunchedEffect(song.mediaId, state.playing, state.position) {
         do { position = model.position(); delay(350) } while (state.playing)
     }
-    Box(Modifier.fillMaxSize()) {
-        Backdrop(song)
-        Column(
-            Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = Dimens.gutter),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                PlayerButton(Icons.Filled.KeyboardArrowDown, "Close", size = 30.dp, action = close)
-                Text("Now playing", Modifier.weight(1f), textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Box {
-                    PlayerButton(Icons.Filled.MoreVert, "Playback options") { options = true }
-                    DropdownMenu(options, onDismissRequest = { options = false }) {
-                        DropdownMenuItem(text = { Text("Jam") }, leadingIcon = { Icon(Icons.Filled.Groups, null) },
-                            onClick = { options = false; model.showJam() })
-                        DropdownMenuItem(text = { Text("Speed and pitch") }, leadingIcon = { Icon(Icons.Filled.Speed, null) },
-                            onClick = { options = false; controls = AudioControls.SPEED })
-                        DropdownMenuItem(text = { Text("Equalizer") }, leadingIcon = { Icon(Icons.Filled.Equalizer, null) },
-                            onClick = { options = false; controls = AudioControls.EQUALIZER })
-                    }
-                }
+    DisposableEffect(song.mediaId) { onDispose { model.scrub(song.mediaId, false) } }
+    val density = LocalDensity.current
+    var swipe by remember(song.mediaId) { mutableFloatStateOf(0f) }
+    val swipeShown by animateFloatAsState(swipe, spring(stiffness = Spring.StiffnessMediumLow), label = "swipe")
+    // Apple's cue: the cover sits back a little while paused.
+    val coverScale by animateFloatAsState(if (state.playing) 1f else 0.86f, spring(0.6f, Spring.StiffnessLow), label = "cover")
+    Column(
+        Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = Dimens.gutter),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassIconButton(Icons.Filled.KeyboardArrowDown, "Close", size = 40.dp, onClick = close)
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("PLAYING FROM", style = MaterialTheme.typography.labelSmall, color = glass.inkDim)
+                Text(song.mediaMetadata.albumTitle?.toString() ?: "Your queue", style = MaterialTheme.typography.labelLarge,
+                    color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.weight(1f))
-            Cover(song, Modifier.widthIn(max = 420.dp).fillMaxWidth().aspectRatio(1f).shadow(24.dp, Corners.large), Corners.large)
-            Spacer(Modifier.weight(1f))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                SongLabel(song, Modifier.weight(1f), large = true)
-                PlayerButton(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    if (liked) "Unlike" else "Like", enabled = !saving && !reading, selected = liked, size = 28.dp) {
-                    saving = true
-                    scope.launch {
-                        try {
-                            val wanted = !liked
-                            model.like(id, wanted)
-                            liked = wanted
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { model.messages.emit(e.readableMessage()) }
-                        finally { saving = false }
-                    }
-                }
-            }
-            Spacer(Modifier.height(Dimens.gap))
-            val end = state.duration.coerceAtLeast(1).toFloat()
-            val slider = remember(song.mediaId, end) { SliderState(0f, 0, 0f..end) }
-            LaunchedEffect(slider) {
-                snapshotFlow { slider.isDragging }.collect { model.scrub(song.mediaId, it) }
-            }
-            DisposableEffect(song.mediaId) { onDispose { model.scrub(song.mediaId, false) } }
-            SideEffect { slider.value = (drag ?: position.toFloat()).coerceIn(0f, end) }
-            Slider(state = slider,
-                enabled = state.duration > 0,
-                onValueChange = {
-                    if (slider.isDragging) model.scrub(song.mediaId, true)
-                    drag = it
-                },
-                onValueChangeFinished = {
-                    drag?.let { position = it.toLong(); model.seek(position) }
-                    drag = null
-                    model.scrub(song.mediaId, false)
-                },
-                thumb = { SliderDefaults.Thumb(remember { MutableInteractionSource() }, thumbSize = DpSize(4.dp, 18.dp)) },
-                track = { SliderDefaults.Track(sliderState = it, modifier = Modifier.height(4.dp), drawStopIndicator = null, thumbTrackGapSize = 0.dp) },
-            )
-            Row(Modifier.fillMaxWidth()) {
-                val times = MaterialTheme.typography.labelMedium
-                Text(time(drag?.toLong() ?: position), style = times, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                Text(time(state.duration), style = times, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(Dimens.gapSmall))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                PlayerButton(Icons.Filled.Shuffle,
-                    if (state.shuffled) "Shuffle on" else "Shuffle off", selected = state.shuffled) { model.shuffle() }
-                PlayerButton(Icons.Filled.SkipPrevious, "Previous", size = 36.dp) { model.previous() }
-                FilledIconButton({ model.toggle() }, Modifier.size(Dimens.playButton)) {
-                    Icon(if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        if (state.playing) "Pause" else if (state.failed) "Retry" else "Play", Modifier.size(40.dp))
-                }
-                PlayerButton(Icons.Filled.SkipNext, "Next", size = 36.dp) { model.next() }
-                PlayerButton(
-                    if (state.repeat == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                    when (state.repeat) {
-                        Player.REPEAT_MODE_ALL -> "Repeat all"
-                        Player.REPEAT_MODE_ONE -> "Repeat one"
-                        else -> "Repeat off"
-                    },
-                    selected = state.repeat != Player.REPEAT_MODE_OFF,
-                ) { model.repeat() }
-            }
-            Row(Modifier.fillMaxWidth().padding(vertical = Dimens.gap), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextButton({ lyrics = true }) {
-                    Icon(Icons.Filled.Lyrics, null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Lyrics")
-                }
-                TextButton({ queue = true }) {
-                    Icon(Icons.AutoMirrored.Filled.QueueMusic, null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Up next · ${state.queue.size}")
+            Box {
+                GlassIconButton(Icons.Filled.MoreHoriz, "Playback options", size = 40.dp) { options = true }
+                DropdownMenu(options, onDismissRequest = { options = false }) {
+                    DropdownMenuItem(text = { Text("Jam") }, leadingIcon = { Icon(Icons.Filled.Groups, null) },
+                        onClick = { options = false; model.showJam() })
+                    DropdownMenuItem(text = { Text("Speed and pitch") }, leadingIcon = { Icon(Icons.Filled.Speed, null) },
+                        onClick = { options = false; controls = AudioControls.SPEED })
+                    DropdownMenuItem(text = { Text("Equalizer") }, leadingIcon = { Icon(Icons.Filled.Equalizer, null) },
+                        onClick = { options = false; controls = AudioControls.EQUALIZER })
                 }
             }
         }
+        Spacer(Modifier.weight(1f))
+        Cover(song,
+            Modifier.widthIn(max = 440.dp).fillMaxWidth().aspectRatio(1f)
+                .sharedCover(song.mediaId)
+                .graphicsLayer {
+                    scaleX = coverScale; scaleY = coverScale
+                    translationX = swipeShown
+                    rotationZ = swipeShown / 60f
+                    alpha = 1f - (kotlin.math.abs(swipeShown) / 1400f).coerceAtMost(0.4f)
+                }
+                .shadow(36.dp, Shapes.card, ambientColor = Color.Black, spotColor = Color.Black)
+                // Swipe the cover sideways to skip.
+                .pointerInput(song.mediaId) {
+                    val threshold = with(density) { 96.dp.toPx() }
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (swipe < -threshold) { tick(); model.next() }
+                            else if (swipe > threshold) { tick(); model.previous() }
+                            swipe = 0f
+                        },
+                        onDragCancel = { swipe = 0f },
+                    ) { change, delta -> change.consume(); swipe += delta }
+                },
+            Shapes.card)
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(song.mediaMetadata.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.headlineSmall, color = glass.ink)
+                Text(song.mediaMetadata.artist?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium, color = glass.inkDim)
+            }
+            GlassIconButton(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                if (liked) "Unlike" else "Like", size = 44.dp, enabled = !saving && !reading,
+                tint = if (liked) glass.glow else null) {
+                saving = true
+                tick()
+                scope.launch {
+                    try {
+                        val wanted = !liked
+                        model.like(id, wanted)
+                        liked = wanted
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { model.messages.emit(e.readableMessage()) }
+                    finally { saving = false }
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        val duration = state.duration
+        ThinSlider(
+            fraction = if (duration > 0) (drag ?: position.toFloat()) / duration else 0f,
+            enabled = duration > 0,
+            onScrub = { model.scrub(song.mediaId, it) },
+            onSeek = { drag = it * duration },
+            onSeekEnd = { f ->
+                position = (f * duration).toLong()
+                model.seek(position)
+                drag = null
+            },
+        )
+        Row(Modifier.fillMaxWidth()) {
+            val times = MaterialTheme.typography.labelMedium
+            Text(time(drag?.toLong() ?: position), style = times, color = glass.inkDim)
+            Spacer(Modifier.weight(1f))
+            Text("-" + time((duration - (drag?.toLong() ?: position)).coerceAtLeast(0)), style = times, color = glass.inkDim)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            ModeButton(Icons.Filled.Shuffle, if (state.shuffled) "Shuffle on" else "Shuffle off", state.shuffled) { model.shuffle() }
+            PlayerButton(Icons.Filled.SkipPrevious, "Previous", size = 40.dp, tint = glass.ink) { tick(); model.previous() }
+            Box(
+                Modifier.size(78.dp).shadow(24.dp, CircleShape, ambientColor = glass.glow, spotColor = glass.glow)
+                    .clip(CircleShape).background(Color.White)
+                    .pressable(haptic = true) { model.toggle() }
+                    .semantics { contentDescription = if (state.playing) "Pause" else if (state.failed) "Retry" else "Play" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, Modifier.size(42.dp), tint = Color(0xFF120A0A))
+            }
+            PlayerButton(Icons.Filled.SkipNext, "Next", size = 40.dp, tint = glass.ink) { tick(); model.next() }
+            ModeButton(
+                if (state.repeat == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                when (state.repeat) {
+                    Player.REPEAT_MODE_ALL -> "Repeat all"
+                    Player.REPEAT_MODE_ONE -> "Repeat one"
+                    else -> "Repeat off"
+                },
+                state.repeat != Player.REPEAT_MODE_OFF,
+            ) { model.repeat() }
+        }
+        Spacer(Modifier.height(18.dp))
+        // The secondary panels, on one glass pill.
+        Row(
+            Modifier.fillMaxWidth().height(52.dp).glassSurface(CircleShape).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            ToolbarItem(Icons.Filled.Lyrics, "Lyrics") { lyrics = true }
+            ToolbarItem(Icons.AutoMirrored.Filled.QueueMusic, "Up next · ${state.queue.size}") { queue = true }
+            ToolbarItem(Icons.Filled.Groups, "Jam") { model.showJam() }
+        }
+        Spacer(Modifier.height(12.dp))
     }
     controls?.let { PlaybackControls(model, it) { controls = null } }
-    if (lyrics) ModalBottomSheet(onDismissRequest = { lyrics = false }) {
+    if (lyrics) ModalBottomSheet(onDismissRequest = { lyrics = false }, containerColor = glass.raised.copy(alpha = 0.97f)) {
         val response by model.lyrics.collectAsStateWithLifecycle()
         LyricsContent(id, response, position) {
             position = it
             model.seek(it)
         }
     }
-    if (queue) ModalBottomSheet(onDismissRequest = { queue = false }) {
-        Text("Up next", Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+    if (queue) ModalBottomSheet(onDismissRequest = { queue = false }, containerColor = glass.raised.copy(alpha = 0.97f)) {
+        Text("Up next", Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp), style = MaterialTheme.typography.titleLarge,
+            color = glass.ink)
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = Dimens.gap)) {
             itemsIndexed(state.queue, key = { _, item -> item.mediaId }) { index, item ->
                 val current = index == state.index
                 Row(
                     Modifier.fillMaxWidth()
-                        .background(if (current) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                        .background(if (current) glass.fillStrong else Color.Transparent)
                         .clickable { model.jump(index) }
                         .padding(start = Dimens.gutter, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
                 ) {
-                    Cover(item, Modifier.size(Dimens.miniArt), Corners.small)
+                    Box(Modifier.size(Dimens.miniArt), contentAlignment = Alignment.Center) {
+                        Cover(item, Modifier.matchParentSize(), Shapes.small)
+                        if (current) Box(Modifier.matchParentSize().clip(Shapes.small).background(Color.Black.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center) { EqualizerBars(state.playing, color = Color.White) }
+                    }
                     SongLabel(item, Modifier.weight(1f))
                     PlayerButton(Icons.Filled.ArrowUpward, "Move up", enabled = index > 0) { model.move(index, index - 1) }
                     PlayerButton(Icons.Filled.ArrowDownward, "Move down", enabled = index < state.queue.lastIndex) { model.move(index, index + 1) }
@@ -365,4 +427,17 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
             }
         }
     }
-} }
+}
+
+@Composable
+private fun RowScope.ToolbarItem(icon: ImageVector, label: String, open: () -> Unit) {
+    val glass = LocalGlass.current
+    Row(
+        Modifier.weight(1f).fillMaxHeight().clip(CircleShape).pressable(onClick = open),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, null, Modifier.size(18.dp), tint = glass.ink)
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = glass.ink, maxLines = 1)
+    }
+}

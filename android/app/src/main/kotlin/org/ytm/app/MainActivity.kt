@@ -20,6 +20,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import org.ytm.app.core.Motion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -131,6 +140,7 @@ private enum class Tab(val route: String, val title: String) {
     LIBRARY("library", "Library"),
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun App(music: MusicRepository, invitation: String?, consumed: () -> Unit) {
     val model: PlayerModel = viewModel()
@@ -198,8 +208,9 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
                 TabItem(Tab.LIBRARY.route, Tab.LIBRARY.title, Icons.Outlined.LibraryMusic, Icons.Filled.LibraryMusic),
             )
         }
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SharedTransitionLayout(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             CompositionLocalProvider(
+                LocalSharedTransition provides this,
                 LocalHazeState provides haze,
                 LocalChromePadding provides PaddingValues(top = top, bottom = if (immersive) 0.dp else bars),
             ) {
@@ -209,7 +220,16 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
                 Box(Modifier.fillMaxSize().hazeSource(haze)) {
                     NavHost(nav, startDestination = Tab.HOME.route) {
                         composable("downloads") { Inset { DownloadsScreen(music, downloads, model) { nav.popBackStack() } } }
-                        composable("playing") { PlayerScreen(model) { nav.popBackStack() } }
+                        composable(
+                            "playing",
+                            // The player rises from the mini player and sinks back into it.
+                            enterTransition = { slideInVertically(tween(Motion.STANDARD, easing = Motion.easeOut)) { it / 3 } + fadeIn(tween(Motion.QUICK)) },
+                            exitTransition = { fadeOut(tween(Motion.QUICK)) },
+                            popEnterTransition = { fadeIn(tween(Motion.QUICK)) },
+                            popExitTransition = { slideOutVertically(tween(Motion.STANDARD, easing = Motion.easeOut)) { it / 3 } + fadeOut(tween(Motion.STANDARD)) },
+                        ) {
+                            CompositionLocalProvider(LocalCoverAnimation provides this) { PlayerScreen(model) { nav.popBackStack() } }
+                        }
                         composable(Tab.HOME.route) { HomeScreen(music, ::target) { AccountButton(music) { nav.navigate("settings") } } }
                         composable(Tab.SEARCH.route) { SearchScreen(music, ::target) { nav.navigate("recognize") } }
                         composable(Tab.LIBRARY.route) {
@@ -233,7 +253,9 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
                         }
                     }
                 }
-                if (!immersive) {
+                AnimatedVisibility(!immersive, Modifier.fillMaxSize(), enter = fadeIn(tween(Motion.STANDARD)), exit = fadeOut(tween(Motion.QUICK))) {
+                  CompositionLocalProvider(LocalCoverAnimation provides this) {
+                  Box(Modifier.fillMaxSize()) {
                     TopEdgeBlur(Modifier.align(Alignment.TopCenter))
                     BottomScrim(bars + 24.dp, Modifier.align(Alignment.BottomCenter))
                     Column(
@@ -253,7 +275,10 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
                             }
                         }
                     }
-                } else {
+                  }
+                  }
+                }
+                if (immersive) Box(Modifier.fillMaxSize()) {
                     SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                 }
             }
