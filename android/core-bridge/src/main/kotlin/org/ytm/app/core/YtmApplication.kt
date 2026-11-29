@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import uniffi.ytm_ffi.ScrobbleAccounts
 import uniffi.ytm_ffi.ClientConfig
 import uniffi.ytm_ffi.ClientEvent
 import uniffi.ytm_ffi.ClientEvents
@@ -49,6 +50,16 @@ class YtmApplication : Application() {
 class MusicRepository internal constructor(private val application: Application) {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings = PlaybackSettings(application, applicationScope)
+    val equalizerBands = MutableStateFlow<List<EqualizerBand>>(emptyList())
+    var scrubbingMediaId: String? = null
+
+    private val integrations = MutableStateFlow<ScrobbleAccounts?>(null)
+    val scrobbleAccounts = integrations.asStateFlow()
+
+    suspend fun refreshScrobbleAccounts() {
+        integrations.value = client().scrobbleAccounts()
+    }
+
     private val openMutex = Mutex()
     @Volatile private var opened: YtmClient? = null
 

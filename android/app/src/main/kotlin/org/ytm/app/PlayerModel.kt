@@ -41,6 +41,13 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     private val lyricsState = MutableStateFlow<Pair<String, LoadState<Lyrics?>>?>(null)
     val lyrics = lyricsState.asStateFlow()
 
+    val settings = music.settings
+    val equalizerBands = music.equalizerBands.asStateFlow()
+    fun scrub(mediaId: String, active: Boolean) {
+        if (active) music.scrubbingMediaId = mediaId
+        else if (music.scrubbingMediaId == mediaId) music.scrubbingMediaId = null
+    }
+
     fun position() = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
 
     private val listener = object : Player.Listener {
