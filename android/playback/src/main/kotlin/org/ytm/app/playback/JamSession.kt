@@ -275,8 +275,16 @@ internal class JamSession(
                 if (engine.playbackState == Player.STATE_IDLE) engine.prepare()
                 engine.play()
             }
-            JamAction.Skip -> engine.seekToNextMediaItem()
-            JamAction.Previous -> engine.seekToPrevious()
+            JamAction.Skip -> if (engine.hasNextMediaItem()) {
+                engine.seekToNextMediaItem()
+                engine.play()
+            }
+            JamAction.Previous -> if (engine.currentPosition > 3_000) {
+                engine.seekTo(0)
+            } else if (engine.currentMediaItemIndex > 0) {
+                engine.seekToDefaultPosition(engine.currentMediaItemIndex - 1)
+                engine.play()
+            }
             is JamAction.Seek -> engine.seekTo(action.ms.toLong().coerceAtLeast(0))
             is JamAction.Jump -> {
                 val i = sentFrom + action.index.toLong()
