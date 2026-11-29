@@ -407,3 +407,24 @@ async fn recorded_player_download_is_tagged_and_published() {
             .is_some_and(|x| x == "part")
     }));
 }
+
+#[tokio::test]
+async fn recognition_of_silence_does_not_contact_shazam() {
+    let (_profile, client) = open_client().await;
+    assert!(
+        client
+            .recognize(48_000, vec![0; 48_000 * 2])
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn spotify_library_requires_the_spotify_session() {
+    let (_profile, client) = open_client().await;
+    assert!(matches!(
+        client.spotify_playlists().await,
+        Err(YtmError::SignInRequired)
+    ));
+}
