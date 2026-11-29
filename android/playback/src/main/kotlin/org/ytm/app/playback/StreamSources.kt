@@ -1,6 +1,7 @@
 package org.ytm.app.playback
 
 import android.net.Uri
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
@@ -19,6 +20,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import org.ytm.app.core.MusicRepository
+import org.ytm.app.core.DownloadRepository
 import uniffi.ytm_ffi.StreamInfo
 import uniffi.ytm_ffi.StreamQuality
 import uniffi.ytm_ffi.StreamSource
@@ -30,6 +32,11 @@ internal class RefreshStream : IOException("The stream address changed")
 internal class Streams(private val music: MusicRepository) {
     private data class Entry(val network: Long, val account: Long, val quality: StreamQuality, val info: StreamInfo)
     private val entries = LruCache<String, Entry>(12)
+    private data class Local(val loudness: Float?)
+    private val local = LruCache<String, Local>(12)
+
+    fun useLocal(id: String, loudness: Float?) { local.put(id, Local(loudness)) }
+
     private val locks = Array(16) { Mutex() }
 
     private fun current(id: String): StreamInfo? = entries.get(id)?.takeIf {
@@ -38,9 +45,13 @@ internal class Streams(private val music: MusicRepository) {
             (it.info.expiresAtMs?.toLong() ?: Long.MAX_VALUE) > System.currentTimeMillis() + 60_000
     }?.info
 
-    fun loudness(id: String) = entries.get(id)?.info?.loudnessDb
+    fun loudness(id: String): Float? {
+        val saved = local.get(id)
+        return if (saved != null) saved.loudness else entries.get(id)?.info?.loudnessDb
+    }
 
     suspend fun get(id: String): StreamInfo = locks[id.hashCode() and 15].withLock {
+        local.remove(id)
         current(id) ?: run {
             val network = music.networkRevision.value
             val account = music.accountRevision.value
@@ -54,7 +65,8 @@ internal class Streams(private val music: MusicRepository) {
     }
 }
 
-internal class SongSources(private val streams: Streams) : MediaSource.Factory {
+internal class SongSources(context: Context, private val downloads: DownloadRepository, private val streams: Streams) : MediaSource.Factory {
+    private val localFiles = DefaultDataSource.Factory(context)
     private val http = OkHttpDataSource.Factory(OkHttpClient())
     private val retry = object : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
@@ -67,6 +79,13 @@ internal class SongSources(private val streams: Streams) : MediaSource.Factory {
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource = LazySong(mediaItem) {
         val id = mediaItem.videoId
+        val saved = downloads.local(id)
+        val uri = saved?.uri
+        if (uri != null) {
+            streams.useLocal(id, saved.loudness)
+            return@LazySong ProgressiveMediaSource.Factory(localFiles)
+                .createMediaSource(mediaItem.buildUpon().setUri(uri).build())
+        }
         val initial = streams.get(id)
         val hls = initial.source is StreamSource.Hls
         val data = DataSource.Factory {

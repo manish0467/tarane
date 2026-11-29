@@ -1,6 +1,7 @@
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
 }
 android {
     namespace = "org.ytm.app.core"
@@ -42,6 +43,9 @@ for (variant in listOf("debug", "release")) {
 }
 
 dependencies {
+    implementation("androidx.room:room-runtime:2.7.0")
+    ksp("androidx.room:room-compiler:2.7.0")
+    implementation("androidx.work:work-runtime:2.12.0")
     implementation("androidx.activity:activity:1.12.2")
     implementation("androidx.datastore:datastore-preferences:1.3.0")
     api("androidx.core:core:1.19.1")

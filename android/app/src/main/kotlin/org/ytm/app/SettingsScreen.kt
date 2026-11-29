@@ -1,5 +1,10 @@
 package org.ytm.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -7,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -32,6 +39,12 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
         }
     }
 
+    val context = LocalContext.current
+    val sharedAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) change { music.settings.sharedDownloads(true) }
+        else message = "Storage access is required to share downloads on this Android version."
+    }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TextButton(onClick = close) { Text("Back") }
         ScreenHeading("Settings")
@@ -39,6 +52,14 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
         if (settings == null) {
             LoadingRow()
         } else {
+            SettingSwitch("Wi-Fi only downloads", settings.wifiDownloads) { change { music.settings.wifiDownloads(it) } }
+            SettingSwitch("Save downloads to shared music", settings.sharedDownloads) { enabled ->
+                val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
+                if (enabled && Build.VERSION.SDK_INT < 29 &&
+                    ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
+                    sharedAccess.launch(permission)
+                } else change { music.settings.sharedDownloads(enabled) }
+            }
             SettingSwitch("High stream quality", settings.quality == StreamQuality.HIGH) { change { music.settings.quality(it) } }
             SettingSwitch("Hide explicit songs", settings.hideExplicit) { change { music.settings.explicit(it) } }
             SettingSwitch("Show podcasts", settings.podcasts) { change { music.settings.podcasts(it) } }

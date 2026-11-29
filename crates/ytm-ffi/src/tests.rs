@@ -318,3 +318,92 @@ fn hls_manifest_expiry_and_metadata() {
     assert_eq!(info.itag, Some(234));
     assert_eq!(info.mime.as_deref(), Some("application/vnd.apple.mpegurl"));
 }
+
+type ProgressLog = Arc<std::sync::Mutex<Vec<(u64, Option<u64>)>>>;
+
+struct Progress(ProgressLog);
+
+impl DownloadProgress for Progress {
+    fn progress(&self, done: u64, total: Option<u64>) {
+        self.0.lock().unwrap().push((done, total));
+    }
+}
+
+#[tokio::test]
+async fn recorded_player_download_is_tagged_and_published() {
+    // Same minimal collection of MP4 atoms as the desktop tagging test.
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use ytm_core::{downloads, model};
+
+    let mut mvhd = [&b"\0\0\0\x6cmvhd"[..], &[0; 100]].concat();
+    mvhd[20..24].copy_from_slice(&1000u32.to_be_bytes());
+    let audio = [
+        &b"\0\0\0\x14ftypdash\0\0\0\0M4A "[..],
+        b"\0\0\0\x74moov",
+        &mvhd,
+        b"\0\0\0\x08mdat",
+    ]
+    .concat();
+    let size = audio.len();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/audio", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = [0; 4096];
+        assert!(socket.read(&mut request).await.unwrap() > 0);
+        socket
+            .write_all(
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            )
+            .await
+            .unwrap();
+        socket.write_all(&audio).await.unwrap();
+    });
+    let (profile, client) = replay(move |endpoint, _| {
+        assert_eq!(endpoint, "visionos/player");
+        json!({"streamingData": {"adaptiveFormats": [{
+            "itag": 140, "url": url, "contentLength": size.to_string(), "loudnessDb": -2.0
+        }]}})
+    })
+    .await;
+    let path = profile.0.join("track.m4a");
+    let track = model::Track {
+        id: "JH398xAYpZA".into(),
+        title: "Track title".into(),
+        artists: vec![model::Link {
+            name: "Artist name".into(),
+            id: None,
+        }],
+        album: Some(model::Link {
+            name: "Album name".into(),
+            id: None,
+        }),
+        ..Default::default()
+    };
+    let data = Arc::new(std::sync::Mutex::new(vec![]));
+    let info = client
+        .download_track(
+            track.into(),
+            path.to_string_lossy().into(),
+            Box::new(Progress(data.clone())),
+        )
+        .await
+        .unwrap();
+    server.await.unwrap();
+    assert_eq!(info.loudness_db, Some(-2.0));
+    let track = downloads::from_tags("JH398xAYpZA", &path);
+    assert_eq!(track.title, "Track title");
+    assert_eq!(track.artist_line(), "Artist name");
+    assert_eq!(track.album.unwrap().name, "Album name");
+    assert_eq!(
+        data.lock().unwrap().last(),
+        Some(&(size as u64, Some(size as u64)))
+    );
+    assert!(!std::fs::read_dir(&profile.0).unwrap().any(|file| {
+        file.unwrap()
+            .path()
+            .extension()
+            .is_some_and(|x| x == "part")
+    }));
+}

@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +51,14 @@ class YtmApplication : Application() {
 class MusicRepository internal constructor(private val application: Application) {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings = PlaybackSettings(application, applicationScope)
+    val downloads by lazy { DownloadRepository(application, settings) }
+    init {
+        applicationScope.launch(Dispatchers.IO) {
+            try { downloads.recover() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { Log.w("YtmApp", "Could not resume downloads: ${e.javaClass.simpleName}") }
+        }
+    }
     val equalizerBands = MutableStateFlow<List<EqualizerBand>>(emptyList())
     var scrubbingMediaId: String? = null
 

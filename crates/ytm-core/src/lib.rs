@@ -1,6 +1,7 @@
 //! Shared YouTube Music client and platform services.
 
 pub mod downloads;
+pub mod hls_audio;
 pub mod i18n;
 pub mod innertube;
 pub mod jam;

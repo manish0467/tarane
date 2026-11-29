@@ -31,6 +31,8 @@ import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
 import org.ytm.app.core.SectionTitle
 import org.ytm.app.core.LocalHideExplicit
+import org.ytm.app.core.LocalSongActions
+import org.ytm.app.core.LocalDownloadNotificationPermission
 import org.ytm.app.core.visibleSongIndices
 import org.ytm.app.core.TrackRow
 import org.ytm.app.core.load
@@ -170,6 +172,8 @@ fun CollectionScreen(
 ) {
     val model = viewModel(key = "${kind.name}:$id") { CollectionViewModel(music, kind, id) }
     val hideExplicit = LocalHideExplicit.current
+    val actions = LocalSongActions.current
+    val requestNotifications = LocalDownloadNotificationPermission.current
     val state by model.state.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
         when (val result = state.content) {
@@ -183,6 +187,12 @@ fun CollectionScreen(
                             Artwork(details.thumbs, Modifier.padding(start = 20.dp).size(180.dp), round = kind == CollectionKind.ARTIST)
                         }
                         ScreenHeading(details.title, details.subtitle)
+                        if (kind != CollectionKind.ARTIST && (details.tracks.isNotEmpty() || state.hasMore)) {
+                            TextButton(onClick = {
+                                requestNotifications()
+                                actions.download(details.tracks, id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore })
+                            }) { Text(if (kind == CollectionKind.ALBUM) "Download album" else "Download playlist") }
+                        }
                         details.description?.takeIf(String::isNotBlank)?.let { MessageRow(it) }
                     }
                 }

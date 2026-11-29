@@ -42,7 +42,7 @@ private class LibraryViewModel(private val music: MusicRepository) : ViewModel()
 }
 
 @Composable
-fun LibraryScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
+fun LibraryScreen(music: MusicRepository, onTarget: (Target) -> Unit, openDownloads: () -> Unit) {
     val model = viewModel { LibraryViewModel(music) }
     val state by model.state.collectAsStateWithLifecycle()
     val account by music.accountRevision.collectAsStateWithLifecycle()
@@ -52,6 +52,7 @@ fun LibraryScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
     selected?.let { card -> PlaylistManagementDialog(music, card) { selected = null } }
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
         item { ScreenHeading("Library") }
+        item { TextButton(onClick = openDownloads) { Text("Downloads") } }
         when (val result = state) {
             LoadState.Loading -> item { LoadingRow() }
             is LoadState.Failed -> item { MessageRow(result.message, model::refresh) }

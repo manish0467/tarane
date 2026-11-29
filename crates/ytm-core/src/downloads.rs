@@ -122,3 +122,6 @@ pub fn write_lyrics(audio: &Path, want: Option<String>) {
         log::warn!("couldn't tag the lyrics of {}: {e:#}", audio.display());
     }
 }
+
+mod transfer;
+pub use transfer::{IncompleteAudio, fetch};
