@@ -1,7 +1,32 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val workspaceManifest = rootProject.layout.projectDirectory.file("../Cargo.toml")
+val workspacePackage = providers.fileContents(workspaceManifest).asText.get()
+    .substringAfter("[workspace.package]", "").substringBefore("\n[")
+val releaseVersion = checkNotNull(Regex("""(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$""")
+    .find(workspacePackage)) { "Expected a major.minor.patch workspace version in Cargo.toml" }.groupValues[1]
+val (major, minor, patch) = releaseVersion.split('.').map(String::toLong)
+require(major in 0..2100 && minor in 0..999 && patch in 0..999)
+val releaseCode = major * 1_000_000 + minor * 1_000 + patch
+require(releaseCode in 1..2_100_000_000)
+
+val localSigning = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+val signingKeys = listOf("ANDROID_KEYSTORE_PATH", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD")
+val signingEnvironment = signingKeys.map { providers.environmentVariable(it).orNull }
+val releaseSigning = if (signingEnvironment.any { it != null }) signingEnvironment
+    else signingKeys.map(localSigning::getProperty)
+val hasReleaseKey = releaseSigning.any { it != null }
+if (hasReleaseKey) {
+    require(releaseSigning.all { !it.isNullOrBlank() }) { "Set all four Android signing settings or omit them for local debug signing." }
+}
+
 android {
     namespace = "org.ytm.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -10,9 +35,47 @@ android {
         applicationId = "org.ytm.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        versionCode = releaseCode.toInt()
+        versionName = releaseVersion
+    }
+    signingConfigs {
+        if (hasReleaseKey) create("distribution") {
+            storeFile = rootProject.file(checkNotNull(releaseSigning[0]))
+            storePassword = releaseSigning[1]
+            keyAlias = releaseSigning[2]
+            keyPassword = releaseSigning[3]
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "distribution" else "debug")
+        }
+    }
+    packaging {
+        // JNA also ships ABIs for which the Rust bridge has no library.
+        jniLibs.excludes.addAll(listOf("lib/armeabi/**", "lib/mips/**", "lib/mips64/**", "lib/x86/**"))
+    }
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        // Debug CI still installs only the two original Rust targets and produces app-debug.apk.
+        variant.packaging.jniLibs.excludes.add("lib/armeabi-v7a/**")
+        variant.outputs.forEach { output ->
+            if (output.filters.isEmpty()) output.outputFileName.set("app-debug.apk")
+            else output.enabled.set(false)
+        }
     }
 }
 dependencies {

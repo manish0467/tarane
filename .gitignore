@@ -11,3 +11,6 @@ server/node_modules/
 .playwright-cli/
 target-bisect/
 result
+*.jks
+*.keystore
+*.p12
