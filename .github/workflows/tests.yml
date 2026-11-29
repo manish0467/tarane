@@ -50,6 +50,12 @@ jobs:
         if: runner.os == 'Linux'
         run: bash .github/scripts/nightly-version.test.sh
 
+      # The release builds only the desktop crate, without the features the other
+      # workspace crates turn on for shared dependencies during `cargo test`.
+      - name: Check the desktop crate alone
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo check --locked -p ytm-desktop
+
       # Also when a test failed, so one run shows both.
       - name: Clippy
         if: ${{ !cancelled() }}
