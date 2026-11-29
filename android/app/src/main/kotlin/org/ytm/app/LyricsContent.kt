@@ -13,6 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.sp
 import org.ytm.app.core.Dimens
+import org.ytm.app.core.share
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.TransformOrigin
@@ -36,6 +38,7 @@ internal fun LyricsContent(
     videoId: String,
     response: Pair<String, LoadState<Lyrics?>>?,
     position: Long,
+    song: String = "",
     seek: (Long) -> Unit,
 ) {
     val state = response?.takeIf { it.first == videoId }?.second ?: LoadState.Loading
@@ -45,14 +48,16 @@ internal fun LyricsContent(
         is LoadState.Ready -> {
             val lyrics = state.value
             if (lyrics == null) MessageRow("No lyrics for this song.")
-            else key(videoId) { LyricsLines(lyrics, position, seek) }
+            else key(videoId) { LyricsLines(lyrics, position, song, seek) }
         }
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun LyricsLines(lyrics: Lyrics, position: Long, seek: (Long) -> Unit) {
+private fun LyricsLines(lyrics: Lyrics, position: Long, song: String, seek: (Long) -> Unit) {
     val glass = LocalGlass.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val list = rememberLazyListState()
     val lines = remember(lyrics) { lyrics.lines.sortedBy { it.startMs } }
     val index = lines.indexOfLast { it.startMs.toLong() <= position }
@@ -97,7 +102,11 @@ private fun LyricsLines(lyrics: Lyrics, position: Long, seek: (Long) -> Unit) {
                 modifier = Modifier.fillMaxWidth().semantics { selected = i == active }
                     .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0.5f) }
                     .then(if (soft) Modifier.blur((distance.coerceAtMost(3) * 0.6f).dp) else Modifier)
-                    .clickable { seek(entry.startMs.toLong()) }.padding(vertical = 12.dp),
+                    // Tap to jump there; hold to share the line.
+                    .combinedClickable(
+                        onClick = { seek(entry.startMs.toLong()) },
+                        onLongClick = { share(context, song.ifBlank { "Lyrics" }, "“${entry.text}”" + if (song.isNotBlank()) " — $song" else "") },
+                    ).padding(vertical = 12.dp),
             )
         }
         item { Spacer(Modifier.height(360.dp)) }

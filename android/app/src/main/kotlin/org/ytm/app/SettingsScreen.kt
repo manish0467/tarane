@@ -25,6 +25,9 @@ import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
 import org.ytm.app.account.AccountSection
 import org.ytm.app.core.Dimens
+import org.ytm.app.search.clearSearchHistory
+import coil.imageLoader
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.ui.graphics.Color
@@ -50,6 +53,7 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
     val values by music.settings.values.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
+    var licences by remember { mutableStateOf(false) }
 
     fun change(action: suspend () -> Unit) {
         scope.launch {
@@ -101,8 +105,43 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 }
             }
             SettingsGroup("Scrobbling") { ScrobbleSettings(music, settings) }
+            SettingsGroup("Storage") {
+                SettingAction("Clear search history", "Forget the searches kept on this phone") {
+                    change { clearSearchHistory(context); message = "Search history cleared." }
+                }
+                SettingAction("Clear image cache", "Covers download again as you browse") {
+                    change {
+                        @OptIn(coil.annotation.ExperimentalCoilApi::class)
+                        context.imageLoader.let { loader -> loader.memoryCache?.clear(); loader.diskCache?.clear() }
+                        message = "Image cache cleared."
+                    }
+                }
+            }
+            SettingsGroup("About") {
+                val version = remember(context) {
+                    runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+                }
+                SettingAction("ytm-rs for Android", "Version $version · GPL-3.0") {}
+                SettingAction("Licences", "Inter typeface: SIL Open Font License 1.1") { licences = true }
+            }
         }
-        message?.let { Text(it, Modifier.padding(horizontal = 20.dp)) }
+        message?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = LocalGlass.current.inkDim) }
+    }
+    if (licences) {
+        val context = LocalContext.current
+        val text = remember { runCatching { context.assets.open("licenses/Inter-OFL.txt").bufferedReader().readText() }.getOrDefault("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { licences = false },
+            title = { Text("Licences") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("ytm-rs is free software under the GNU General Public License v3.0. " +
+                        "Parts of the player's design follow BitChord (GPL-3.0).\n\nInter", style = MaterialTheme.typography.bodyMedium)
+                    Text(text, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { licences = false }) { Text("Close") } },
+        )
     }
 }
 
@@ -127,5 +166,15 @@ internal fun SettingSwitch(title: String, checked: Boolean, enabled: Boolean = t
                 checkedTrackColor = glass.glow, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
                 uncheckedTrackColor = glass.fillStrong, uncheckedThumbColor = glass.inkDim, uncheckedBorderColor = glass.hairlineStrong,
             ))
+    }
+}
+
+/** A settings row that does something when tapped. */
+@Composable
+internal fun SettingAction(title: String, subtitle: String? = null, action: () -> Unit) {
+    val glass = LocalGlass.current
+    Column(Modifier.fillMaxWidth().clickable(onClick = action).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = glass.ink)
+        subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = glass.inkDim) }
     }
 }

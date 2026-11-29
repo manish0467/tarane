@@ -452,7 +452,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                         tint = if (liked) glass.glow else null, onClick = like)
                 }
                 Box(Modifier.weight(1f).fillMaxWidth().fadeEdges()) {
-                    if (shown == PlayerMode.LYRICS) LyricsContent(id, response, position) {
+                    if (shown == PlayerMode.LYRICS) LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty()) {
                         position = it
                         model.seek(it)
                     } else InlineQueue(model, state)
@@ -543,7 +543,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                 }
                 val response by model.lyrics.collectAsStateWithLifecycle()
                 Box(Modifier.weight(1f).fadeEdges()) {
-                    LyricsContent(id, response, position) {
+                    LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty()) {
                         position = it
                         model.seek(it)
                     }

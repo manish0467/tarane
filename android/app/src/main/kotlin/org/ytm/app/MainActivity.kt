@@ -103,8 +103,13 @@ import uniffi.ytm_ffi.Target
 class MainActivity : ComponentActivity() {
     private var invitation by mutableStateOf<String?>(null)
 
+    /** A launcher shortcut's destination (search, library, recognize), until the app has gone there. */
+    private var shortcut by mutableStateOf<String?>(null)
+
     private fun readInvitation(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) invitation = intent.dataString?.let(::jamCode)
+        if (intent?.action != Intent.ACTION_VIEW) return
+        if (intent.data?.scheme == "ytm-app") shortcut = intent.data?.host
+        else invitation = intent.dataString?.let(::jamCode)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -133,7 +138,7 @@ class MainActivity : ComponentActivity() {
                     LocalNowPlayingId provides state.current?.mediaId?.substringBefore('/'),
                     LocalNowPlayingActive provides state.playing,
                 ) {
-                    App(music, invitation) { invitation = null }
+                    App(music, invitation, shortcut, { shortcut = null }) { invitation = null }
                 }
             }
         }
@@ -148,7 +153,13 @@ private enum class Tab(val route: String, val title: String) {
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun App(music: MusicRepository, invitation: String?, consumed: () -> Unit) {
+private fun App(
+    music: MusicRepository,
+    invitation: String?,
+    shortcut: String?,
+    shortcutTaken: () -> Unit,
+    consumed: () -> Unit,
+) {
     val model: PlayerModel = viewModel()
     val jamSheet by model.jamSheet.collectAsStateWithLifecycle()
     LaunchedEffect(invitation) {
@@ -161,6 +172,16 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
     var selected by rememberSaveable { mutableStateOf(Tab.HOME.route) }
     LaunchedEffect(route) {
         if (Tab.entries.any { it.route == route }) selected = route.orEmpty()
+    }
+
+    LaunchedEffect(shortcut) {
+        when (shortcut) {
+            "search" -> nav.navigate(Tab.SEARCH.route) { launchSingleTop = true }
+            "library" -> nav.navigate(Tab.LIBRARY.route) { launchSingleTop = true }
+            "recognize" -> nav.navigate("recognize") { launchSingleTop = true }
+            else -> return@LaunchedEffect
+        }
+        shortcutTaken()
     }
 
     val snackbars = remember { SnackbarHostState() }

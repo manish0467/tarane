@@ -15,13 +15,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import org.ytm.app.core.Dimens
+import org.ytm.app.core.LocalChromePadding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.padding
 import org.ytm.app.core.GlassChip
 import org.ytm.app.core.LocalGlass
 import org.ytm.app.core.QuickPicksGrid
 import org.ytm.app.core.SkeletonRows
 import org.ytm.app.core.SkeletonShelf
 import org.ytm.app.core.grain
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -64,6 +70,8 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
     val state = mutable.asStateFlow()
     private var request: Job? = null
     private var filter: String? = null
+    /** Recently played songs for "Jump back in"; empty when signed out or unavailable. */
+    val recent = MutableStateFlow<List<uniffi.ytm_ffi.Track>>(emptyList())
 
     init {
         viewModelScope.launch {
@@ -78,6 +86,11 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
         request = viewModelScope.launch {
             mutable.value = HomeState(content = load { music.client().home(params) })
         }
+        // Only on the unfiltered feed: a mood chip asks for that mood, not for what you played.
+        if (params == null) viewModelScope.launch {
+            recent.value = (load { music.client().history() } as? LoadState.Ready)?.value
+                .orEmpty().distinctBy { it.id }.take(12)
+        } else recent.value = emptyList()
     }
 
     fun more() {
@@ -109,6 +122,7 @@ private fun greeting(): String = when (java.time.LocalTime.now().hour) {
     else -> "Good night"
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction: (@Composable () -> Unit)? = null) {
     val model = viewModel { HomeViewModel(music) }
@@ -117,6 +131,9 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction:
     val glass = LocalGlass.current
     val list = rememberLazyListState()
     val loaded = (state.content as? LoadState.Ready)?.value
+    val recent by model.recent.collectAsStateWithLifecycle()
+    val pull = rememberPullToRefreshState()
+    val top = LocalChromePadding.current.calculateTopPadding()
     LoadMoreWhenNearEnd(list, enabled = loaded?.continuation != null && !state.paging && state.pageError == null, load = model::more)
     Box(Modifier.fillMaxSize()) {
         // The website's hero glow, in the playing song's colour, scrolling away with the page.
@@ -143,6 +160,15 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction:
                 }
                 .grain(0.12f),
         )
+        PullToRefreshBox(
+            isRefreshing = state.content == LoadState.Loading,
+            onRefresh = { model.refresh() },
+            state = pull,
+            indicator = {
+                PullToRefreshDefaults.Indicator(pull, state.content == LoadState.Loading,
+                    Modifier.align(Alignment.TopCenter).padding(top = top))
+            },
+        ) {
         LazyColumn(state = list, contentPadding = chromePadding()) {
             item { ScreenHeading(greeting(), action = headerAction) }
             when (val result = state.content) {
@@ -160,6 +186,7 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction:
                             }
                         }
                     }
+                    if (recent.size >= 4) item { QuickPicksGrid("Jump back in", recent, rows = 2) }
                     if (page.shelves.isEmpty()) item { MessageRow("No music to show here yet.") }
                     page.shelves.forEach { shelf ->
                         when (val kind = shelf.kind) {
@@ -175,6 +202,7 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction:
                     else if (state.pageError != null) item { MessageRow(state.pageError.orEmpty(), model::more) }
                 }
             }
+        }
         }
     }
 }

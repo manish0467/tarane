@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.CallMade
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -197,6 +198,12 @@ fun SearchScreen(
         keyboard?.hide()
         model.search(text)
     }
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            ?.takeIf { it.isNotBlank() }?.let { spoken -> model.edit(spoken); submit(spoken) }
+    }
     // Back from results returns to the search box rather than leaving the tab.
     BackHandler(enabled = state.results != null) { model.backToQuery() }
     // An empty search page is for typing: put the cursor in the box.
@@ -215,7 +222,14 @@ fun SearchScreen(
                         if (state.query.isNotEmpty()) IconButton(onClick = { model.edit(""); focus.requestFocus() }) {
                             Icon(Icons.Filled.Close, contentDescription = "Clear search")
                         }
-                        IconButton(onClick = recognize) { Icon(Icons.Filled.Mic, contentDescription = "Recognize a song") }
+                        // Speak the search; Android's own speech recognizer fills in the box and searches.
+                        IconButton(onClick = {
+                            val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search YouTube Music")
+                            runCatching { voice.launch(intent) }
+                        }) { Icon(Icons.Filled.Mic, contentDescription = "Search by voice") }
+                        IconButton(onClick = recognize) { Icon(Icons.Filled.GraphicEq, contentDescription = "Recognize a song playing nearby") }
                     }
                 },
                 singleLine = true,

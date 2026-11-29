@@ -79,7 +79,15 @@ internal fun InlineQueue(model: PlayerModel, state: Playing, modifier: Modifier 
             }
         }
         item(key = "next-heading") {
-            QueueHeading(if (upcoming.isEmpty()) "Nothing up next" else "Next in queue · ${upcoming.size}")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    QueueHeading(if (upcoming.isEmpty()) "Nothing up next" else "Next in queue · ${upcoming.size}")
+                }
+                // Clear everything after the song playing, last first so the indices hold.
+                if (upcoming.isNotEmpty()) androidx.compose.material3.TextButton(onClick = {
+                    for (i in state.queue.lastIndex downTo state.index + 1) model.remove(i)
+                }, modifier = Modifier.padding(end = 8.dp, top = 8.dp)) { Text("Clear") }
+            }
         }
         items(upcoming, key = { it.value.mediaId }) { (index, item) ->
             QueueRow(model, state, index, item, playing = false, playingNow = false)

@@ -53,6 +53,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import org.ytm.app.core.Artwork
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.LocalGlass
 import org.ytm.app.core.PillSegmentedControl
@@ -84,6 +87,7 @@ private class LibraryViewModel(private val music: MusicRepository) : ViewModel()
 /** The liked songs playlist, as the desktop opens it. */
 private const val LIKED_MUSIC = "LM"
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     music: MusicRepository,
@@ -102,6 +106,16 @@ fun LibraryScreen(
     val glass = LocalGlass.current
     if (creating) PlaylistManagementDialog(music, null) { creating = false }
     selected?.let { card -> PlaylistManagementDialog(music, card) { selected = null } }
+    val pull = rememberPullToRefreshState()
+    val top = org.ytm.app.core.LocalChromePadding.current.calculateTopPadding()
+    PullToRefreshBox(
+        isRefreshing = state == LoadState.Loading,
+        onRefresh = model::refresh,
+        state = pull,
+        indicator = {
+            PullToRefreshDefaults.Indicator(pull, state == LoadState.Loading, Modifier.align(Alignment.TopCenter).padding(top = top))
+        },
+    ) {
     LazyColumn(contentPadding = chromePadding()) {
         item { ScreenHeading("Library", action = headerAction) }
         // Shortcuts as colour tiles, two to a row.
@@ -160,6 +174,7 @@ fun LibraryScreen(
             }
         }
     }
+}
 }
 
 @Composable
