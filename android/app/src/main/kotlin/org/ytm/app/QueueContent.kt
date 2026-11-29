@@ -1,0 +1,201 @@
+package org.ytm.app
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.MediaItem
+import kotlinx.coroutines.launch
+import org.ytm.app.core.Dimens
+import org.ytm.app.core.EqualizerBars
+import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.Shapes
+import org.ytm.app.core.rememberTick
+import kotlin.math.roundToInt
+
+/** How tall a queue row is; reordering moves a row one slot per this much drag. */
+private val ROW = 64.dp
+
+/**
+ * The queue inside the player, as BitChord lays it out: what's playing, then what plays
+ * next in running order. Swipe a row left to remove it or right to play it next; hold
+ * the handle and drag to move it; tap a row to play it.
+ */
+@Composable
+internal fun InlineQueue(model: PlayerModel, state: Playing, modifier: Modifier = Modifier) {
+    val glass = LocalGlass.current
+    val list = rememberLazyListState()
+    val current = state.current
+    val upcoming = state.queue.withIndex().drop(state.index + 1)
+    LazyColumn(modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 12.dp)) {
+        if (current != null) {
+            item(key = "now-heading") { QueueHeading("Now playing") }
+            item(key = current.mediaId) {
+                QueueRow(model, state, state.index, current, playing = true, playingNow = state.playing)
+            }
+        }
+        item(key = "next-heading") {
+            QueueHeading(if (upcoming.isEmpty()) "Nothing up next" else "Next in queue · ${upcoming.size}")
+        }
+        items(upcoming, key = { it.value.mediaId }) { (index, item) ->
+            QueueRow(model, state, index, item, playing = false, playingNow = false)
+        }
+        if (upcoming.isNotEmpty()) item(key = "hint") {
+            Text("Swipe left to remove, right to play next. Hold ☰ to move.",
+                Modifier.padding(horizontal = Dimens.gutter, vertical = 14.dp),
+                style = MaterialTheme.typography.bodySmall, color = glass.inkFaint)
+        }
+    }
+}
+
+@Composable
+private fun QueueHeading(title: String) {
+    Text(title, Modifier.padding(start = Dimens.gutter, end = Dimens.gutter, top = 14.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.titleMedium, color = LocalGlass.current.ink)
+}
+
+@Composable
+private fun QueueRow(model: PlayerModel, state: Playing, index: Int, item: MediaItem, playing: Boolean, playingNow: Boolean) {
+    val glass = LocalGlass.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val tick = rememberTick()
+    val swipe = remember(item.mediaId) { Animatable(0f) }
+    // Read the live queue inside gestures that outlive a recomposition.
+    val queue by rememberUpdatedState(state.queue)
+    val playingIndex by rememberUpdatedState(state.index)
+    var lift by remember(item.mediaId) { mutableFloatStateOf(0f) }
+    fun indexNow() = queue.indexOfFirst { it.mediaId == item.mediaId }
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(ROW)
+            .graphicsLayer { translationY = lift; shadowElevation = if (lift != 0f) 12f else 0f }
+            .semantics {
+                if (!playing) customActions = listOf(
+                    CustomAccessibilityAction("Play next") { model.move(indexNow(), playingIndex + 1); true },
+                    CustomAccessibilityAction("Remove from queue") { model.remove(indexNow()); true },
+                )
+            },
+    ) {
+        val width = with(density) { maxWidth.toPx() }
+        // What the swipe reveals: play next to the right, remove to the left.
+        if (!playing && swipe.value != 0f) {
+            val right = swipe.value > 0
+            Row(
+                Modifier.fillMaxSize().background(if (right) glass.glow.copy(alpha = 0.85f) else Color(0xFFD7263D))
+                    .padding(horizontal = Dimens.gutter),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (right) Arrangement.Start else Arrangement.End,
+            ) {
+                Icon(if (right) Icons.AutoMirrored.Filled.PlaylistAdd else Icons.Filled.Delete, null, tint = Color.White)
+                Text(if (right) "  Play next" else "Remove  ", style = MaterialTheme.typography.labelLarge, color = Color.White)
+            }
+        }
+        Row(
+            Modifier.fillMaxSize()
+                .offset { IntOffset(swipe.value.roundToInt(), 0) }
+                .background(if (playing) glass.fillStrong else glass.page.copy(alpha = if (swipe.value != 0f) 1f else 0f))
+                .clickable(enabled = !playing) { model.jump(indexNow()) }
+                .then(if (playing) Modifier else Modifier.pointerInput(item.mediaId) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val past = swipe.value
+                            scope.launch {
+                                when {
+                                    past < -width * 0.35f -> { tick(); swipe.animateTo(-width, tween(160)); model.remove(indexNow()) }
+                                    past > width * 0.35f -> {
+                                        tick()
+                                        swipe.animateTo(0f, tween(200))
+                                        val from = indexNow()
+                                        if (from > playingIndex + 1) model.move(from, playingIndex + 1)
+                                    }
+                                    else -> swipe.animateTo(0f, tween(200))
+                                }
+                            }
+                        },
+                        onDragCancel = { scope.launch { swipe.animateTo(0f) } },
+                    ) { change, delta -> change.consume(); scope.launch { swipe.snapTo(swipe.value + delta) } }
+                })
+                .padding(start = Dimens.gutter, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
+        ) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Cover(item, Modifier.size(48.dp), Shapes.art)
+                if (playing) Box(Modifier.size(48.dp).clip(Shapes.art).background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center) { EqualizerBars(playingNow, color = Color.White) }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(item.mediaMetadata.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall, color = if (playing) glass.glow else glass.ink)
+                Text(item.mediaMetadata.artist?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
+            }
+            if (!playing) {
+                // Hold and drag the handle to move the song; it moves one slot per row of travel.
+                val row = with(density) { ROW.toPx() }
+                Box(
+                    Modifier.size(44.dp).pointerInput(item.mediaId) {
+                        detectDragGestures(
+                            onDragEnd = { lift = 0f },
+                            onDragCancel = { lift = 0f },
+                        ) { change, drag ->
+                            change.consume()
+                            lift += drag.y
+                            val from = indexNow()
+                            if (lift > row * 0.6f && from < queue.lastIndex) {
+                                model.move(from, from + 1); lift -= row; tick()
+                            } else if (lift < -row * 0.6f && from > playingIndex + 1) {
+                                model.move(from, from - 1); lift += row; tick()
+                            }
+                        }
+                    },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.DragHandle, "Move ${item.mediaMetadata.title}", tint = glass.inkFaint) }
+            }
+        }
+    }
+}

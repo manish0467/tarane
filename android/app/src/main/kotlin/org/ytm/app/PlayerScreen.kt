@@ -64,6 +64,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import org.ytm.app.core.LocalGlass
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.selected
+import org.ytm.app.core.LocalOpenTarget
+import org.ytm.app.core.fadeEdges
+import uniffi.ytm_ffi.Target
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.activity.compose.BackHandler
@@ -93,7 +101,7 @@ import org.ytm.app.core.Dimens
 import org.ytm.app.core.readableMessage
 
 @Composable
-private fun Cover(song: MediaItem, modifier: Modifier, shape: Shape = Corners.art) {
+internal fun Cover(song: MediaItem, modifier: Modifier, shape: Shape = Corners.art) {
     AsyncImage(song.mediaMetadata.artworkUri, null,
         modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentScale = ContentScale.Crop)
 }
@@ -235,8 +243,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
     val state by model.state.collectAsStateWithLifecycle()
     val glass = LocalGlass.current
     val song = state.current
-    var queue by remember { mutableStateOf(false) }
-    var lyrics by remember { mutableStateOf(false) }
+    var mode by rememberSaveable { mutableStateOf(PlayerMode.COVER) }
     var options by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf<AudioControls?>(null) }
     val tick = rememberTick()
@@ -305,55 +312,101 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                 }
             }
         }
-        Spacer(Modifier.weight(1f))
-        Cover(song,
-            Modifier.widthIn(max = 440.dp).fillMaxWidth().aspectRatio(1f)
-                .sharedCover(song.mediaId)
-                .graphicsLayer {
-                    scaleX = coverScale; scaleY = coverScale
-                    translationX = swipeShown
-                    rotationZ = swipeShown / 60f
-                    alpha = 1f - (kotlin.math.abs(swipeShown) / 1400f).coerceAtMost(0.4f)
-                }
-                .shadow(36.dp, Shapes.card, ambientColor = Color.Black, spotColor = Color.Black)
-                // Swipe the cover sideways to skip.
-                .pointerInput(song.mediaId) {
-                    val threshold = with(density) { 96.dp.toPx() }
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            if (swipe < -threshold) { tick(); model.next() }
-                            else if (swipe > threshold) { tick(); model.previous() }
-                            swipe = 0f
-                        },
-                        onDragCancel = { swipe = 0f },
-                    ) { change, delta -> change.consume(); swipe += delta }
-                },
-            Shapes.card)
-        Spacer(Modifier.weight(1f))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(song.mediaMetadata.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.headlineSmall, color = glass.ink)
-                Text(song.mediaMetadata.artist?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium, color = glass.inkDim)
+        val openTarget = LocalOpenTarget.current
+        val extras = song.mediaMetadata.extras
+        val artistId = extras?.getStringArray("artistIds")?.firstOrNull { !it.isNullOrBlank() }
+        val albumId = extras?.getString("albumId")?.takeIf { it.isNotBlank() }
+        val like: () -> Unit = {
+            saving = true
+            tick()
+            scope.launch {
+                try {
+                    val wanted = !liked
+                    model.like(id, wanted)
+                    liked = wanted
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { model.messages.emit(e.readableMessage()) }
+                finally { saving = false }
             }
-            GlassIconButton(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                if (liked) "Unlike" else "Like", size = 44.dp, enabled = !saving && !reading,
-                tint = if (liked) glass.glow else null) {
-                saving = true
-                tick()
-                scope.launch {
-                    try {
-                        val wanted = !liked
-                        model.like(id, wanted)
-                        liked = wanted
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { model.messages.emit(e.readableMessage()) }
-                    finally { saving = false }
+        }
+        // The title opens its album and the artist their page, closing the player first.
+        val openAlbum = albumId?.let { { close(); openTarget(Target.Album(it)) } }
+        val openArtist = artistId?.let { { close(); openTarget(Target.Artist(it)) } }
+        val response by model.lyrics.collectAsStateWithLifecycle()
+        AnimatedContent(
+            mode,
+            Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = { (fadeIn(tween(Motion.STANDARD)) + scaleIn(tween(Motion.STANDARD), 0.96f)) togetherWith fadeOut(tween(Motion.QUICK)) },
+            label = "playerMode",
+        ) { shown ->
+            if (shown == PlayerMode.COVER) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.weight(1f))
+                Cover(song,
+                    Modifier.widthIn(max = 440.dp).fillMaxWidth().aspectRatio(1f)
+                        .sharedCover(song.mediaId)
+                        .graphicsLayer {
+                            scaleX = coverScale; scaleY = coverScale
+                            translationX = swipeShown
+                            rotationZ = swipeShown / 60f
+                            alpha = 1f - (kotlin.math.abs(swipeShown) / 1400f).coerceAtMost(0.4f)
+                        }
+                        .shadow(36.dp, Shapes.card, ambientColor = Color.Black, spotColor = Color.Black)
+                        // Swipe the cover sideways to skip.
+                        .pointerInput(song.mediaId) {
+                            val threshold = with(density) { 96.dp.toPx() }
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    if (swipe < -threshold) { tick(); model.next() }
+                                    else if (swipe > threshold) { tick(); model.previous() }
+                                    swipe = 0f
+                                },
+                                onDragCancel = { swipe = 0f },
+                            ) { change, delta -> change.consume(); swipe += delta }
+                        },
+                    Shapes.card)
+                // The line being sung, between the cover and the title; tap for all the lyrics.
+                LyricPreview(id, response, position, Modifier.padding(top = 18.dp)) { mode = PlayerMode.LYRICS }
+                Spacer(Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(song.mediaMetadata.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.headlineSmall, color = glass.ink,
+                            modifier = if (openAlbum != null) Modifier.clickable(onClick = openAlbum) else Modifier)
+                        Text(song.mediaMetadata.artist?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium, color = glass.inkDim,
+                            modifier = if (openArtist != null) Modifier.clickable(onClick = openArtist) else Modifier)
+                    }
+                    GlassIconButton(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        if (liked) "Unlike" else "Like", size = 44.dp, enabled = !saving && !reading,
+                        tint = if (liked) glass.glow else null, onClick = like)
+                }
+            } else Column(Modifier.fillMaxSize()) {
+                // The cover shrinks into a header and the lyrics or queue take its place (BitChord's inline panels).
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
+                    Cover(song, Modifier.size(60.dp).pressable { mode = PlayerMode.COVER }, Shapes.art)
+                    Column(Modifier.weight(1f)) {
+                        Text(song.mediaMetadata.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium, color = glass.ink,
+                            modifier = if (openAlbum != null) Modifier.clickable(onClick = openAlbum) else Modifier)
+                        Text(song.mediaMetadata.artist?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium, color = glass.inkDim,
+                            modifier = if (openArtist != null) Modifier.clickable(onClick = openArtist) else Modifier)
+                    }
+                    GlassIconButton(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        if (liked) "Unlike" else "Like", size = 40.dp, enabled = !saving && !reading,
+                        tint = if (liked) glass.glow else null, onClick = like)
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().fadeEdges()) {
+                    if (shown == PlayerMode.LYRICS) LyricsContent(id, response, position) {
+                        position = it
+                        model.seek(it)
+                    } else InlineQueue(model, state)
                 }
             }
         }
-        Spacer(Modifier.height(18.dp))
+        BackHandler(enabled = mode != PlayerMode.COVER) { mode = PlayerMode.COVER }
+        Spacer(Modifier.height(12.dp))
         val duration = state.duration
         ThinSlider(
             fraction = if (duration > 0) (drag ?: position.toFloat()) / duration else 0f,
@@ -402,81 +455,35 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
             Modifier.fillMaxWidth().height(52.dp).glassFill(CircleShape, strong = true).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            ToolbarItem(Icons.Filled.Lyrics, "Lyrics") { lyrics = true }
-            ToolbarItem(Icons.AutoMirrored.Filled.QueueMusic, "Queue") { queue = true }
+            ToolbarItem(Icons.Filled.Lyrics, "Lyrics", mode == PlayerMode.LYRICS) {
+                mode = if (mode == PlayerMode.LYRICS) PlayerMode.COVER else PlayerMode.LYRICS
+            }
+            ToolbarItem(Icons.AutoMirrored.Filled.QueueMusic, "Queue", mode == PlayerMode.QUEUE) {
+                mode = if (mode == PlayerMode.QUEUE) PlayerMode.COVER else PlayerMode.QUEUE
+            }
             ToolbarItem(Icons.Filled.Groups, "Jam") { model.showJam() }
         }
         Spacer(Modifier.height(12.dp))
     }
     controls?.let { PlaybackControls(model, it) { controls = null } }
-    // Lyrics fill the screen over the same mesh, rather than a sheet over the player.
-    AnimatedVisibility(lyrics, enter = fadeIn(tween(Motion.STANDARD)), exit = fadeOut(tween(Motion.QUICK))) {
-        BackHandler { lyrics = false }
-        Box(Modifier.fillMaxSize()) {
-            MeshBackdrop(LocalNowPlayingColors.current, song.mediaId)
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
-            Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
-                    Cover(song, Modifier.size(48.dp), Shapes.art)
-                    Column(Modifier.weight(1f)) {
-                        Text(song.mediaMetadata.title?.toString().orEmpty(), style = MaterialTheme.typography.titleMedium,
-                            color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(song.mediaMetadata.artist?.toString().orEmpty(), style = MaterialTheme.typography.bodySmall,
-                            color = glass.inkDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    GlassIconButton(if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        if (state.playing) "Pause" else "Play", size = 40.dp) { tick(); model.toggle() }
-                    GlassIconButton(Icons.Filled.Close, "Close lyrics", size = 40.dp) { lyrics = false }
-                }
-                val response by model.lyrics.collectAsStateWithLifecycle()
-                Box(Modifier.weight(1f)) {
-                    LyricsContent(id, response, position) {
-                        position = it
-                        model.seek(it)
-                    }
-                }
-            }
-        }
-    }
-    if (queue) ModalBottomSheet(onDismissRequest = { queue = false }, containerColor = glass.raised.copy(alpha = 0.97f)) {
-        Text("Up next", Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp), style = MaterialTheme.typography.titleLarge,
-            color = glass.ink)
-        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = Dimens.gap)) {
-            itemsIndexed(state.queue, key = { _, item -> item.mediaId }) { index, item ->
-                val current = index == state.index
-                Row(
-                    Modifier.fillMaxWidth()
-                        .background(if (current) glass.fillStrong else Color.Transparent)
-                        .clickable { model.jump(index) }
-                        .padding(start = Dimens.gutter, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
-                ) {
-                    Box(Modifier.size(Dimens.miniArt), contentAlignment = Alignment.Center) {
-                        Cover(item, Modifier.matchParentSize(), Shapes.small)
-                        if (current) Box(Modifier.matchParentSize().clip(Shapes.small).background(Color.Black.copy(alpha = 0.45f)),
-                            contentAlignment = Alignment.Center) { EqualizerBars(state.playing, color = Color.White) }
-                    }
-                    SongLabel(item, Modifier.weight(1f))
-                    PlayerButton(Icons.Filled.ArrowUpward, "Move up", enabled = index > 0) { model.move(index, index - 1) }
-                    PlayerButton(Icons.Filled.ArrowDownward, "Move down", enabled = index < state.queue.lastIndex) { model.move(index, index + 1) }
-                    PlayerButton(Icons.Filled.Close, "Remove from queue", enabled = !current) { model.remove(index) }
-                }
-            }
-        }
-    }
 }
 
 @Composable
-private fun RowScope.ToolbarItem(icon: ImageVector, label: String, open: () -> Unit) {
+private fun RowScope.ToolbarItem(icon: ImageVector, label: String, selected: Boolean = false, open: () -> Unit) {
     val glass = LocalGlass.current
+    val ink = if (selected) glass.page else glass.ink
     Row(
-        Modifier.weight(1f).fillMaxHeight().clip(CircleShape).pressable(onClick = open),
+        Modifier.weight(1f).fillMaxHeight().padding(vertical = 5.dp).clip(CircleShape)
+            .background(if (selected) glass.ink else Color.Transparent)
+            .pressable(onClick = open)
+            .semantics { this.selected = selected },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, null, Modifier.size(18.dp), tint = glass.ink)
+        Icon(icon, null, Modifier.size(18.dp), tint = ink)
         Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = glass.ink, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
     }
 }
+
+/** Which panel the middle of the player shows. */
+internal enum class PlayerMode { COVER, LYRICS, QUEUE }

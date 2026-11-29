@@ -102,3 +102,38 @@ private fun LyricsLines(lyrics: Lyrics, position: Long, seek: (Long) -> Unit) {
         item { Spacer(Modifier.height(360.dp)) }
     }
 }
+
+/**
+ * The line being sung and the one after, under the cover in Now Playing. Shows nothing
+ * for songs without synced lyrics. Tapping it opens the full lyrics.
+ */
+@Composable
+internal fun LyricPreview(
+    videoId: String,
+    response: Pair<String, LoadState<Lyrics?>>?,
+    position: Long,
+    modifier: Modifier = Modifier,
+    open: () -> Unit,
+) {
+    val lyrics = (response?.takeIf { it.first == videoId }?.second as? LoadState.Ready)?.value ?: return
+    val lines = remember(lyrics) { lyrics.lines.sortedBy { it.startMs } }
+    if (lines.isEmpty()) return
+    val glass = LocalGlass.current
+    val index = lines.indexOfLast { it.startMs.toLong() <= position }
+    val now = lines.getOrNull(index)?.text ?: "♪"
+    val next = lines.getOrNull(index + 1)?.text.orEmpty()
+    androidx.compose.foundation.layout.Column(
+        modifier.fillMaxWidth().height(58.dp).clickable(onClick = open),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+    ) {
+        androidx.compose.animation.AnimatedContent(now, label = "lyricLine") { line ->
+            Text(line, style = MaterialTheme.typography.titleMedium, color = glass.ink, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+        Text(next, style = MaterialTheme.typography.bodyMedium, color = glass.inkDim.copy(alpha = 0.7f), maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}

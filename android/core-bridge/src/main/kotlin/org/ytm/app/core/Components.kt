@@ -41,6 +41,8 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -114,6 +116,18 @@ fun Modifier.glassFill(shape: Shape, strong: Boolean = false): Modifier = compos
     clip(shape).background(if (strong) glass.fillStrong else glass.fill)
         .border(1.dp, if (strong) glass.hairlineStrong else glass.hairline, shape)
 }
+
+/** Fades content out over [edge] at the top and bottom, so a list melts into what's above and below it. */
+fun Modifier.fadeEdges(edge: Dp = 28.dp): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val f = (edge.toPx() / size.height).coerceIn(0f, 0.4f)
+        drawRect(
+            Brush.verticalGradient(0f to Color.Transparent, f to Color.Black, 1f - f to Color.Black, 1f to Color.Transparent),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }
 
 /**
  * The main action on a page: a solid pill in the page's ink (white on dark) with dark
