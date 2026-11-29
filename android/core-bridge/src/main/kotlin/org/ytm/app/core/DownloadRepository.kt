@@ -137,6 +137,10 @@ class DownloadRepository internal constructor(private val app: Application, priv
                     put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
                     put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/YTM/")
                     put(MediaStore.Audio.Media.IS_PENDING, 1)
+                    put(MediaStore.Audio.Media.IS_MUSIC, 1)
+                    put(MediaStore.Audio.Media.TITLE, row.title)
+                    put(MediaStore.Audio.Media.ARTIST, row.track().artists.joinToString { it.name })
+                    put(MediaStore.Audio.Media.ALBUM, row.album)
                 }
                 val inserted = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                     ?: throw IOException("Could not create MediaStore entry")

@@ -35,4 +35,3 @@ pub fn adts_at(data: &[u8], off: usize) -> Option<Adts> {
     }
     Some(Adts { payload: off + header..off + len, rate, channels, next: off + len })
 }
-
