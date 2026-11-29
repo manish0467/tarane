@@ -377,12 +377,12 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  # Waits for the Arch package, but goes ahead without it if it failed.
+  # Waits for the Arch package and the Android APKs, but goes ahead without them if they
+  # failed (the Android job fails until the signing secrets are set).
   attach:
     if: >-
       !cancelled() && github.ref_type == 'tag' && needs.prepare.outputs.nightly == '' &&
-      needs.windows.result == 'success' && needs.linux.result == 'success' && needs.macos.result == 'success' &&
-      needs.android.result == 'success'
+      needs.windows.result == 'success' && needs.linux.result == 'success' && needs.macos.result == 'success'
     needs: [prepare, windows, linux, arch, macos, android]
     runs-on: ubuntu-latest
     steps:
