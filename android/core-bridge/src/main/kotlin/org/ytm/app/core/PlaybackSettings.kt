@@ -37,6 +37,8 @@ data class PlaybackPreferences(
     val bandLevels: Map<Int, Int> = emptyMap(),
     val theme: ThemeMode = ThemeMode.DARK,
     val reduceMotion: Boolean = false,
+    /** Whether the app takes its colours from the playing song's cover. */
+    val coverColors: Boolean = true,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -62,6 +64,7 @@ private val pitch = floatPreferencesKey("pitch")
 private val equalizer = booleanPreferencesKey("equalizer_enabled")
 private val theme = stringPreferencesKey("theme")
 private val reduceMotion = booleanPreferencesKey("reduce_motion")
+private val coverColors = booleanPreferencesKey("cover_colors")
 private const val BAND_PREFIX = "equalizer_hz_"
 
 class PlaybackSettings internal constructor(context: Context, scope: CoroutineScope) {
@@ -86,6 +89,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             }.toMap(),
             theme = ThemeMode.entries.firstOrNull { it.name == prefs[theme] } ?: ThemeMode.DARK,
             reduceMotion = prefs[reduceMotion] ?: false,
+            coverColors = prefs[coverColors] ?: true,
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -115,6 +119,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun equalizer(enabled: Boolean) { store.edit { it[equalizer] = enabled } }
     suspend fun theme(mode: ThemeMode) { store.edit { it[theme] = mode.name } }
     suspend fun reduceMotion(enabled: Boolean) { store.edit { it[reduceMotion] = enabled } }
+    suspend fun coverColors(enabled: Boolean) { store.edit { it[coverColors] = enabled } }
     suspend fun bandLevel(frequencyHz: Int, value: Int) {
         store.edit { it[intPreferencesKey("$BAND_PREFIX$frequencyHz")] = value }
     }

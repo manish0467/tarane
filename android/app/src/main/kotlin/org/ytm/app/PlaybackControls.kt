@@ -24,6 +24,19 @@ import kotlinx.coroutines.launch
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.load
 import kotlin.math.roundToInt
+import androidx.compose.foundation.horizontalScroll
+import org.ytm.app.core.GlassChip
+import kotlin.math.ln
+
+/** Equalizer shapes, as gain in dB for a band's centre frequency. */
+internal enum class EqPreset(val title: String, val gainDb: (Int) -> Float) {
+    FLAT("Flat", { 0f }),
+    BASS("Bass boost", { hz -> if (hz < 150) 6f else if (hz < 600) 2f else 0f }),
+    VOCAL("Vocal", { hz -> if (hz in 600..4_000) 4f else if (hz < 150) -2f else 0f }),
+    TREBLE("Treble", { hz -> if (hz > 6_000) 6f else if (hz > 2_500) 3f else 0f }),
+    // A gentle "smile": lows and highs up, mids left alone, for listening quietly.
+    LOUDNESS("Loudness", { hz -> val octave = ln(hz / 1_000f) / ln(2f); (octave * octave * 0.6f).coerceAtMost(6f) }),
+}
 
 internal enum class AudioControls { SPEED, EQUALIZER }
 
@@ -56,6 +69,20 @@ internal fun PlaybackControls(model: PlayerModel, controls: AudioControls, close
                             Text("Enabled", Modifier.weight(1f))
                             Switch(preferences.equalizer, { save { model.settings.equalizer(it) } },
                                 modifier = Modifier.semantics { contentDescription = "Equalizer enabled" })
+                        }
+                        // One tap sets every band to a shape; the sliders stay free to adjust after.
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            EqPreset.entries.forEach { preset ->
+                                GlassChip(preset.title, selected = false) {
+                                    save {
+                                        if (!preferences.equalizer) model.settings.equalizer(true)
+                                        bands.forEach { band ->
+                                            val gain = (preset.gainDb(band.frequencyHz) * 100).roundToInt()
+                                            model.settings.bandLevel(band.frequencyHz, gain.coerceIn(band.minLevel, band.maxLevel))
+                                        }
+                                    }
+                                }
+                            }
                         }
                         bands.forEach { band ->
                             key(band.frequencyHz) {

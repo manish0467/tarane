@@ -81,6 +81,9 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 val modes = listOf(ThemeMode.SYSTEM to "System", ThemeMode.DARK to "Dark", ThemeMode.LIGHT to "Light")
                 PillSegmentedControl(modes.map { it.second }, modes.indexOfFirst { it.first == settings.theme }.coerceAtLeast(0),
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { change { music.settings.theme(modes[it].first) } }
+                SettingSwitch("Colours from album art", settings.coverColors, subtitle = "Tint the app with the playing song's cover") {
+                    change { music.settings.coverColors(it) }
+                }
                 SettingSwitch("Reduce motion", settings.reduceMotion, subtitle = "Keep the player backdrop and placeholders still") {
                     change { music.settings.reduceMotion(it) }
                 }

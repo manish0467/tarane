@@ -133,7 +133,8 @@ class MainActivity : ComponentActivity() {
                 val bars = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
-            YtmTheme(rememberArtColors(state.current?.mediaMetadata?.artworkUri), mode, preferences?.reduceMotion == true) {
+            val cover = rememberArtColors(state.current?.mediaMetadata?.artworkUri)
+            YtmTheme(cover.takeIf { preferences?.coverColors != false }, mode, preferences?.reduceMotion == true) {
                 CompositionLocalProvider(
                     LocalNowPlayingId provides state.current?.mediaId?.substringBefore('/'),
                     LocalNowPlayingActive provides state.playing,

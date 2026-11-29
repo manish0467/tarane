@@ -23,6 +23,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import org.ytm.app.core.Corners
 import org.ytm.app.core.Dimens
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LibraryAdd
@@ -288,6 +290,7 @@ fun CollectionScreen(
     val list = rememberLazyListState()
     LoadMoreWhenNearEnd(list, enabled = state.hasMore && !state.paging && state.pageError == null, load = model::more)
     val details = (state.content as? LoadState.Ready)?.value
+    var find by rememberSaveable { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(model) {
         model.messages.collect { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() }
@@ -327,7 +330,29 @@ fun CollectionScreen(
                         else ReleaseHeader(loaded, kind, page, tint, playlist, hasMore = state.hasMore,
                             save = model::save) { share(context, loaded.title, Links.of(shareTarget)) }
                     }
-                    val visible = loaded.tracks.visibleSongIndices(hideExplicit)
+                    val listed = loaded.tracks.visibleSongIndices(hideExplicit)
+                    // Long lists get a find box that narrows them by title or artist.
+                    val needle = find.trim()
+                    val visible = if (needle.isEmpty()) listed else listed.filter { i ->
+                        val t = loaded.tracks[i]
+                        t.title.contains(needle, ignoreCase = true) || t.artists.any { it.name.contains(needle, ignoreCase = true) }
+                    }
+                    if (listed.size > 12) item {
+                        androidx.compose.material3.TextField(
+                            value = find,
+                            onValueChange = { find = it },
+                            placeholder = { Text(if (kind == CollectionKind.ALBUM) "Find in album" else "Find in playlist") },
+                            leadingIcon = { Icon(Icons.Filled.Search, null) },
+                            singleLine = true,
+                            shape = CircleShape,
+                            colors = androidx.compose.material3.TextFieldDefaults.colors(
+                                focusedContainerColor = glass.fillStrong, unfocusedContainerColor = glass.fill,
+                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                            ),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 8.dp),
+                        )
+                    }
+                    if (needle.isNotEmpty() && visible.isEmpty()) item { MessageRow("No songs match “$needle”.") }
                     if (visible.isNotEmpty()) {
                         if (kind == CollectionKind.ARTIST) item { SectionHeader(loaded.tracksTitle) }
                         items(visible) { index ->

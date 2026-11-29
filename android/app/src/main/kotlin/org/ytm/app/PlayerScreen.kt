@@ -273,6 +273,12 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
         bars?.isAppearanceLightStatusBars = false
         onDispose { before?.let { bars.isAppearanceLightStatusBars = it } }
     }
+    // Reading along shouldn't need tapping the screen to keep it awake.
+    val readingLyrics = mode == PlayerMode.LYRICS || fullLyrics
+    DisposableEffect(view, readingLyrics) {
+        view.keepScreenOn = readingLyrics
+        onDispose { view.keepScreenOn = false }
+    }
     MeshBackdrop(LocalNowPlayingColors.current, song?.mediaId.orEmpty())
     if (song == null) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(Dimens.gutter), verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
