@@ -35,19 +35,21 @@ internal class AndroidWebChallenge(
 ) : WebChallenge {
     // These fields and WebView operations are confined to the main thread.
     private val pending = mutableSetOf<ULong>()
+    private var clearing = false
     private var activity: GoogleSignInActivity? = null
 
     override fun begin(requestId: ULong, kind: ChallengeKind) {
         scope.launch {
-            pending.add(requestId)
-            if (kind != ChallengeKind.GOOGLE) {
-                complete(requestId, ChallengeOutcome.Failed)
+            if (clearing || pending.isNotEmpty() || kind !in listOf(ChallengeKind.GOOGLE, ChallengeKind.SPOTIFY)) {
+                completeNative(requestId, ChallengeOutcome.Failed)
                 return@launch
             }
+            pending.add(requestId)
             try {
                 application.startActivity(
                     Intent(application, GoogleSignInActivity::class.java)
                         .putExtra(REQUEST_ID, requestId.toLong())
+                        .putExtra(SPOTIFY, kind == ChallengeKind.SPOTIFY)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             } catch (_: RuntimeException) {
@@ -58,14 +60,16 @@ internal class AndroidWebChallenge(
 
     override fun cancel(requestId: ULong) {
         scope.launch {
-            pending.remove(requestId)
-            activity?.takeIf { it.requestId == requestId }?.finish()
+            if (pending.remove(requestId)) {
+                activity?.takeIf { it.requestId == requestId }?.finish()
+                clearBrowserCookies()
+            }
         }
     }
 
     override fun forgetSignIn(site: SignInSite) {
-        if (site == SignInSite.GOOGLE) {
-            scope.launch { clearBrowserCookies() }
+        if (site == SignInSite.GOOGLE || site == SignInSite.SPOTIFY) {
+            scope.launch { if (pending.isEmpty()) clearBrowserCookies() }
         }
     }
 
@@ -81,28 +85,39 @@ internal class AndroidWebChallenge(
 
     fun complete(requestId: ULong, outcome: ChallengeOutcome) {
         if (!pending.remove(requestId)) return
+        clearing = true
         scope.launch {
             try {
-                client().completeChallenge(requestId, outcome)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Rust may have cancelled the request while the browser was closing.
+                completeNative(requestId, outcome)
             } finally {
-                // The native session owns the cookie after the browser hands it over.
                 clearBrowserCookies()
             }
         }
     }
 
+    private suspend fun completeNative(requestId: ULong, outcome: ChallengeOutcome) {
+        try {
+            client().completeChallenge(requestId, outcome)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Rust may have cancelled the request while the browser was closing.
+        }
+    }
+
     private fun clearBrowserCookies() {
         val cookies = CookieManager.getInstance()
-        cookies.removeAllCookies { cookies.flush() }
+        clearing = true
+        cookies.removeAllCookies {
+            cookies.flush()
+            clearing = false
+        }
     }
 }
 
 class GoogleSignInActivity : ComponentActivity() {
     internal val requestId by lazy { intent.getLongExtra(REQUEST_ID, 0L).toULong() }
+    private val spotify by lazy { intent.getBooleanExtra(SPOTIFY, false) }
     private val browser by lazy { (application as YtmApplication).music.browser }
     private var webView: WebView? = null
     private var completed = false
@@ -124,7 +139,7 @@ class GoogleSignInActivity : ComponentActivity() {
                 setOnClickListener { finishWith(ChallengeOutcome.Cancelled) }
             })
             addView(TextView(context).apply {
-                text = "Sign in to YouTube Music"
+                text = if (spotify) "Sign in to Spotify" else "Sign in to YouTube Music"
                 setTextColor(Color.WHITE)
                 textSize = 17f
             })
@@ -145,6 +160,17 @@ class GoogleSignInActivity : ComponentActivity() {
 
                 override fun onPageFinished(view: WebView, url: String) {
                     val uri = Uri.parse(url)
+                    if (!permitted(uri)) return
+                    if (spotify) {
+                        if (uri.host != "open.spotify.com") return
+                        val token = CookieManager.getInstance().getCookie(SPOTIFY_HOME)
+                            ?.split(';')?.firstNotNullOfOrNull { entry ->
+                                entry.trim().takeIf { it.startsWith("sp_dc=") }?.substringAfter('=')
+                                    ?.takeIf { it.isNotBlank() }
+                            }
+                        if (token != null) finishWith(ChallengeOutcome.Cookie(token))
+                        return
+                    }
                     if (uri.scheme != "https" || uri.host != "music.youtube.com") return
                     val cookies = CookieManager.getInstance().getCookie(YOUTUBE) ?: return
                     val signedIn = cookies.split(';').any { entry ->
@@ -173,7 +199,7 @@ class GoogleSignInActivity : ComponentActivity() {
             }
         })
         if (savedInstanceState == null || view.restoreState(savedInstanceState) == null) {
-            view.loadUrl(GOOGLE_SIGN_IN)
+            view.loadUrl(if (spotify) SPOTIFY_SIGN_IN else GOOGLE_SIGN_IN)
         }
     }
 
@@ -202,7 +228,7 @@ class GoogleSignInActivity : ComponentActivity() {
 
     private fun permitted(uri: Uri): Boolean {
         val host = uri.host ?: return false
-        return uri.scheme == "https" && listOf("google.com", "youtube.com").any {
+        return uri.scheme == "https" && (if (spotify) listOf("spotify.com") else listOf("google.com", "youtube.com")).any {
             host == it || host.endsWith(".$it")
         }
     }
@@ -212,3 +238,8 @@ private const val REQUEST_ID = "challengeRequest"
 private const val YOUTUBE = "https://www.youtube.com"
 private const val GOOGLE_SIGN_IN =
     "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F"
+
+private const val SPOTIFY = "spotify"
+private const val SPOTIFY_HOME = "https://open.spotify.com/"
+private const val SPOTIFY_SIGN_IN =
+    "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F"

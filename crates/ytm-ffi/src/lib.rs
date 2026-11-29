@@ -14,6 +14,10 @@ mod library;
 mod lyrics;
 mod platform;
 mod records;
+mod recognize;
+mod transfer;
+pub use transfer::*;
+pub use recognize::Recognition;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -126,7 +130,8 @@ impl From<anyhow::Error> for YtmError {
 
 #[derive(uniffi::Object)]
 pub struct YtmClient {
-    api: ytmapi::Api,
+    api: Arc<ytmapi::Api>,
+    transfer_lock: tokio::sync::Mutex<()>,
     solver: jsc::Solver,
     lyrics: ytm_core::lyrics::Client,
     last_fm: ytm_core::lastfm::Client,
@@ -302,7 +307,8 @@ impl YtmClient {
             let solver = jsc::Solver::new(dirs.cache());
             let lyrics = ytm_core::lyrics::Client::without_challenge(api.http(), &dirs);
             let client = Arc::new(Self {
-                api,
+                api: Arc::new(api),
+                transfer_lock: Default::default(),
                 solver,
                 lyrics,
                 last_fm: ytm_core::lastfm::Client::new(dirs.data(), secrets.clone()),

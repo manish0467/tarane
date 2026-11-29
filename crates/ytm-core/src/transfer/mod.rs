@@ -219,7 +219,7 @@ pub struct Transfer {
     data_dir: PathBuf,
     secrets: Arc<dyn crate::platform::SecretStore>,
     proxy: Arc<dyn crate::platform::ProxyConfig>,
-    web: Arc<dyn crate::platform::WebChallenge>,
+    web: Option<Arc<dyn crate::platform::WebChallenge>>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -246,6 +246,15 @@ const SAVED_VERSION: u32 = 1;
 
 impl Transfer {
     pub fn new(data_dir: &Path, secrets: Arc<dyn crate::platform::SecretStore>, proxy: Arc<dyn crate::platform::ProxyConfig>, web: Arc<dyn crate::platform::WebChallenge>, wake: Arc<dyn Fn() + Send + Sync>) -> Arc<Self> {
+        Self::with_browser(data_dir, secrets, proxy, Some(web), wake)
+    }
+
+    /// For applications that handle sign-in separately.
+    pub fn without_browser(data_dir: &Path, secrets: Arc<dyn crate::platform::SecretStore>, proxy: Arc<dyn crate::platform::ProxyConfig>, wake: Arc<dyn Fn() + Send + Sync>) -> Arc<Self> {
+        Self::with_browser(data_dir, secrets, proxy, None, wake)
+    }
+
+    fn with_browser(data_dir: &Path, secrets: Arc<dyn crate::platform::SecretStore>, proxy: Arc<dyn crate::platform::ProxyConfig>, web: Option<Arc<dyn crate::platform::WebChallenge>>, wake: Arc<dyn Fn() + Send + Sync>) -> Arc<Self> {
         let this = Arc::new(Self {
             job: Mutex::new(None),
             account: Mutex::new(if secrets.get(SPOTIFY_SECRET).is_some() { Account::Unknown } else { Account::SignedOut }),
@@ -304,7 +313,9 @@ impl Transfer {
             None => {
                 self.account_gen.fetch_add(1, Ordering::Relaxed);
                 self.secrets.delete(SPOTIFY_SECRET);
-                self.web.forget_sign_in(&self.spotify_profile());
+                if let Some(web) = &self.web {
+                    web.forget_sign_in(&self.spotify_profile());
+                }
                 *self.account.lock().unwrap() = Account::SignedOut;
             }
         }
@@ -495,11 +506,26 @@ impl Transfer {
         self.review_done.notify_one();
     }
 
+    pub fn skip_review(&self) {
+        let mut guard = self.job.lock().unwrap();
+        if let Some(job) = guard.as_mut().filter(|job| job.phase == Phase::Review) {
+            for doubt in &mut job.doubts {
+                doubt.decision = Some(Decision::Skip);
+            }
+            self.review_done.notify_one();
+        }
+    }
+
     /// Start a transfer; `resume` picks up the saved progress for the same source and
     /// destination, otherwise it starts over.
     pub fn start(self: &Arc<Self>, rt: &tokio::runtime::Handle, api: Arc<Api>, source: Source, dest: Dest, resume: bool) {
+        self.start_task(rt, api, source, dest, resume);
+    }
+
+    /// Like start, but lets the caller await or cancel the task.
+    pub fn start_task(self: &Arc<Self>, rt: &tokio::runtime::Handle, api: Arc<Api>, source: Source, dest: Dest, resume: bool) -> Option<tokio::task::JoinHandle<()>> {
         if self.running() {
-            return;
+            return None;
         }
         if !resume {
             self.forget(&source);
@@ -531,7 +557,7 @@ impl Transfer {
         });
         let this = self.clone();
         *self.pinned.lock().unwrap() = Some((api.clone(), api.epoch()));
-        rt.spawn(async move {
+        Some(rt.spawn(async move {
             let res = this.run(&api).await;
             let mut guard = this.job.lock().unwrap();
             if let Some(job) = guard.as_mut() {
@@ -551,7 +577,7 @@ impl Transfer {
                 }
             }
             this.wake();
-        });
+        }))
     }
 
     fn path(&self, source: &Source) -> PathBuf {

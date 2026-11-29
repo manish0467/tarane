@@ -1,5 +1,8 @@
 package org.ytm.app.search
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -88,7 +91,7 @@ private class SearchViewModel(private val music: MusicRepository) : ViewModel() 
 }
 
 @Composable
-fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
+fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, recognize: () -> Unit) {
     val model = viewModel { SearchViewModel(music) }
     val hideExplicit = LocalHideExplicit.current
     val state by model.state.collectAsStateWithLifecycle()
@@ -98,7 +101,13 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
         model.search(text)
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-        item { ScreenHeading("Search") }
+        item {
+            Row(Modifier.fillMaxWidth().padding(end = 16.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { ScreenHeading("Search") }
+                TextButton(recognize) { Text("Recognize") }
+            }
+        }
         item {
             OutlinedTextField(
                 value = state.query,
