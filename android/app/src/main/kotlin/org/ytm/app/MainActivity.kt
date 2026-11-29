@@ -202,9 +202,11 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
                     composable("downloads") { DownloadsScreen(music, downloads, model) { nav.popBackStack() } }
                     composable("playing") { PlayerScreen(model) { nav.popBackStack() } }
                     composable(Tab.HOME.route) { HomeScreen(music, ::target) }
-                    composable(Tab.SEARCH.route) { SearchScreen(music, ::target) }
-                    composable(Tab.LIBRARY.route) { LibraryScreen(music, ::target) { nav.navigate("downloads") } }
+                    composable(Tab.SEARCH.route) { SearchScreen(music, ::target) { nav.navigate("recognize") } }
+                    composable(Tab.LIBRARY.route) { LibraryScreen(music, ::target, { nav.navigate("downloads") }, { nav.navigate("spotify-transfer") }) }
                     composable(Tab.ACCOUNT.route) { AccountScreen(music) { nav.navigate("settings") } }
+                    composable("recognize") { RecognizeScreen(music, model) { nav.popBackStack() } }
+                    composable("spotify-transfer") { SpotifyTransferScreen(music) { nav.popBackStack() } }
                     composable("settings") { SettingsScreen(music) { nav.popBackStack() } }
                     composable(
                         route = "collection/{kind}/{id}",

@@ -52,6 +52,7 @@ class MusicRepository internal constructor(private val application: Application)
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings = PlaybackSettings(application, applicationScope)
     val downloads by lazy { DownloadRepository(application, settings) }
+    val spotifyTransfers by lazy { SpotifyTransfers(application) }
     init {
         applicationScope.launch(Dispatchers.IO) {
             try { downloads.recover() }
