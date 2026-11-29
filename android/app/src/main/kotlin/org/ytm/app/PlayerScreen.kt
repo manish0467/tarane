@@ -60,6 +60,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val song = state.current
     var queue by remember { mutableStateOf(false) }
+    var lyrics by remember { mutableStateOf(false) }
     if (song == null) {
         TextButton(onClick = close) { Text("Queue empty · Back") }
         return
@@ -78,13 +79,14 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
     }
     var position by remember(song.mediaId) { mutableLongStateOf(model.position()) }
     var drag by remember(song.mediaId) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(song.mediaId, state.playing) {
+    LaunchedEffect(song.mediaId, state.playing, state.position) {
         do { position = model.position(); delay(350) } while (state.playing)
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = close) { Text("Back") }
+            TextButton({ lyrics = true }) { Text("Lyrics") }
             TextButton({ queue = true }) { Text("Queue · ${state.queue.size}") }
         } }
         item { Cover(song, Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f)) }
@@ -123,6 +125,13 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
                 }
             }) { Text(if (liked) "Unlike" else "Like") }
         } }
+    }
+    if (lyrics) ModalBottomSheet(onDismissRequest = { lyrics = false }) {
+        val response by model.lyrics.collectAsStateWithLifecycle()
+        LyricsContent(id, response, position) {
+            position = it
+            model.seek(it)
+        }
     }
     if (queue) ModalBottomSheet(onDismissRequest = { queue = false }) {
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
