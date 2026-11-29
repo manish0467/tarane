@@ -67,6 +67,37 @@ impl From<model::Track> for Track {
     }
 }
 
+impl From<Track> for model::Track {
+    fn from(t: Track) -> Self {
+        let link = |l: Link| model::Link {
+            name: l.name,
+            id: l.id,
+        };
+        Self {
+            id: t.id,
+            title: t.title,
+            artists: t.artists.into_iter().map(link).collect(),
+            album: t.album.map(link),
+            duration: t.duration,
+            thumbs: t
+                .thumbs
+                .into_iter()
+                .map(|t| model::Thumb {
+                    url: t.url,
+                    width: t.width,
+                    height: t.height,
+                })
+                .collect(),
+            track_nr: t.track_nr,
+            plays: t.plays,
+            music_video: t.music_video,
+            video: t.video,
+            explicit: t.explicit,
+            stands_for: t.stands_for,
+        }
+    }
+}
+
 #[derive(Debug, uniffi::Record)]
 pub struct Card {
     pub title: String,
