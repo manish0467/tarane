@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import org.ytm.app.core.MusicRepository
 import uniffi.ytm_ffi.StreamInfo
+import uniffi.ytm_ffi.StreamQuality
 import uniffi.ytm_ffi.StreamSource
 import java.io.IOException
 
@@ -27,22 +28,24 @@ internal val MediaItem.videoId get() = mediaId.substringBefore('/')
 internal class RefreshStream : IOException("The stream address changed")
 
 internal class Streams(private val music: MusicRepository) {
-    private data class Entry(val network: Long, val account: Long, val info: StreamInfo)
+    private data class Entry(val network: Long, val account: Long, val quality: StreamQuality, val info: StreamInfo)
     private val entries = LruCache<String, Entry>(12)
     private val locks = Array(16) { Mutex() }
 
     private fun current(id: String): StreamInfo? = entries.get(id)?.takeIf {
         it.network == music.networkRevision.value && it.account == music.accountRevision.value &&
+            it.quality == music.settings.current.quality &&
             (it.info.expiresAtMs?.toLong() ?: Long.MAX_VALUE) > System.currentTimeMillis() + 60_000
     }?.info
 
-    fun loudness(id: String) = current(id)?.loudnessDb
+    fun loudness(id: String) = entries.get(id)?.info?.loudnessDb
 
     suspend fun get(id: String): StreamInfo = locks[id.hashCode() and 15].withLock {
         current(id) ?: run {
             val network = music.networkRevision.value
             val account = music.accountRevision.value
-            music.resolve(id).also { entries.put(id, Entry(network, account, it)) }
+            val quality = music.settings.read().quality
+            music.resolve(id, quality).also { entries.put(id, Entry(network, account, quality, it)) }
         }
     }
 

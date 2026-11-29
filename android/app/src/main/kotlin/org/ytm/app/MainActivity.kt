@@ -27,6 +27,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import org.ytm.app.core.LocalSongActions
+import org.ytm.app.core.LocalHideExplicit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -120,7 +122,8 @@ private fun App(music: MusicRepository) {
         }
     }
 
-    CompositionLocalProvider(LocalSongActions provides model) {
+    val preferences by music.settings.values.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalSongActions provides model, LocalHideExplicit provides (preferences?.hideExplicit == true)) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbars) },
             bottomBar = {
@@ -151,7 +154,8 @@ private fun App(music: MusicRepository) {
                     composable(Tab.HOME.route) { HomeScreen(music, ::target) }
                     composable(Tab.SEARCH.route) { SearchScreen(music, ::target) }
                     composable(Tab.LIBRARY.route) { LibraryScreen(music, ::target) }
-                    composable(Tab.ACCOUNT.route) { AccountScreen(music) }
+                    composable(Tab.ACCOUNT.route) { AccountScreen(music) { nav.navigate("settings") } }
+                    composable("settings") { SettingsScreen(music) { nav.popBackStack() } }
                     composable(
                         route = "collection/{kind}/{id}",
                         arguments = listOf(

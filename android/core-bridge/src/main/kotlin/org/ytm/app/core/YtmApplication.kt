@@ -13,6 +13,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import uniffi.ytm_ffi.ClientConfig
@@ -20,6 +24,7 @@ import uniffi.ytm_ffi.ClientEvent
 import uniffi.ytm_ffi.ClientEvents
 import uniffi.ytm_ffi.ProxyRoute
 import uniffi.ytm_ffi.StreamQuality
+import uniffi.ytm_ffi.SignInSite
 import uniffi.ytm_ffi.StreamSource
 import uniffi.ytm_ffi.StreamInfo
 import uniffi.ytm_ffi.YtmClient
@@ -43,6 +48,7 @@ class YtmApplication : Application() {
 
 class MusicRepository internal constructor(private val application: Application) {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val settings = PlaybackSettings(application, applicationScope)
     private val openMutex = Mutex()
     @Volatile private var opened: YtmClient? = null
 
@@ -50,9 +56,21 @@ class MusicRepository internal constructor(private val application: Application)
     val events = nativeEvents.asSharedFlow()
     private val revisions = MutableStateFlow(0L)
     val accountRevision = revisions.asStateFlow()
+    val browseRevision = combine(accountRevision, settings.values.filterNotNull()
+        .map { it.podcasts }.distinctUntilChanged()) { account, podcasts -> account to podcasts }
+
+    private val playlistRevisions = MutableStateFlow(0L)
+    val libraryRevision = combine(browseRevision, playlistRevisions) { browse, playlists -> browse to playlists }
+
     internal val browser = AndroidWebChallenge(application, applicationScope, ::client)
 
-    suspend fun client(): YtmClient = opened ?: openMutex.withLock {
+    suspend fun client(): YtmClient {
+        val client = opened ?: openMutex.withLock { open() }
+        client.setPodcasts(settings.read().podcasts)
+        return client
+    }
+
+    private suspend fun open(): YtmClient =
         opened ?: YtmClient.open(
             config = ClientConfig(
                 dataDir = File(application.filesDir, "ytm").absolutePath,
@@ -69,7 +87,6 @@ class MusicRepository internal constructor(private val application: Application)
                 }
             },
         ).also { opened = it }
-    }
 
     private val networks = MutableStateFlow(0L)
     val networkRevision = networks.asStateFlow()
@@ -83,11 +100,18 @@ class MusicRepository internal constructor(private val application: Application)
         revisions.update { it + 1 }
     }
 
-    suspend fun resolve(videoId: String): StreamInfo {
+    fun playlistsChanged() { playlistRevisions.update { it + 1 } }
+
+    suspend fun signOut() {
+        client().signOut(SignInSite.GOOGLE)
+        accountChanged()
+    }
+
+    suspend fun resolve(videoId: String, quality: StreamQuality): StreamInfo {
         val client = client()
         val start = SystemClock.elapsedRealtime()
         try {
-            val result = client.resolveStream(videoId, StreamQuality.STANDARD)
+            val result = client.resolveStream(videoId, quality)
             val elapsed = SystemClock.elapsedRealtime() - start
             val hls = result.source is StreamSource.Hls
             Log.i("YtmApp", "resolve mime=${result.mime} itag=${result.itag} hls=$hls latencyMs=$elapsed")

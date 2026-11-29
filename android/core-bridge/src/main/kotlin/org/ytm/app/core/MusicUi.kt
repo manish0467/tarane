@@ -118,6 +118,11 @@ interface SongActions {
     fun radio(track: Track)
 }
 
+val LocalHideExplicit = staticCompositionLocalOf { false }
+
+fun List<Track>.visibleSongIndices(hideExplicit: Boolean): List<Int> =
+    indices.filter { !hideExplicit || !this[it].explicit }
+
 val LocalSongActions = staticCompositionLocalOf<SongActions> { error("Missing song actions") }
 
 @Composable
@@ -156,7 +161,11 @@ fun TrackRow(songs: List<Track>, index: Int, playlist: String? = null) {
 }
 
 @Composable
-fun CardShelf(title: String, cards: List<Card>, onTarget: (Target) -> Unit) {
+fun CardShelf(title: String, allCards: List<Card>, onTarget: (Target) -> Unit) {
+    val hideExplicit = LocalHideExplicit.current
+    val cards = remember(allCards, hideExplicit) {
+        if (hideExplicit) allCards.filter { (it.target as? Target.Song)?.track?.explicit != true } else allCards
+    }
     if (cards.isEmpty()) return
     val actions = LocalSongActions.current
     val songs = remember(cards) { cards.mapNotNull { (it.target as? Target.Song)?.track } }

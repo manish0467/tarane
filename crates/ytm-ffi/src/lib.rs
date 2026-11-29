@@ -437,6 +437,10 @@ impl YtmClient {
         .await
     }
 
+    pub fn set_podcasts(&self, enabled: bool) {
+        ytm::set_podcasts(enabled);
+    }
+
     /// Forget the range decision when the host reports a network change.
     pub fn network_changed(&self) {
         // Swap cells so a probe already in progress can't cache its old route's result.

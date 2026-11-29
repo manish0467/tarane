@@ -9,6 +9,7 @@ import androidx.media3.session.MediaSession
 import com.google.common.util.concurrent.Futures
 import kotlinx.coroutines.*
 import org.ytm.app.core.YtmApplication
+import kotlinx.coroutines.flow.filterNotNull
 import kotlin.math.pow
 
 class PlaybackService : MediaLibraryService() {
@@ -27,6 +28,26 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setUseLazyPreparation(true)
             .build()
+        val queue = SongQueue(engine, music, scope)
+        fun updateVolume() {
+            val loudness = if (music.settings.current.normalize) {
+                streams.loudness(engine.currentMediaItem?.videoId.orEmpty())
+            } else null
+            engine.volume = 10.0.pow(-(loudness ?: 0f) / 20.0).toFloat().coerceIn(0f, 1f)
+        }
+        scope.launch {
+            var previous = music.settings.read().quality
+            music.settings.values.filterNotNull().collect { preferences ->
+                updateVolume()
+                if (preferences.hideExplicit) queue.removeHidden()
+                if (previous != preferences.quality && engine.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING)) {
+                    // Recreate the source at the same position with the new format.
+                    engine.stop()
+                    engine.prepare()
+                }
+                previous = preferences.quality
+            }
+        }
         engine.addListener(object : Player.Listener {
             private var lastRefreshMs: Long? = null
             private var pending: Job? = null
@@ -35,13 +56,13 @@ class PlaybackService : MediaLibraryService() {
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 lastRefreshMs = null
                 engine.volume = 1f
+                if (music.settings.current.hideExplicit) queue.removeHidden()
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYBACK_STATE_CHANGED,
                         Player.EVENT_TIMELINE_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
-                    val gain = streams.loudness(player.currentMediaItem?.videoId.orEmpty()) ?: 0f
-                    engine.volume = 10.0.pow(-gain / 20.0).toFloat().coerceIn(0f, 1f)
+                    updateVolume()
                     val id = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let { player.getMediaItemAt(it).videoId }
                     if (next != id) {
                         next = id
@@ -67,7 +88,6 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         })
-        val queue = SongQueue(engine, music, scope)
         val callback = object : MediaLibrarySession.Callback {
             override fun onAddMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo,
                 mediaItems: List<MediaItem>) = Futures.immediateFuture(mediaItems.map { item ->

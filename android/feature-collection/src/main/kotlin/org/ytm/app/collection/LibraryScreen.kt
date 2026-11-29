@@ -29,7 +29,7 @@ private class LibraryViewModel(private val music: MusicRepository) : ViewModel()
     private var request: Job? = null
 
     init {
-        viewModelScope.launch { music.accountRevision.collect { refresh() } }
+        viewModelScope.launch { music.libraryRevision.collect { refresh() } }
     }
 
     fun refresh() {

@@ -30,6 +30,8 @@ import org.ytm.app.core.MessageRow
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
 import org.ytm.app.core.SectionTitle
+import org.ytm.app.core.LocalHideExplicit
+import org.ytm.app.core.visibleSongIndices
 import org.ytm.app.core.TrackRow
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.Card
@@ -70,7 +72,7 @@ private class CollectionViewModel(
     private var cursor: PlaylistCursor? = null
 
     init {
-        viewModelScope.launch { music.accountRevision.collect { refresh() } }
+        viewModelScope.launch { music.libraryRevision.collect { refresh() } }
     }
 
     fun refresh() {
@@ -160,6 +162,7 @@ fun CollectionScreen(
     onTarget: (Target) -> Unit,
 ) {
     val model = viewModel(key = "${kind.name}:$id") { CollectionViewModel(music, kind, id) }
+    val hideExplicit = LocalHideExplicit.current
     val state by model.state.collectAsStateWithLifecycle()
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
         when (val result = state.content) {
@@ -176,9 +179,9 @@ fun CollectionScreen(
                         details.description?.takeIf(String::isNotBlank)?.let { MessageRow(it) }
                     }
                 }
-                if (details.tracks.isNotEmpty()) {
+                if (details.tracks.visibleSongIndices(hideExplicit).isNotEmpty()) {
                     item { SectionTitle(details.tracksTitle) }
-                    items(details.tracks.size) { index -> TrackRow(details.tracks, index, id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore }) }
+                    items(details.tracks.visibleSongIndices(hideExplicit)) { index -> TrackRow(details.tracks, index, id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore }) }
                 }
                 details.topPlaylist?.let { id ->
                     item {
@@ -190,7 +193,7 @@ fun CollectionScreen(
                 details.groups.filter { it.second.isNotEmpty() }.forEach { (title, cards) ->
                     item { CardShelf(title, cards, onTarget) }
                 }
-                if (details.tracks.isEmpty() && details.groups.all { it.second.isEmpty() } && !state.hasMore) {
+                if (details.tracks.visibleSongIndices(hideExplicit).isEmpty() && details.groups.all { it.second.isEmpty() } && !state.hasMore) {
                     item { MessageRow("No tracks or collections to show.") }
                 }
                 if (state.paging) item { LoadingRow() }

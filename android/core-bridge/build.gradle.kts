@@ -43,6 +43,7 @@ for (variant in listOf("debug", "release")) {
 
 dependencies {
     implementation("androidx.activity:activity:1.12.2")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
     api("androidx.core:core:1.19.1")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
     api(platform("androidx.compose:compose-bom:2026.11.01"))

@@ -17,6 +17,7 @@ fun Track.asMediaItem(playlist: String? = null, radio: Boolean = false): MediaIt
         putString("artist", artists.firstOrNull()?.name)
         putString("playlist", playlist)
         putBoolean("radio", radio)
+        putBoolean("explicit", explicit)
     }
     val metadata = MediaMetadata.Builder().setTitle(title).setArtist(artists.joinToString { it.name })
         .setAlbumTitle(album?.name).setArtworkUri(thumbs.maxByOrNull { it.width }?.url?.let(Uri::parse))
@@ -72,6 +73,18 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
     private var fillGeneration = 0L
     private var filling = false
 
+    private fun hidden(item: MediaItem): Boolean =
+        music.settings.current.hideExplicit && item.mediaMetadata.extras?.getBoolean("explicit") == true
+
+    fun removeHidden() {
+        for (i in engine.mediaItemCount - 1 downTo 0) {
+            if (i != engine.currentMediaItemIndex && hidden(engine.getMediaItemAt(i))) engine.removeMediaItem(i)
+        }
+    }
+
+    override fun handleAddMediaItems(index: Int, mediaItems: List<MediaItem>): ListenableFuture<*> =
+        super.handleAddMediaItems(index, mediaItems.filterNot(::hidden))
+
     override fun getState(): State = super.getState().buildUpon()
         .setShuffleModeEnabled(original != null).setRepeatMode(repeat).build()
 
@@ -115,6 +128,12 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
     }
 
     override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+        val selected = mediaItems.getOrNull(startIndex)
+        val visible = mediaItems.filterNot(::hidden)
+        if (mediaItems.isNotEmpty() && (visible.isEmpty() || selected?.let(::hidden) == true)) {
+            return Futures.immediateVoidFuture()
+        }
+        val visibleStart = selected?.let(visible::indexOf) ?: startIndex
         val generation = ++fillGeneration
         paging?.cancel()
         val id = mediaItems.firstOrNull()?.mediaMetadata?.extras?.getString("playlist")
@@ -130,7 +149,7 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
             startRadio(mediaItems.single().videoId)
             return Futures.immediateVoidFuture()
         }
-        val result = super.handleSetMediaItems(mediaItems, startIndex, startPositionMs)
+        val result = super.handleSetMediaItems(visible, visibleStart, startPositionMs)
         if (keepShuffle) handleSetShuffleModeEnabled(true)
         if (radio) startRadio(mediaItems.single().videoId)
         if (id != null) paging = scope.launch {
@@ -153,7 +172,7 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
             try {
                 val songs = music.client().moreQuickPicks(seed)
                 val seen = items().map { it.videoId }.toMutableSet()
-                append(songs.filter { seen.add(it.id) }.map { it.asMediaItem() })
+                append(songs.filter { seen.add(it.id) }.map { it.asMediaItem() }.filterNot(::hidden))
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { android.util.Log.w("YtmApp", "Radio failed: ${e.javaClass.simpleName}") }
         }
@@ -179,7 +198,7 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
                 val overlap = minOf(tracks.size, loaded.size - offset)
                 if (tracks.take(overlap).map { it.id } != loaded.subList(offset, offset + overlap)) return
                 offset += overlap
-                val more = tracks.drop(overlap).map { it.asMediaItem() }
+                val more = tracks.drop(overlap).map { it.asMediaItem() }.filterNot(::hidden)
                 val order = original
                 if (order == null) append(more)
                 else if (more.isNotEmpty()) {
