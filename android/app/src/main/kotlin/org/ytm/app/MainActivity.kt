@@ -39,6 +39,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.foundation.isSystemInDarkTheme
 import org.ytm.app.core.ThemeMode
+import org.ytm.app.core.rememberArtColors
+import org.ytm.app.core.LocalNowPlayingId
 import org.ytm.app.core.LocalSongActions
 import org.ytm.app.core.LocalHideExplicit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -100,8 +102,10 @@ class MainActivity : ComponentActivity() {
                 val bars = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
-            YtmTheme(rememberArtAccent(state.current?.mediaMetadata?.artworkUri), mode) {
-                App(music, invitation) { invitation = null }
+            YtmTheme(rememberArtColors(state.current?.mediaMetadata?.artworkUri), mode, preferences?.reduceMotion == true) {
+                CompositionLocalProvider(LocalNowPlayingId provides state.current?.mediaId?.substringBefore('/')) {
+                    App(music, invitation) { invitation = null }
+                }
             }
         }
     }

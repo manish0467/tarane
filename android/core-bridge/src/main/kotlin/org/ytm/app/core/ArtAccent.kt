@@ -35,6 +35,29 @@ object ArtAccent {
         return readable(analyse(pixels))
     }
 
+    /**
+     * Four colours for Now Playing's mesh backdrop: the means of the cover's quadrants
+     * (top-left, top-right, bottom-left, bottom-right), lifted so they glow on a dark
+     * page without inventing brightness a near-black sleeve doesn't have.
+     */
+    fun mesh(bitmap: Bitmap): IntArray {
+        val small = Bitmap.createScaledBitmap(squareCrop(bitmap), SIZE, SIZE, true)
+        val pixels = IntArray(SIZE * SIZE)
+        small.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
+        val half = SIZE / 2
+        return IntArray(4) { q ->
+            val x0 = (q % 2) * half
+            val y0 = (q / 2) * half
+            val sum = FloatArray(3)
+            for (y in y0 until y0 + half) for (x in x0 until x0 + half) {
+                val p = pixels[y * SIZE + x]
+                sum[0] += (p shr 16 and 0xFF); sum[1] += (p shr 8 and 0xFF); sum[2] += (p and 0xFF)
+            }
+            val n = (half * half).toFloat()
+            lift(floatArrayOf(sum[0] / n, sum[1] / n, sum[2] / n), 2.2f)
+        }
+    }
+
     /** The middle square, as the sleeve shows it (video thumbnails are often letterboxed 4:3). */
     private fun squareCrop(bitmap: Bitmap): Bitmap {
         val side = min(bitmap.width, bitmap.height)

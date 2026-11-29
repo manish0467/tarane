@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">YTM</string>
     <style name="Theme.Ytm" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0C0A0E</item>
+        <item name="android:windowBackground">#0B0707</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:colorAccent">#FF3048</item>
