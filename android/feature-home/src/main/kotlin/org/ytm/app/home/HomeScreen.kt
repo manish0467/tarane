@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.ytm.app.core.CardShelf
+import org.ytm.app.core.Dimens
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.LoadingRow
 import org.ytm.app.core.MessageRow
@@ -96,7 +97,7 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
             is LoadState.Ready -> {
                 val page = result.value
                 if (page.chips.isNotEmpty()) item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp)) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = Dimens.gutter)) {
                         items(page.chips) { chip ->
                             FilterChip(
                                 selected = chip.selected,

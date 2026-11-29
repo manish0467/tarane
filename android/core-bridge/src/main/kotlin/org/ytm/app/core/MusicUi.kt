@@ -10,10 +10,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Explicit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,7 +76,7 @@ fun Throwable.readableMessage(): String = when (this) {
 @Composable
 fun ScreenHeading(title: String, subtitle: String? = null) {
     Column(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, top = 18.dp, bottom = Dimens.gap),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(title, style = MaterialTheme.typography.headlineLarge)
@@ -96,7 +104,8 @@ fun MessageRow(message: String, retry: (() -> Unit)? = null) {
 @Composable
 fun SectionTitle(title: String) {
     if (title.isNotBlank()) {
-        Text(title, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.titleLarge)
+        Text(title, Modifier.padding(start = Dimens.gutter, end = Dimens.gutter, top = 20.dp, bottom = 10.dp),
+            style = MaterialTheme.typography.titleLarge)
     }
 }
 
@@ -107,9 +116,24 @@ fun Artwork(thumbs: List<Thumb>, modifier: Modifier, round: Boolean = false) {
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = modifier
-            .clip(if (round) CircleShape else RoundedCornerShape(12.dp))
+            .clip(if (round) CircleShape else Corners.art)
             .background(MaterialTheme.colorScheme.surfaceVariant),
     )
+}
+
+/** A small tick for songs saved on the phone. */
+@Composable
+fun DownloadedBadge(videoId: String) {
+    if (videoId in LocalDownloadedSongs.current) {
+        Icon(Icons.Filled.DownloadDone, contentDescription = "Downloaded", Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun ExplicitBadge() {
+    Icon(Icons.Filled.Explicit, contentDescription = "Explicit", Modifier.size(16.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 interface SongActions {
@@ -137,7 +161,10 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
     val requestNotifications = LocalDownloadNotificationPermission.current
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }) { Text("More") }
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "More options for ${track.title}",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Play next") }, onClick = { open = false; actions.enqueue(track, true) })
             DropdownMenuItem(text = { Text("Add to queue") }, onClick = { open = false; actions.enqueue(track, false) })
@@ -169,17 +196,20 @@ fun TrackRow(
     val track = songs[index]
     val actions = LocalSongActions.current
     Row(
-        Modifier.fillMaxWidth().clickable { actions.play(songs, index, playlist) }.padding(horizontal = 20.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().clickable { actions.play(songs, index, playlist) }
+            .padding(start = Dimens.gutter, end = 4.dp, top = Dimens.gapSmall, bottom = Dimens.gapSmall),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(track.thumbs, Modifier.size(54.dp))
+        Artwork(track.thumbs, Modifier.size(Dimens.rowArt))
         Column(Modifier.weight(1f)) {
             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            if (track.id in LocalDownloadedSongs.current) Text("Downloaded", style = MaterialTheme.typography.labelSmall)
-            val artists = track.artists.joinToString { it.name }
-            if (artists.isNotBlank()) {
-                Text(artists, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                DownloadedBadge(track.id)
+                if (track.explicit) ExplicitBadge()
+                val artists = track.artists.joinToString { it.name }
+                Text(artists, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         SongMenu(track, editablePlaylist, setId)
@@ -204,28 +234,37 @@ fun CardShelf(
     Column {
         SectionTitle(title)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = Dimens.gutter),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
         ) {
             items(cards.size) { index ->
                 val card = cards[index]
-                val shape = RoundedCornerShape(12.dp)
                 val manage = onManage?.takeIf { (card.target as? Target.Playlist)?.id?.startsWith("PL") == true }
+                val song = (card.target as? Target.Song)?.track
                 Column(
-                    Modifier.size(width = 144.dp, height = if (card.target is Target.Song) 267.dp else if (manage != null) 247.dp else 201.dp).clip(shape)
+                    Modifier.width(Dimens.cardArt).clip(Corners.art)
                         .clickable { if (songIndices[index] >= 0) actions.play(songs, songIndices[index]) else onTarget(card.target) },
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalAlignment = if (card.round) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
-                    Artwork(card.thumbs, Modifier.size(144.dp), round = card.round)
-                    Text(card.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                    (card.target as? Target.Song)?.let {
-                        if (it.track.id in LocalDownloadedSongs.current) Text("Downloaded", style = MaterialTheme.typography.labelSmall)
-                        SongMenu(it.track)
-                    }
-                    if (manage != null) TextButton(onClick = { manage(card) }) { Text("Manage") }
-                    if (card.subtitle.isNotBlank()) {
-                        Text(card.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Artwork(card.thumbs, Modifier.size(Dimens.cardArt), round = card.round)
+                    Row(Modifier.fillMaxWidth().padding(top = Dimens.gapSmall), verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f)) {
+                            Text(card.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
+                                textAlign = if (card.round) TextAlign.Center else TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth())
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                song?.let { DownloadedBadge(it.id) }
+                                if (card.subtitle.isNotBlank()) {
+                                    Text(card.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        if (song != null) SongMenu(song)
+                        else if (manage != null) IconButton(onClick = { manage(card) }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Manage ${card.title}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
