@@ -52,6 +52,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import org.ytm.app.core.ThemeMode
 import org.ytm.app.core.rememberArtColors
 import org.ytm.app.core.LocalNowPlayingId
+import org.ytm.app.core.LocalNowPlayingActive
 import org.ytm.app.core.LocalSongActions
 import org.ytm.app.core.LocalHideExplicit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -113,7 +114,10 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
             YtmTheme(rememberArtColors(state.current?.mediaMetadata?.artworkUri), mode, preferences?.reduceMotion == true) {
-                CompositionLocalProvider(LocalNowPlayingId provides state.current?.mediaId?.substringBefore('/')) {
+                CompositionLocalProvider(
+                    LocalNowPlayingId provides state.current?.mediaId?.substringBefore('/'),
+                    LocalNowPlayingActive provides state.playing,
+                ) {
                     App(music, invitation) { invitation = null }
                 }
             }

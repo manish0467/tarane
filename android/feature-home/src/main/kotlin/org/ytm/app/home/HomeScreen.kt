@@ -1,11 +1,28 @@
 package org.ytm.app.home
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import org.ytm.app.core.Dimens
+import org.ytm.app.core.GlassChip
+import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.QuickPicksGrid
+import org.ytm.app.core.SkeletonRows
+import org.ytm.app.core.SkeletonShelf
+import org.ytm.app.core.grain
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,16 +40,12 @@ import org.ytm.app.core.CardShelf
 import org.ytm.app.core.chromePadding
 import org.ytm.app.core.LoadMoreWhenNearEnd
 import androidx.compose.foundation.lazy.rememberLazyListState
-import org.ytm.app.core.Dimens
 import org.ytm.app.core.LoadState
-import org.ytm.app.core.LoadingRow
 import org.ytm.app.core.MessageRow
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
-import org.ytm.app.core.SectionTitle
 import org.ytm.app.core.LocalHideExplicit
 import org.ytm.app.core.visibleSongIndices
-import org.ytm.app.core.TrackRow
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.HomePage
 import uniffi.ytm_ffi.ShelfKind
@@ -86,48 +99,74 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
     }
 }
 
+/** "Good morning" and so on, by the phone's clock. */
+private fun greeting(): String = when (java.time.LocalTime.now().hour) {
+    in 5..11 -> "Good morning"
+    in 12..16 -> "Good afternoon"
+    in 17..21 -> "Good evening"
+    else -> "Good night"
+}
+
 @Composable
 fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction: (@Composable () -> Unit)? = null) {
     val model = viewModel { HomeViewModel(music) }
     val hideExplicit = LocalHideExplicit.current
     val state by model.state.collectAsStateWithLifecycle()
+    val glass = LocalGlass.current
     val list = rememberLazyListState()
     val loaded = (state.content as? LoadState.Ready)?.value
     LoadMoreWhenNearEnd(list, enabled = loaded?.continuation != null && !state.paging && state.pageError == null, load = model::more)
-    LazyColumn(state = list, contentPadding = chromePadding()) {
-        item { ScreenHeading("Home", action = headerAction) }
-        when (val result = state.content) {
-            LoadState.Loading -> item { LoadingRow() }
-            is LoadState.Failed -> item { MessageRow(result.message) { model.refresh() } }
-            is LoadState.Ready -> {
-                val page = result.value
-                if (page.chips.isNotEmpty()) item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = Dimens.gutter)) {
-                        items(page.chips) { chip ->
-                            FilterChip(
-                                selected = chip.selected,
-                                onClick = { model.refresh(chip.params) },
-                                label = { Text(chip.title) },
-                                modifier = Modifier.padding(end = 8.dp),
-                            )
+    Box(Modifier.fillMaxSize()) {
+        // The website's hero glow, in the playing song's colour, scrolling away with the page.
+        Box(
+            Modifier.fillMaxWidth().height(460.dp)
+                .graphicsLayer {
+                    val first = list.firstVisibleItemIndex == 0
+                    translationY = if (first) -list.firstVisibleItemScrollOffset.toFloat() else -size.height
+                }
+                .drawBehind {
+                    drawRect(Brush.radialGradient(
+                        listOf(glass.glow.copy(alpha = if (glass.dark) 0.42f else 0.26f), Color.Transparent),
+                        center = Offset(size.width * 0.15f, size.height * 0.05f), radius = size.width * 0.95f,
+                    ))
+                    drawRect(Brush.radialGradient(
+                        listOf(glass.glow.copy(alpha = if (glass.dark) 0.22f else 0.14f), Color.Transparent),
+                        center = Offset(size.width * 0.95f, size.height * 0.25f), radius = size.width * 0.7f,
+                    ))
+                }
+                .grain(0.12f),
+        )
+        LazyColumn(state = list, contentPadding = chromePadding()) {
+            item { ScreenHeading(greeting(), action = headerAction) }
+            when (val result = state.content) {
+                LoadState.Loading -> item { Column { SkeletonRows(4); SkeletonShelf(); SkeletonShelf() } }
+                is LoadState.Failed -> item { MessageRow(result.message) { model.refresh() } }
+                is LoadState.Ready -> {
+                    val page = result.value
+                    if (page.chips.isNotEmpty()) item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = Dimens.gutter),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(page.chips) { chip ->
+                                GlassChip(chip.title, chip.selected) { model.refresh(chip.params) }
+                            }
                         }
                     }
-                }
-                if (page.shelves.isEmpty()) item { MessageRow("No music to show here yet.") }
-                page.shelves.forEach { shelf ->
-                    when (val kind = shelf.kind) {
-                        is ShelfKind.Cards -> if (kind.cards.isNotEmpty()) item {
-                            CardShelf(shelf.title, kind.cards, onTarget)
-                        }
-                        is ShelfKind.Songs -> if (kind.tracks.visibleSongIndices(hideExplicit).isNotEmpty()) {
-                            item { SectionTitle(shelf.title) }
-                            items(kind.tracks.visibleSongIndices(hideExplicit)) { index -> TrackRow(kind.tracks, index) }
+                    if (page.shelves.isEmpty()) item { MessageRow("No music to show here yet.") }
+                    page.shelves.forEach { shelf ->
+                        when (val kind = shelf.kind) {
+                            is ShelfKind.Cards -> if (kind.cards.isNotEmpty()) item {
+                                CardShelf(shelf.title, kind.cards, onTarget)
+                            }
+                            is ShelfKind.Songs -> if (kind.tracks.visibleSongIndices(hideExplicit).isNotEmpty()) item {
+                                QuickPicksGrid(shelf.title, kind.tracks)
+                            }
                         }
                     }
+                    if (state.paging) item { SkeletonShelf() }
+                    else if (state.pageError != null) item { MessageRow(state.pageError.orEmpty(), model::more) }
                 }
-                if (state.paging) item { LoadingRow() }
-                else if (state.pageError != null) item { MessageRow(state.pageError.orEmpty(), model::more) }
-
             }
         }
     }

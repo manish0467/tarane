@@ -11,7 +11,7 @@ object Dimens {
     val gapSmall = 6.dp
 
     val rowArt = 52.dp
-    val cardArt = 148.dp
+    val cardArt = 160.dp
     val miniArt = 44.dp
     val headerArt = 220.dp
     val playButton = 72.dp

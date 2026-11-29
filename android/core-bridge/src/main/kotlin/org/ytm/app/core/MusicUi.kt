@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DownloadDone
@@ -124,10 +126,7 @@ fun MessageRow(message: String, retry: (() -> Unit)? = null) {
 
 @Composable
 fun SectionTitle(title: String) {
-    if (title.isNotBlank()) {
-        Text(title, Modifier.padding(start = Dimens.gutter, end = Dimens.gutter, top = 20.dp, bottom = 10.dp),
-            style = MaterialTheme.typography.titleLarge)
-    }
+    if (title.isNotBlank()) SectionHeader(title)
 }
 
 /** A cover, with smooth corners (or round, for artists), fading in over a glass placeholder. */
@@ -210,6 +209,29 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
     }
 }
 
+/** Whether the playing song is actually playing (not paused), for the row's equalizer. */
+val LocalNowPlayingActive = staticCompositionLocalOf { false }
+
+/** A cover, or the equalizer over it when this is the song playing. */
+@Composable
+private fun RowArt(track: Track, size: androidx.compose.ui.unit.Dp, number: Int?) {
+    val playing = track.id == LocalNowPlayingId.current
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        if (number != null) {
+            if (playing) EqualizerBars(LocalNowPlayingActive.current)
+            else Text("$number", style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.inkFaint)
+        } else {
+            Artwork(track.thumbs, Modifier.matchParentSize())
+            if (playing) Box(Modifier.matchParentSize().clip(Shapes.art).background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center) { EqualizerBars(LocalNowPlayingActive.current, color = Color.White) }
+        }
+    }
+}
+
+/**
+ * A song in a list. Tapping plays the list from it. [number] shows the track number in
+ * place of the cover (albums); the song playing gets the equalizer and the accent.
+ */
 @Composable
 fun TrackRow(
     songs: List<Track>,
@@ -217,27 +239,56 @@ fun TrackRow(
     playlist: String? = null,
     editablePlaylist: String? = null,
     setId: String? = null,
+    number: Int? = null,
+    modifier: Modifier = Modifier,
 ) {
     val track = songs[index]
     val actions = LocalSongActions.current
+    val playing = track.id == LocalNowPlayingId.current
     Row(
-        Modifier.fillMaxWidth().clickable { actions.play(songs, index, playlist) }
+        modifier.fillMaxWidth().clickable { actions.play(songs, index, playlist) }
             .padding(start = Dimens.gutter, end = 4.dp, top = Dimens.gapSmall, bottom = Dimens.gapSmall),
         horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(track.thumbs, Modifier.size(Dimens.rowArt))
+        RowArt(track, if (number != null) 28.dp else Dimens.rowArt, number)
         Column(Modifier.weight(1f)) {
-            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
+                color = if (playing) MaterialTheme.colorScheme.primary else LocalGlass.current.ink)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 DownloadedBadge(track.id)
                 if (track.explicit) ExplicitBadge()
                 val artists = track.artists.joinToString { it.name }
                 Text(artists, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkDim)
             }
         }
         SongMenu(track, editablePlaylist, setId)
+    }
+}
+
+/**
+ * Songs as a sideways grid of [rows] rows that snaps a column at a time, like YouTube
+ * Music's quick picks: more songs on one screen than a list, without a long scroll.
+ */
+@Composable
+fun QuickPicksGrid(title: String, songs: List<Track>, rows: Int = 4) {
+    val hideExplicit = LocalHideExplicit.current
+    val visible = remember(songs, hideExplicit) { songs.visibleSongIndices(hideExplicit) }
+    if (visible.isEmpty()) return
+    val columns = visible.chunked(rows)
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    SectionHeader(title)
+    LazyRow(
+        state = state,
+        flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
+        contentPadding = PaddingValues(end = Dimens.gutter),
+    ) {
+        items(columns.size) { c ->
+            Column(Modifier.width(if (columns.size > 1) 310.dp else 400.dp)) {
+                columns[c].forEach { index -> TrackRow(songs, index) }
+            }
+        }
     }
 }
 
@@ -254,41 +305,57 @@ fun CardShelf(
     }
     if (cards.isEmpty()) return
     val actions = LocalSongActions.current
+    val glass = LocalGlass.current
     val songs = remember(cards) { cards.mapNotNull { (it.target as? Target.Song)?.track } }
     val songIndices = remember(cards) { var index = 0; cards.map { if (it.target is Target.Song) index++ else -1 } }
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
     Column {
-        SectionTitle(title)
+        SectionHeader(title)
         LazyRow(
+            state = state,
+            // Settle with a card on the leading edge rather than one cut in half.
+            flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
             contentPadding = PaddingValues(horizontal = Dimens.gutter),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(cards.size) { index ->
                 val card = cards[index]
                 val manage = onManage?.takeIf { (card.target as? Target.Playlist)?.id?.startsWith("PL") == true }
                 val song = (card.target as? Target.Song)?.track
+                val playing = song != null && song.id == LocalNowPlayingId.current
                 Column(
-                    Modifier.width(Dimens.cardArt).clip(Corners.art)
-                        .clickable { if (songIndices[index] >= 0) actions.play(songs, songIndices[index]) else onTarget(card.target) },
+                    Modifier.width(Dimens.cardArt)
+                        .pressable { if (songIndices[index] >= 0) actions.play(songs, songIndices[index]) else onTarget(card.target) },
                     horizontalAlignment = if (card.round) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
-                    Artwork(card.thumbs, Modifier.size(Dimens.cardArt), round = card.round)
-                    Row(Modifier.fillMaxWidth().padding(top = Dimens.gapSmall), verticalAlignment = Alignment.Top) {
+                    Box {
+                        Artwork(card.thumbs,
+                            Modifier.size(Dimens.cardArt).shadow(10.dp, if (card.round) CircleShape else Shapes.card,
+                                ambientColor = Color.Black, spotColor = Color.Black),
+                            round = card.round, shape = if (card.round) CircleShape else Shapes.card)
+                        if (playing) Box(Modifier.matchParentSize().clip(Shapes.card).background(Color.Black.copy(alpha = 0.4f)),
+                            contentAlignment = Alignment.Center) { EqualizerBars(LocalNowPlayingActive.current, Modifier.size(28.dp), Color.White) }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
                             Text(card.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
                                 textAlign = if (card.round) TextAlign.Center else TextAlign.Start,
+                                color = if (playing) MaterialTheme.colorScheme.primary else glass.ink,
                                 modifier = Modifier.fillMaxWidth())
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 song?.let { DownloadedBadge(it.id) }
                                 if (card.subtitle.isNotBlank()) {
                                     Text(card.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        style = MaterialTheme.typography.bodySmall, color = glass.inkDim,
+                                        textAlign = if (card.round) TextAlign.Center else TextAlign.Start,
+                                        modifier = if (card.round) Modifier.fillMaxWidth() else Modifier)
                                 }
                             }
                         }
                         if (song != null) SongMenu(song)
                         else if (manage != null) IconButton(onClick = { manage(card) }) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Manage ${card.title}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Filled.Edit, contentDescription = "Manage ${card.title}", tint = glass.inkDim)
                         }
                     }
                 }

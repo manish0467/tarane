@@ -12,6 +12,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import org.ytm.app.core.Corners
+import org.ytm.app.core.LocalGlass
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import org.ytm.app.core.Dimens
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -129,7 +132,9 @@ fun AccountButton(music: MusicRepository, open: () -> Unit) {
     val photo = ((state.account as? LoadState.Ready)?.value)?.photo
     // One label whichever picture is shown, for TalkBack.
     IconButton(onClick = open, modifier = Modifier.semantics { contentDescription = "Account and settings" }) {
-        if (photo != null) Artwork(listOf(Thumb(photo, 80u, 80u)), Modifier.size(34.dp), round = true)
+        // Signed in: the photo inside a thin ring of the accent.
+        if (photo != null) Artwork(listOf(Thumb(photo, 80u, 80u)),
+            Modifier.size(36.dp).border(2.dp, LocalGlass.current.glow, CircleShape).padding(3.dp), round = true)
         else Icon(Icons.Outlined.AccountCircle, contentDescription = null, Modifier.size(30.dp))
     }
 }
