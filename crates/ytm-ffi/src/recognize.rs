@@ -31,10 +31,10 @@ impl YtmClient {
             let signature = tokio::task::spawn_blocking(move || {
                 let rate = sample_rate as usize;
                 let target = SAMPLE_RATE as usize;
-                let mono = (0..samples.len() * target / rate)
+                let mono = (0..(samples.len() as u64 * target as u64 / rate as u64) as usize)
                     .map(|i| {
-                        let start = i * rate / target;
-                        let end = (i + 1) * rate / target;
+                        let start = (i as u64 * rate as u64 / target as u64) as usize;
+                        let end = ((i as u64 + 1) * rate as u64 / target as u64) as usize;
                         let sum: i32 = samples[start..end].iter().map(|&s| i32::from(s)).sum();
                         sum as f32 / ((end - start) as f32 * 32768.0)
                     })
@@ -43,7 +43,7 @@ impl YtmClient {
             })
             .await
             .map_err(|_| YtmError::Internal)?;
-            if signature.peaks() == 0 {
+            if signature.is_empty() {
                 return Ok(None);
             }
             let Some(heard) = shazam::identify(&self.api.http(), &signature)
