@@ -14,6 +14,8 @@ mod library;
 mod lyrics;
 mod platform;
 mod records;
+mod recognize;
+pub use recognize::Recognition;
 
 use std::collections::HashMap;
 use std::future::Future;
