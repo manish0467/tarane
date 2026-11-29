@@ -6,6 +6,23 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import org.ytm.app.core.Corners
+import org.ytm.app.core.Dimens
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
@@ -28,7 +45,6 @@ import org.ytm.app.core.LoadState
 import org.ytm.app.core.LoadingRow
 import org.ytm.app.core.MessageRow
 import org.ytm.app.core.MusicRepository
-import org.ytm.app.core.ScreenHeading
 import org.ytm.app.core.SectionTitle
 import org.ytm.app.core.LocalHideExplicit
 import org.ytm.app.core.LocalSongActions
@@ -182,18 +198,45 @@ fun CollectionScreen(
             is LoadState.Ready -> {
                 val details = result.value
                 item {
-                    Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Dimens.gapSmall),
+                    ) {
                         if (details.thumbs.isNotEmpty()) {
-                            Artwork(details.thumbs, Modifier.padding(start = 20.dp).size(180.dp), round = kind == CollectionKind.ARTIST)
+                            Artwork(details.thumbs, Modifier.size(Dimens.headerArt).shadow(16.dp, if (kind == CollectionKind.ARTIST) CircleShape else Corners.art),
+                                round = kind == CollectionKind.ARTIST)
                         }
-                        ScreenHeading(details.title, details.subtitle)
+                        Text(details.title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = Dimens.gap))
+                        details.subtitle?.takeIf(String::isNotBlank)?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val playable = details.tracks.visibleSongIndices(hideExplicit)
                         if (kind != CollectionKind.ARTIST && (details.tracks.isNotEmpty() || state.hasMore)) {
-                            TextButton(onClick = {
-                                requestNotifications()
-                                actions.download(details.tracks, id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore })
-                            }) { Text(if (kind == CollectionKind.ALBUM) "Download album" else "Download playlist") }
+                            Row(Modifier.padding(top = Dimens.gapSmall), horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
+                                if (playable.isNotEmpty()) Button(onClick = {
+                                    actions.play(details.tracks, playable.first(), id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore })
+                                }) {
+                                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Play")
+                                }
+                                OutlinedButton(onClick = {
+                                    requestNotifications()
+                                    actions.download(details.tracks, id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore })
+                                }) {
+                                    Icon(Icons.Filled.Download, null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Download")
+                                }
+                            }
                         }
-                        details.description?.takeIf(String::isNotBlank)?.let { MessageRow(it) }
+                        details.description?.takeIf(String::isNotBlank)?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Dimens.gapSmall))
+                        }
                     }
                 }
                 if (details.tracks.visibleSongIndices(hideExplicit).isNotEmpty()) {
@@ -209,7 +252,7 @@ fun CollectionScreen(
                 }
                 details.topPlaylist?.let { id ->
                     item {
-                        TextButton(onClick = { onTarget(Target.Playlist(id)) }, modifier = Modifier.padding(start = 12.dp)) {
+                        TextButton(onClick = { onTarget(Target.Playlist(id)) }, modifier = Modifier.padding(start = Dimens.gap)) {
                             Text("See all songs")
                         }
                     }
@@ -223,7 +266,7 @@ fun CollectionScreen(
                 if (state.paging) item { LoadingRow() }
                 else if (state.pageError != null) item { MessageRow(state.pageError.orEmpty(), model::more) }
                 else if (state.hasMore) item {
-                    TextButton(onClick = model::more, modifier = Modifier.padding(start = 12.dp)) { Text("Load more") }
+                    TextButton(onClick = model::more, modifier = Modifier.padding(start = Dimens.gap)) { Text("Load more") }
                 }
             }
         }
