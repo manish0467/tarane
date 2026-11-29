@@ -106,6 +106,16 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         }
     }
 
+    private val playlistEdit = MutableStateFlow<SongPlaylistEdit?>(null)
+    val edit = playlistEdit.asStateFlow()
+    fun closePlaylistEdit() { playlistEdit.value = null }
+
+    override fun addToPlaylist(track: Track) { playlistEdit.value = SongPlaylistEdit.Add(track) }
+
+    override fun removeFromPlaylist(track: Track, playlistId: String, setId: String) {
+        playlistEdit.value = SongPlaylistEdit.Remove(track, playlistId, setId)
+    }
+
     fun toggle() = command { p ->
         if (state.value.playing) p.pause() else {
             if (p.playbackState == Player.STATE_ENDED) p.seekToDefaultPosition()

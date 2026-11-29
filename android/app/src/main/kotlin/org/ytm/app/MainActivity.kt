@@ -122,6 +122,10 @@ private fun App(music: MusicRepository) {
         }
     }
 
+    val edit by model.edit.collectAsStateWithLifecycle()
+    val accountRevision by music.accountRevision.collectAsStateWithLifecycle()
+    LaunchedEffect(accountRevision) { model.closePlaylistEdit() }
+    edit?.let { SongPlaylistDialog(music, it, model::closePlaylistEdit) }
     val preferences by music.settings.values.collectAsStateWithLifecycle()
     CompositionLocalProvider(LocalSongActions provides model, LocalHideExplicit provides (preferences?.hideExplicit == true)) {
         Scaffold(

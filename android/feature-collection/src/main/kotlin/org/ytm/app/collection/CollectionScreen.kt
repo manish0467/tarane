@@ -50,6 +50,8 @@ private data class Details(
     val thumbs: List<Thumb>,
     val tracks: List<Track>,
     val tracksTitle: String,
+    val editable: Boolean = false,
+    val setIds: List<String?> = emptyList(),
     val topPlaylist: String? = null,
     val groups: List<Pair<String, List<Card>>> = emptyList(),
 )
@@ -120,7 +122,10 @@ private class CollectionViewModel(
                 is LoadState.Ready -> {
                     replaceCursor(result.value.continuation)
                     mutable.value = CollectionState(
-                        content = LoadState.Ready(details.copy(tracks = details.tracks + result.value.entries.map { it.track })),
+                        content = LoadState.Ready(details.copy(
+                            tracks = details.tracks + result.value.entries.map { it.track },
+                            setIds = details.setIds + result.value.entries.map { it.setVideoId },
+                        )),
                         hasMore = cursor != null,
                     )
                 }
@@ -149,6 +154,8 @@ private fun Collection.details(): Details = try {
         thumbs = thumbs,
         tracks = entries.map { it.track },
         tracksTitle = "Tracks",
+        editable = owned,
+        setIds = entries.map { it.setVideoId },
     )
 } finally {
     destroy()
@@ -181,7 +188,14 @@ fun CollectionScreen(
                 }
                 if (details.tracks.visibleSongIndices(hideExplicit).isNotEmpty()) {
                     item { SectionTitle(details.tracksTitle) }
-                    items(details.tracks.visibleSongIndices(hideExplicit)) { index -> TrackRow(details.tracks, index, id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore }) }
+                    items(details.tracks.visibleSongIndices(hideExplicit)) { index ->
+                        TrackRow(
+                            details.tracks, index,
+                            playlist = id.takeIf { kind == CollectionKind.PLAYLIST && state.hasMore },
+                            editablePlaylist = id.takeIf { kind == CollectionKind.PLAYLIST && details.editable },
+                            setId = details.setIds.getOrNull(index),
+                        )
+                    }
                 }
                 details.topPlaylist?.let { id ->
                     item {
