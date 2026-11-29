@@ -173,3 +173,20 @@ object Shapes {
     val art: Shape = SmoothCornerShape(14.dp)
     val small: Shape = SmoothCornerShape(8.dp)
 }
+
+/**
+ * Room the floating chrome takes at the top (the status bar) and bottom (mini player,
+ * tab bar and navigation bar). Scrolling pages add it to their content padding so
+ * their first and last items clear the bars while everything else scrolls under them.
+ */
+val LocalChromePadding = staticCompositionLocalOf { androidx.compose.foundation.layout.PaddingValues() }
+
+/** [LocalChromePadding] plus extra room at the bottom, for a list's contentPadding. */
+@Composable
+fun chromePadding(extraBottom: Dp = 16.dp): androidx.compose.foundation.layout.PaddingValues {
+    val chrome = LocalChromePadding.current
+    return androidx.compose.foundation.layout.PaddingValues(
+        top = chrome.calculateTopPadding(),
+        bottom = chrome.calculateBottomPadding() + extraBottom,
+    )
+}

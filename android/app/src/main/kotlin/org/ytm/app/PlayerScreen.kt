@@ -54,6 +54,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import org.ytm.app.core.Corners
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.Motion
+import org.ytm.app.core.Shapes
+import org.ytm.app.core.glassSurface
+import org.ytm.app.core.pressable
+import org.ytm.app.core.rememberTick
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.readableMessage
 
@@ -103,43 +118,64 @@ private fun rememberPosition(model: PlayerModel, state: Playing, mediaId: String
 internal fun MiniPlayer(model: PlayerModel, open: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val jam by model.jam.collectAsStateWithLifecycle()
-    if (jam.code != null) {
-        AssistChip(
-            onClick = { model.showJam() },
-            label = { Text("Jam · ${jam.code} · " + if (jam.reconnecting) "Reconnecting" else "${jam.members.size} listening") },
-            leadingIcon = { Icon(Icons.Filled.Groups, null, Modifier.size(18.dp)) },
-            modifier = Modifier.padding(horizontal = Dimens.gutter),
-        )
-    }
+    val glass = LocalGlass.current
     val song = state.current
+    val jamLine = jam.code?.let { "Jam · $it · " + if (jam.reconnecting) "Reconnecting" else "${jam.members.size} listening" }
     if (song == null) {
         // With nothing playing there's no Now Playing to open, so Jam needs its own way in.
-        if (jam.code == null) AssistChip(
-            onClick = { model.showJam() },
-            label = { Text("Start or join a Jam") },
-            leadingIcon = { Icon(Icons.Filled.Groups, null, Modifier.size(18.dp)) },
-            modifier = Modifier.padding(horizontal = Dimens.gutter),
-        )
+        Row(
+            Modifier.height(44.dp).glassSurface(CircleShape).pressable { model.showJam() }.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Filled.Groups, null, Modifier.size(18.dp), tint = glass.glow)
+            Text(jamLine ?: "Start or join a Jam", style = MaterialTheme.typography.labelLarge, color = glass.ink)
+        }
         return
     }
     val position = rememberPosition(model, state, song.mediaId)
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column {
-            LinearProgressIndicator(
-                progress = { if (state.duration > 0) (position.toFloat() / state.duration).coerceIn(0f, 1f) else 0f },
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-                trackColor = Color.Transparent,
-                drawStopIndicator = {},
-                gapSize = 0.dp,
-            )
-            Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = Dimens.gap, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
-                Cover(song, Modifier.size(Dimens.miniArt), Corners.small)
-                SongLabel(song, Modifier.weight(1f))
-                PlayerButton(if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    if (state.playing) "Pause" else if (state.failed) "Retry" else "Play", size = 30.dp) { model.toggle() }
-                PlayerButton(Icons.Filled.SkipNext, "Next") { model.next() }
+    val tick = rememberTick()
+    val density = LocalDensity.current
+    var drag by remember(song.mediaId) { mutableFloatStateOf(0f) }
+    val shift by animateFloatAsState(drag, tween(Motion.QUICK), label = "swipe")
+    Box(
+        Modifier.fillMaxWidth().height(60.dp)
+            .glassSurface(CircleShape, tint = glass.glow, strong = true)
+            // Swipe sideways to skip, as on the cover in Now Playing.
+            .pointerInput(song.mediaId) {
+                val threshold = with(density) { 56.dp.toPx() }
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (drag < -threshold) { tick(); model.next() }
+                        else if (drag > threshold) { tick(); model.previous() }
+                        drag = 0f
+                    },
+                    onDragCancel = { drag = 0f },
+                ) { change, delta -> change.consume(); drag += delta }
             }
+            .pressable(onClick = open)
+            .semantics { contentDescription = "Now playing: ${song.mediaMetadata.title}. Open player" },
+    ) {
+        Row(
+            Modifier.fillMaxSize().padding(start = 10.dp, end = 6.dp)
+                .graphicsLayer { translationX = shift * 0.35f; alpha = 1f - (kotlin.math.abs(shift) / 600f).coerceAtMost(0.5f) },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Cover(song, Modifier.size(42.dp), Shapes.art)
+            Column(Modifier.weight(1f)) {
+                Text(song.mediaMetadata.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall, color = glass.ink)
+                Text(jamLine ?: song.mediaMetadata.artist?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = if (jamLine != null) glass.glow else glass.inkDim)
+            }
+            PlayerButton(if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (state.playing) "Pause" else if (state.failed) "Retry" else "Play", size = 30.dp) { tick(); model.toggle() }
+            PlayerButton(Icons.Filled.SkipNext, "Next", size = 26.dp) { tick(); model.next() }
+        }
+        // Progress as a hairline along the pill's bottom, inside its curve.
+        val progress = if (state.duration > 0) (position.toFloat() / state.duration).coerceIn(0f, 1f) else 0f
+        Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 26.dp, vertical = 3.dp).fillMaxWidth().height(2.dp)
+            .clip(CircleShape).background(glass.ink.copy(alpha = 0.10f))) {
+            Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(glass.glow))
         }
     }
 }

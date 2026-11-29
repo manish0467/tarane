@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.ytm.app.core.CardShelf
+import org.ytm.app.core.chromePadding
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.LoadingRow
@@ -156,7 +157,7 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, recognize: 
     // An empty search page is for typing: put the cursor in the box.
     LaunchedEffect(Unit) { if (state.query.isEmpty()) focus.requestFocus() }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+    LazyColumn(contentPadding = chromePadding()) {
         item { ScreenHeading("Search") }
         item {
             TextField(

@@ -20,6 +20,7 @@ import org.ytm.app.core.LoadingRow
 import org.ytm.app.core.MessageRow
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
+import org.ytm.app.core.chromePadding
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.LibrarySnapshot
 import uniffi.ytm_ffi.Card
@@ -56,7 +57,7 @@ fun LibraryScreen(
     var selected by remember(account) { mutableStateOf<Card?>(null) }
     if (creating) PlaylistManagementDialog(music, null) { creating = false }
     selected?.let { card -> PlaylistManagementDialog(music, card) { selected = null } }
-    LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+    LazyColumn(contentPadding = chromePadding()) {
         item { ScreenHeading("Library", action = headerAction) }
         item { TextButton(onClick = openDownloads) { Text("Downloads") } }
         item { TextButton(onClick = openTransfer) { Text("Spotify transfer") } }

@@ -23,6 +23,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import org.ytm.app.core.Corners
 import org.ytm.app.core.Dimens
+import org.ytm.app.core.GlassIconButton
+import org.ytm.app.core.chromePadding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import org.ytm.app.core.LoadMoreWhenNearEnd
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -187,6 +193,7 @@ fun CollectionScreen(
     kind: CollectionKind,
     id: String,
     onTarget: (Target) -> Unit,
+    onBack: () -> Unit,
 ) {
     val model = viewModel(key = "${kind.name}:$id") { CollectionViewModel(music, kind, id) }
     val hideExplicit = LocalHideExplicit.current
@@ -195,7 +202,8 @@ fun CollectionScreen(
     val state by model.state.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     LoadMoreWhenNearEnd(list, enabled = state.hasMore && !state.paging && state.pageError == null, load = model::more)
-    LazyColumn(state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(state = list, contentPadding = chromePadding()) {
         when (val result = state.content) {
             LoadState.Loading -> item { LoadingRow() }
             is LoadState.Failed -> item { MessageRow(result.message, model::refresh) }
@@ -272,5 +280,8 @@ fun CollectionScreen(
 
             }
         }
+    }
+    GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back",
+        Modifier.statusBarsPadding().padding(start = Dimens.gap, top = 4.dp), onClick = onBack)
     }
 }

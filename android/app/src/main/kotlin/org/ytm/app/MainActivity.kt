@@ -19,21 +19,32 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import org.ytm.app.core.LocalChromePadding
+import org.ytm.app.core.LocalHazeState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -54,7 +65,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -111,10 +121,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab(val route: String, val title: String, val icon: ImageVector) {
-    HOME("home", "Home", Icons.Outlined.Home),
-    SEARCH("search", "Search", Icons.Outlined.Search),
-    LIBRARY("library", "Library", Icons.Outlined.FavoriteBorder),
+private enum class Tab(val route: String, val title: String) {
+    HOME("home", "Home"),
+    SEARCH("search", "Search"),
+    LIBRARY("library", "Library"),
 }
 
 @Composable
@@ -172,61 +182,75 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
         LocalDownloadedSongs provides downloaded,
         LocalDownloadNotificationPermission provides requestNotifications,
     ) {
-        Scaffold(
-            snackbarHost = { SnackbarHost(snackbars) },
-            bottomBar = {
-                if (route != "playing") Column {
-                    MiniPlayer(model) { nav.navigate("playing") { launchSingleTop = true } }
-                    NavigationBar {
-                        Tab.entries.forEach { tab ->
-                            NavigationBarItem(
-                                selected = selected == tab.route,
-                                onClick = {
-                                    if (route != tab.route) nav.navigate(tab.route) {
-                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = { Icon(tab.icon, contentDescription = null) },
-                                label = { Text(tab.title) },
-                            )
+        val haze = rememberHazeState()
+        val density = LocalDensity.current
+        var bars by remember { mutableStateOf(0.dp) }
+        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val immersive = route == "playing"
+        val tabs = remember {
+            listOf(
+                TabItem(Tab.HOME.route, Tab.HOME.title, Icons.Outlined.Home, Icons.Filled.Home),
+                TabItem(Tab.SEARCH.route, Tab.SEARCH.title, Icons.Outlined.Search, Icons.Filled.Search),
+                TabItem(Tab.LIBRARY.route, Tab.LIBRARY.title, Icons.Outlined.LibraryMusic, Icons.Filled.LibraryMusic),
+            )
+        }
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            CompositionLocalProvider(
+                LocalHazeState provides haze,
+                LocalChromePadding provides PaddingValues(top = top, bottom = if (immersive) 0.dp else bars),
+            ) {
+                // Screens that scroll edge to edge pad their own lists; the rest sit inside the chrome.
+                @Composable fun Inset(content: @Composable () -> Unit) =
+                    Box(Modifier.fillMaxSize().padding(LocalChromePadding.current)) { content() }
+                Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                    NavHost(nav, startDestination = Tab.HOME.route) {
+                        composable("downloads") { Inset { DownloadsScreen(music, downloads, model) { nav.popBackStack() } } }
+                        composable("playing") { PlayerScreen(model) { nav.popBackStack() } }
+                        composable(Tab.HOME.route) { HomeScreen(music, ::target) { AccountButton(music) { nav.navigate("settings") } } }
+                        composable(Tab.SEARCH.route) { SearchScreen(music, ::target) { nav.navigate("recognize") } }
+                        composable(Tab.LIBRARY.route) {
+                            LibraryScreen(music, ::target, { nav.navigate("downloads") }, { nav.navigate("spotify-transfer") }) {
+                                AccountButton(music) { nav.navigate("settings") }
+                            }
+                        }
+                        composable("recognize") { Inset { RecognizeScreen(music, model) { nav.popBackStack() } } }
+                        composable("spotify-transfer") { Inset { SpotifyTransferScreen(music) { nav.popBackStack() } } }
+                        composable("settings") { Inset { SettingsScreen(music) { nav.popBackStack() } } }
+                        composable(
+                            route = "collection/{kind}/{id}",
+                            arguments = listOf(
+                                navArgument("kind") { type = NavType.StringType },
+                                navArgument("id") { type = NavType.StringType },
+                            ),
+                        ) { detail ->
+                            val kind = CollectionKind.valueOf(requireNotNull(detail.arguments?.getString("kind")))
+                            val id = requireNotNull(detail.arguments?.getString("id"))
+                            CollectionScreen(music, kind, id, ::target) { nav.popBackStack() }
                         }
                     }
                 }
-            },
-        ) { padding ->
-            // Now Playing draws under the status bar, over its own backdrop, and pads itself.
-            Box(Modifier.fillMaxSize().padding(if (route == "playing") PaddingValues() else padding)) {
-                NavHost(nav, startDestination = Tab.HOME.route) {
-                    composable("downloads") { DownloadsScreen(music, downloads, model) { nav.popBackStack() } }
-                    composable("playing") { PlayerScreen(model) { nav.popBackStack() } }
-                    composable(Tab.HOME.route) { HomeScreen(music, ::target) { AccountButton(music) { nav.navigate("settings") } } }
-                    composable(Tab.SEARCH.route) { SearchScreen(music, ::target) { nav.navigate("recognize") } }
-                    composable(Tab.LIBRARY.route) {
-                        LibraryScreen(music, ::target, { nav.navigate("downloads") }, { nav.navigate("spotify-transfer") }) {
-                            AccountButton(music) { nav.navigate("settings") }
-                        }
-                    }
-                    composable("recognize") { RecognizeScreen(music, model) { nav.popBackStack() } }
-                    composable("spotify-transfer") { SpotifyTransferScreen(music) { nav.popBackStack() } }
-                    composable("settings") { SettingsScreen(music) { nav.popBackStack() } }
-                    composable(
-                        route = "collection/{kind}/{id}",
-                        arguments = listOf(
-                            navArgument("kind") { type = NavType.StringType },
-                            navArgument("id") { type = NavType.StringType },
-                        ),
-                    ) { detail ->
-                        val kind = CollectionKind.valueOf(requireNotNull(detail.arguments?.getString("kind")))
-                        val id = requireNotNull(detail.arguments?.getString("id"))
-                        Column {
-                            IconButton(onClick = { nav.popBackStack() }) {
-                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                if (!immersive) {
+                    TopEdgeBlur(Modifier.align(Alignment.TopCenter))
+                    BottomScrim(bars + 24.dp, Modifier.align(Alignment.BottomCenter))
+                    Column(
+                        Modifier.align(Alignment.BottomCenter)
+                            .onSizeChanged { bars = with(density) { it.height.toDp() } }
+                            .navigationBarsPadding()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SnackbarHost(snackbars)
+                        MiniPlayer(model) { nav.navigate("playing") { launchSingleTop = true } }
+                        FloatingTabBar(tabs, selected) { tab ->
+                            if (route != tab.route) nav.navigate(tab.route) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
                             }
-                            CollectionScreen(music, kind, id, ::target)
                         }
                     }
+                } else {
+                    SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                 }
             }
         }

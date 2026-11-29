@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.ytm.app.core.CardShelf
+import org.ytm.app.core.chromePadding
 import org.ytm.app.core.LoadMoreWhenNearEnd
 import androidx.compose.foundation.lazy.rememberLazyListState
 import org.ytm.app.core.Dimens
@@ -93,7 +94,7 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction:
     val list = rememberLazyListState()
     val loaded = (state.content as? LoadState.Ready)?.value
     LoadMoreWhenNearEnd(list, enabled = loaded?.continuation != null && !state.paging && state.pageError == null, load = model::more)
-    LazyColumn(state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
+    LazyColumn(state = list, contentPadding = chromePadding()) {
         item { ScreenHeading("Home", action = headerAction) }
         when (val result = state.content) {
             LoadState.Loading -> item { LoadingRow() }
