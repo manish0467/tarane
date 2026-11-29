@@ -61,7 +61,7 @@ class DownloadRepository internal constructor(private val app: Application, priv
             if (row.shared && Build.VERSION.SDK_INT < 29) {
                 val public = legacyFile(row)
                 if (public.exists() && !public.delete()) throw IOException("Could not delete shared download")
-                public.withExtension("part").delete()
+                legacyPart(public).delete()
             }
             dao.delete(row)
         }
@@ -106,7 +106,7 @@ class DownloadRepository internal constructor(private val app: Application, priv
             file(row).delete()
             if (row.shared && Build.VERSION.SDK_INT < 29) {
                 legacyFile(row).delete()
-                legacyFile(row).withExtension("part").delete()
+                legacyPart(legacyFile(row)).delete()
             }
         }
     }
@@ -177,13 +177,15 @@ class DownloadRepository internal constructor(private val app: Application, priv
         return File(directory, publicName(row).removeSuffix(".m4a") + " ${row.attempt.take(8)}.m4a")
     }
 
+    private fun legacyPart(file: File) = File(file.path + ".part")
+
     @Suppress("DEPRECATION")
     private suspend fun finishLegacy(row: DownloadRow, loudness: Float?) {
         val public = legacyFile(row)
         if (!public.isFile) {
             val directory = checkNotNull(public.parentFile)
             if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Could not create shared music directory")
-            val partial = public.withExtension("part")
+            val partial = legacyPart(public)
             try {
                 partial.outputStream().use { output -> copyAudio(file(row), output) }
                 currentCoroutineContext().ensureActive()
