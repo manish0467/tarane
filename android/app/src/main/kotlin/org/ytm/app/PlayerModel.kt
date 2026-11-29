@@ -10,6 +10,8 @@ import androidx.media3.session.SessionToken
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.ytm.app.core.*
+import org.ytm.app.playback.JamControls
+import uniffi.ytm_ffi.JamAction
 import org.ytm.app.playback.PlaybackService
 import org.ytm.app.playback.asMediaItem
 import uniffi.ytm_ffi.Track
@@ -64,6 +66,9 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
                 if (id != null) lyricsState.value = id to load { music.client().lyrics(id) }
             }
         }
+        viewModelScope.launch {
+            JamControls.status.map { it.message }.distinctUntilChanged().filterNotNull().collect { messages.emit(it) }
+        }
         future.addListener({
             try {
                 val controller = future.get()
@@ -88,8 +93,23 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         catch (e: Exception) { messages.emit(e.readableMessage()) }
     }
 
+    val jam = JamControls.status
+    private val sheet = MutableStateFlow<String?>(null)
+    val jamSheet = sheet.asStateFlow()
+    fun showJam(input: String = "") { sheet.value = input }
+    fun closeJam() { sheet.value = null }
+    fun openJam(input: String?, name: String) = command { JamControls.open(input, name) }
+    fun leaveJam() = command { JamControls.leave() }
+    fun permissions(control: Boolean, queue: Boolean) = command { JamControls.permissions(control, queue) }
+
     override fun play(songs: List<Track>, index: Int, playlist: String?) {
         command { p ->
+            if (jam.value.guest) {
+                songs.getOrNull(index)?.let { track ->
+                    JamControls.request(if (p.currentMediaItem?.mediaId?.substringBefore('/') == track.id) JamAction.Toggle else JamAction.Add(track))
+                }
+                return@command
+            }
             p.setMediaItems(songs.map { it.asMediaItem(playlist) }, index, 0)
             p.prepare()
             p.play()
@@ -98,6 +118,10 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
 
     override fun enqueue(track: Track, next: Boolean) {
         command { p ->
+            if (jam.value.guest) {
+                JamControls.request(if (next) JamAction.Next(track) else JamAction.Add(track))
+                return@command
+            }
             val empty = p.mediaItemCount == 0
             val at = if (next && !empty) p.currentMediaItemIndex + 1 else p.mediaItemCount
             p.addMediaItem(at, track.asMediaItem())
@@ -107,6 +131,7 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
 
     override fun radio(track: Track) {
         command { p ->
+            if (jam.value.guest) { JamControls.request(JamAction.Add(track)); return@command }
             p.setMediaItem(track.asMediaItem(radio = true))
             p.prepare()
             p.play()
@@ -158,6 +183,7 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     }
 
     fun toggle() = command { p ->
+        if (jam.value.guest) { JamControls.request(JamAction.Toggle); return@command }
         if (state.value.playing) p.pause() else {
             if (p.playbackState == Player.STATE_ENDED) p.seekToDefaultPosition()
             if (p.playbackState == Player.STATE_IDLE) p.prepare()
@@ -173,7 +199,10 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
         else -> Player.REPEAT_MODE_OFF
     } }
-    fun jump(i: Int) = command { it.seekToDefaultPosition(i); it.play() }
+    fun jump(i: Int) = command {
+        if (jam.value.guest) JamControls.request(JamAction.Jump(i.toUInt()))
+        else { it.seekToDefaultPosition(i); it.play() }
+    }
     fun move(i: Int, to: Int) = command { if (to in 0 until it.mediaItemCount) it.moveMediaItem(i, to) }
     fun remove(i: Int) = command { if (i != it.currentMediaItemIndex) it.removeMediaItem(i) }
     suspend fun liked(id: String) = music.client().songRating(id) == SongRating.LIKE

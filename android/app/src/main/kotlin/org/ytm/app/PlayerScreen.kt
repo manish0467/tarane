@@ -70,7 +70,15 @@ private fun PlayerButton(
 @Composable
 internal fun MiniPlayer(model: PlayerModel, open: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
-    val song = state.current ?: return
+    val jam by model.jam.collectAsStateWithLifecycle()
+    if (jam.code != null) TextButton({ model.showJam() }) {
+        Text("Jam · ${jam.code} · " + if (jam.reconnecting) "Reconnecting" else "${jam.members.size} listening")
+    }
+    val song = state.current
+    if (song == null) {
+        if (jam.code == null) TextButton({ model.showJam() }) { Text("Start or join a Jam") }
+        return
+    }
     Surface(tonalElevation = 4.dp) {
         Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -95,7 +103,10 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
     var options by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf<AudioControls?>(null) }
     if (song == null) {
-        TextButton(onClick = close) { Text("Queue empty · Back") }
+        Column {
+            TextButton({ model.showJam() }) { Text("Jam") }
+            TextButton(onClick = close) { Text("Queue empty · Back") }
+        }
         return
     }
     val id = song.mediaId.substringBefore('/')
@@ -124,6 +135,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
             Box {
                 PlayerButton(Icons.Filled.MoreVert, "Playback options") { options = true }
                 DropdownMenu(options, onDismissRequest = { options = false }) {
+                    DropdownMenuItem(text = { Text("Jam") }, onClick = { options = false; model.showJam() })
                     DropdownMenuItem(text = { Text("Speed and pitch") }, onClick = {
                         options = false
                         controls = AudioControls.SPEED
