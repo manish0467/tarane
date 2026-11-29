@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import org.ytm.app.core.LocalChromePadding
+import org.ytm.app.core.LocalOpenTarget
 import org.ytm.app.core.LocalHazeState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
@@ -193,6 +194,7 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
     }
     CompositionLocalProvider(
         LocalSongActions provides model,
+        LocalOpenTarget provides ::target,
         LocalHideExplicit provides (preferences?.hideExplicit == true),
         LocalDownloadedSongs provides downloaded,
         LocalDownloadNotificationPermission provides requestNotifications,

@@ -186,6 +186,7 @@ val LocalSongActions = staticCompositionLocalOf<SongActions> { error("Missing so
 @Composable
 private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = null) {
     val actions = LocalSongActions.current
+    val openTarget = LocalOpenTarget.current
     val requestNotifications = LocalDownloadNotificationPermission.current
     var open by remember { mutableStateOf(false) }
     Box {
@@ -203,6 +204,13 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
                 actions.download(listOf(track))
             })
             DropdownMenuItem(text = { Text("Add to playlist") }, onClick = { open = false; actions.addToPlaylist(track) })
+            // Every credited artist with a page, then the album.
+            track.artists.mapNotNull { a -> a.id?.let { a.name to it } }.forEach { (name, id) ->
+                DropdownMenuItem(text = { Text("Go to $name") }, onClick = { open = false; openTarget(Target.Artist(id)) })
+            }
+            track.album?.id?.let { album ->
+                DropdownMenuItem(text = { Text("Go to album") }, onClick = { open = false; openTarget(Target.Album(album)) })
+            }
             if (playlistId != null && setId != null) {
                 DropdownMenuItem(text = { Text("Remove from playlist") }, onClick = {
                     open = false
@@ -212,6 +220,9 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
         }
     }
 }
+
+/** Opens an album, playlist or artist page, or plays a song; provided by the app's navigation. */
+val LocalOpenTarget = staticCompositionLocalOf<(Target) -> Unit> { {} }
 
 /** Whether the playing song is actually playing (not paused), for the row's equalizer. */
 val LocalNowPlayingActive = staticCompositionLocalOf { false }
