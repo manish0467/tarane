@@ -2,19 +2,26 @@ package org.ytm.app.account
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import org.ytm.app.core.Corners
+import org.ytm.app.core.Dimens
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -34,8 +41,6 @@ import org.ytm.app.core.LoadState
 import org.ytm.app.core.LoadingRow
 import org.ytm.app.core.MessageRow
 import org.ytm.app.core.MusicRepository
-import org.ytm.app.core.ScreenHeading
-import org.ytm.app.core.SectionTitle
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.Account
 import uniffi.ytm_ffi.Channels
@@ -116,74 +121,104 @@ private class AccountViewModel(private val music: MusicRepository) : ViewModel()
     }
 }
 
+/** The signed-in account's photo, or a person icon, as the button that opens Settings. */
 @Composable
-fun AccountScreen(music: MusicRepository, openSettings: () -> Unit) {
+fun AccountButton(music: MusicRepository, open: () -> Unit) {
     val model = viewModel { AccountViewModel(music) }
     val state by model.state.collectAsStateWithLifecycle()
-    LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-        item { ScreenHeading("Account") }
-        item { TextButton(onClick = openSettings, modifier = Modifier.padding(horizontal = 20.dp)) { Text("Settings") } }
-        state.message?.let { message -> item { MessageRow(message) } }
-        when (val result = state.account) {
-            LoadState.Loading -> item { LoadingRow() }
-            is LoadState.Failed -> item {
-                MessageRow(result.message, model::refresh)
-                OutlinedButton(onClick = model::signOut, enabled = !state.busy, modifier = Modifier.padding(horizontal = 20.dp)) {
-                    Text("Sign out")
+    val photo = ((state.account as? LoadState.Ready)?.value)?.photo
+    // One label whichever picture is shown, for TalkBack.
+    IconButton(onClick = open, modifier = Modifier.semantics { contentDescription = "Account and settings" }) {
+        if (photo != null) Artwork(listOf(Thumb(photo, 80u, 80u)), Modifier.size(34.dp), round = true)
+        else Icon(Icons.Outlined.AccountCircle, contentDescription = null, Modifier.size(30.dp))
+    }
+}
+
+/** The account at the top of Settings: who is signed in, sign in or out, and the channel in use. */
+@Composable
+fun AccountSection(music: MusicRepository) {
+    val model = viewModel { AccountViewModel(music) }
+    val state by model.state.collectAsStateWithLifecycle()
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall),
+        shape = Corners.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(Modifier.padding(vertical = Dimens.gap)) {
+            state.message?.let { MessageRow(it) }
+            when (val result = state.account) {
+                LoadState.Loading -> LoadingRow()
+                is LoadState.Failed -> {
+                    MessageRow(result.message, model::refresh)
+                    OutlinedButton(onClick = model::signOut, enabled = !state.busy, modifier = Modifier.padding(horizontal = Dimens.gutter)) {
+                        Text("Sign out")
+                    }
                 }
-            }
-            is LoadState.Ready -> {
-                val account = result.value
-                if (account == null) {
-                    item {
-                        MessageRow("Sign in to see your library and channels.")
-                        Button(onClick = model::signIn, enabled = !state.busy, modifier = Modifier.padding(horizontal = 20.dp)) {
+                is LoadState.Ready -> {
+                    val account = result.value
+                    if (account == null) {
+                        Row(Modifier.padding(horizontal = Dimens.gutter), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
+                            Icon(Icons.Outlined.AccountCircle, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(Modifier.weight(1f)) {
+                                Text("Not signed in", style = MaterialTheme.typography.titleMedium)
+                                Text("Sign in for your library, likes and mixes.", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Button(onClick = model::signIn, enabled = !state.busy,
+                            modifier = Modifier.padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall).fillMaxWidth()) {
                             Text("Sign in with Google")
                         }
-                    }
-                } else {
-                    item {
-                        Row(
-                            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            account.photo?.let { Artwork(listOf(Thumb(it, 80u, 80u)), Modifier.size(64.dp), round = true) }
-                            Column {
-                                Text(account.name ?: "YouTube Music account")
-                                OutlinedButton(onClick = model::signOut, enabled = !state.busy) { Text("Sign out") }
+                    } else {
+                        Row(Modifier.padding(horizontal = Dimens.gutter), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
+                            account.photo?.let { Artwork(listOf(Thumb(it, 80u, 80u)), Modifier.size(52.dp), round = true) }
+                            Column(Modifier.weight(1f)) {
+                                Text(account.name ?: "YouTube Music account", style = MaterialTheme.typography.titleMedium)
+                                Text("Signed in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            OutlinedButton(onClick = model::signOut, enabled = !state.busy) { Text("Sign out") }
                         }
+                        Channels(state, model)
                     }
-                    when (val channels = state.channels) {
-                        LoadState.Loading -> item { LoadingRow() }
-                        is LoadState.Failed -> item { MessageRow(channels.message, model::refresh) }
-                        is LoadState.Ready -> {
-                            item { SectionTitle("Channels") }
-                            val data = channels.value
-                            if (data.list.isEmpty()) item { MessageRow("No channels were found.") }
-                            items(data.list) { channel ->
-                                val selected = channel.pageId == data.current
-                                val choose = { model.switch(channel.pageId, data.epoch) }
-                                Row(
-                                    Modifier.fillMaxWidth().clickable(enabled = !state.busy && !selected, onClick = choose)
-                                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    RadioButton(selected = selected, onClick = null)
-                                    Column {
-                                        Text(channel.name)
-                                        channel.handle?.let { Text(it) }
-                                    }
-                                }
-                            }
+                }
+            }
+            if (state.busy && state.account !is LoadState.Loading) LoadingRow()
+        }
+    }
+}
+
+@Composable
+private fun Channels(state: AccountState, model: AccountViewModel) {
+    when (val channels = state.channels) {
+        LoadState.Loading -> LoadingRow()
+        is LoadState.Failed -> MessageRow(channels.message, model::refresh)
+        is LoadState.Ready -> {
+            val data = channels.value
+            // A single channel has nothing to switch to.
+            if (data.list.size < 2) return
+            Text("Channel", Modifier.padding(start = Dimens.gutter, end = Dimens.gutter, top = Dimens.gap),
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            data.list.forEach { channel ->
+                val selected = channel.pageId == data.current
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable(enabled = !state.busy && !selected) { model.switch(channel.pageId, data.epoch) }
+                        .padding(horizontal = Dimens.gutter, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
+                ) {
+                    RadioButton(selected = selected, onClick = null)
+                    Column {
+                        Text(channel.name)
+                        channel.handle?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        null -> Unit
                     }
                 }
             }
         }
-        if (state.busy && state.account !is LoadState.Loading) item { LoadingRow() }
+        null -> Unit
     }
 }

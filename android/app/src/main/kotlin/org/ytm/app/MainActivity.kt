@@ -27,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,7 +62,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.collectLatest
-import org.ytm.app.account.AccountScreen
+import org.ytm.app.account.AccountButton
 import org.ytm.app.collection.CollectionKind
 import org.ytm.app.collection.CollectionScreen
 import org.ytm.app.collection.LibraryScreen
@@ -112,7 +111,6 @@ private enum class Tab(val route: String, val title: String, val icon: ImageVect
     HOME("home", "Home", Icons.Outlined.Home),
     SEARCH("search", "Search", Icons.Outlined.Search),
     LIBRARY("library", "Library", Icons.Outlined.FavoriteBorder),
-    ACCOUNT("account", "Account", Icons.Outlined.Person),
 }
 
 @Composable
@@ -199,10 +197,13 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
                 NavHost(nav, startDestination = Tab.HOME.route) {
                     composable("downloads") { DownloadsScreen(music, downloads, model) { nav.popBackStack() } }
                     composable("playing") { PlayerScreen(model) { nav.popBackStack() } }
-                    composable(Tab.HOME.route) { HomeScreen(music, ::target) }
+                    composable(Tab.HOME.route) { HomeScreen(music, ::target) { AccountButton(music) { nav.navigate("settings") } } }
                     composable(Tab.SEARCH.route) { SearchScreen(music, ::target) { nav.navigate("recognize") } }
-                    composable(Tab.LIBRARY.route) { LibraryScreen(music, ::target, { nav.navigate("downloads") }, { nav.navigate("spotify-transfer") }) }
-                    composable(Tab.ACCOUNT.route) { AccountScreen(music) { nav.navigate("settings") } }
+                    composable(Tab.LIBRARY.route) {
+                        LibraryScreen(music, ::target, { nav.navigate("downloads") }, { nav.navigate("spotify-transfer") }) {
+                            AccountButton(music) { nav.navigate("settings") }
+                        }
+                    }
                     composable("recognize") { RecognizeScreen(music, model) { nav.popBackStack() } }
                     composable("spotify-transfer") { SpotifyTransferScreen(music) { nav.popBackStack() } }
                     composable("settings") { SettingsScreen(music) { nav.popBackStack() } }

@@ -23,6 +23,7 @@ import org.ytm.app.core.LoadState
 import org.ytm.app.core.LoadingRow
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
+import org.ytm.app.account.AccountSection
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.ThemeMode
 import androidx.compose.material.icons.Icons
@@ -41,7 +42,6 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
     val values by music.settings.values.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
-    var signingOut by remember { mutableStateOf(false) }
 
     fun change(action: suspend () -> Unit) {
         scope.launch {
@@ -58,6 +58,7 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         IconButton(onClick = close) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
         ScreenHeading("Settings")
+        AccountSection(music)
         val settings = values
         if (settings == null) {
             LoadingRow()
@@ -88,18 +89,6 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
             SettingSwitch("Skip SponsorBlock segments", settings.sponsorBlock) { change { music.settings.sponsorBlock(it) } }
             ScrobbleSettings(music, settings)
         }
-        TextButton(enabled = !signingOut, onClick = {
-            signingOut = true
-            scope.launch {
-                try {
-                    message = when (val result = load { music.signOut() }) {
-                        is LoadState.Ready -> "Signed out."
-                        is LoadState.Failed -> result.message
-                        LoadState.Loading -> null
-                    }
-                } finally { signingOut = false }
-            }
-        }, modifier = Modifier.padding(horizontal = 20.dp)) { Text("Sign out") }
         message?.let { Text(it, Modifier.padding(horizontal = 20.dp)) }
     }
 }

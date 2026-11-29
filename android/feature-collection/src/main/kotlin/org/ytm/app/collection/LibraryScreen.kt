@@ -42,7 +42,13 @@ private class LibraryViewModel(private val music: MusicRepository) : ViewModel()
 }
 
 @Composable
-fun LibraryScreen(music: MusicRepository, onTarget: (Target) -> Unit, openDownloads: () -> Unit, openTransfer: () -> Unit) {
+fun LibraryScreen(
+    music: MusicRepository,
+    onTarget: (Target) -> Unit,
+    openDownloads: () -> Unit,
+    openTransfer: () -> Unit,
+    headerAction: (@Composable () -> Unit)? = null,
+) {
     val model = viewModel { LibraryViewModel(music) }
     val state by model.state.collectAsStateWithLifecycle()
     val account by music.accountRevision.collectAsStateWithLifecycle()
@@ -51,7 +57,7 @@ fun LibraryScreen(music: MusicRepository, onTarget: (Target) -> Unit, openDownlo
     if (creating) PlaylistManagementDialog(music, null) { creating = false }
     selected?.let { card -> PlaylistManagementDialog(music, card) { selected = null } }
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-        item { ScreenHeading("Library") }
+        item { ScreenHeading("Library", action = headerAction) }
         item { TextButton(onClick = openDownloads) { Text("Downloads") } }
         item { TextButton(onClick = openTransfer) { Text("Spotify transfer") } }
         when (val result = state) {
