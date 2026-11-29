@@ -16,6 +16,7 @@ import org.ytm.app.core.Artwork
 import org.ytm.app.core.GlassChip
 import org.ytm.app.core.GlowButton
 import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.PillSegmentedControl
 import org.ytm.app.core.LocalSongActions
 import org.ytm.app.core.SectionHeader
 import org.ytm.app.core.Shapes
@@ -108,6 +109,7 @@ private data class SearchState(
     val suggestions: LoadState<Suggestions>? = null,
     val results: LoadState<SearchResults>? = null,
     val filter: Filter = Filter.ALL,
+    val scope: SearchScope = SearchScope.EVERYWHERE,
 )
 
 private class SearchViewModel(private val music: MusicRepository, private val history: SearchHistory) : ViewModel() {
@@ -127,7 +129,7 @@ private class SearchViewModel(private val music: MusicRepository, private val hi
 
     fun edit(text: String) {
         request?.cancel()
-        mutable.value = SearchState(query = text)
+        mutable.value = SearchState(query = text, scope = mutable.value.scope)
         if (text.isBlank()) return
         request = viewModelScope.launch {
             delay(250)
@@ -141,15 +143,24 @@ private class SearchViewModel(private val music: MusicRepository, private val hi
         val query = text.trim()
         if (query.isEmpty()) return
         request?.cancel()
-        mutable.value = SearchState(query, results = LoadState.Loading)
+        val scope = mutable.value.scope
+        mutable.value = SearchState(query, results = LoadState.Loading, scope = scope)
         viewModelScope.launch { history.add(query) }
         request = viewModelScope.launch {
-            val results = load { music.client().search(query, SearchScope.EVERYWHERE) }
+            val results = load { music.client().search(query, scope) }
             mutable.update { it.copy(results = results) }
         }
     }
 
     fun filter(filter: Filter) = mutable.update { it.copy(filter = filter) }
+
+    /** Where to search: all of YouTube Music, or only your library or uploads. Searches again if there are results. */
+    fun scope(scope: SearchScope) {
+        if (scope == mutable.value.scope) return
+        val searched = mutable.value.results != null
+        mutable.update { it.copy(scope = scope, filter = Filter.ALL) }
+        if (searched) search()
+    }
 
     /** From results back to typing, keeping the query. */
     fun backToQuery() = edit(mutable.value.query)
@@ -209,10 +220,16 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, recognize: 
                     .border(1.dp, glass.hairlineStrong, CircleShape).focusRequester(focus),
             )
         }
+        item {
+            val scopes = listOf(SearchScope.EVERYWHERE to "YouTube Music", SearchScope.LIBRARY to "Library", SearchScope.UPLOADS to "Uploads")
+            PillSegmentedControl(scopes.map { it.second }, scopes.indexOfFirst { it.first == state.scope },
+                Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, top = 12.dp)) { model.scope(scopes[it].first) }
+        }
         when (val results = state.results) {
             LoadState.Loading -> item { LoadingRow() }
             is LoadState.Failed -> item { MessageRow(results.message) { model.search() } }
-            is LoadState.Ready -> results(results.value, state.filter, model, onTarget)
+            is LoadState.Ready -> if (results.value.scope == SearchScope.EVERYWHERE) results(results.value, state.filter, model, onTarget)
+                else scopedResults(results.value, onTarget)
             null -> when (val suggestions = state.suggestions) {
                 LoadState.Loading -> item { LoadingRow() }
                 is LoadState.Failed -> item { MessageRow("Suggestions unavailable. You can still search.") }
@@ -419,4 +436,30 @@ private fun androidx.compose.foundation.lazy.LazyListScope.topResult(found: Sear
 @Composable
 private fun SectionHeaderInline(title: String) {
     Text(title, style = MaterialTheme.typography.titleLarge, color = LocalGlass.current.ink, modifier = Modifier.padding(top = 14.dp, bottom = 12.dp))
+}
+
+/** What a search of your library or uploads found: the songs, then the pages it can open. */
+private fun androidx.compose.foundation.lazy.LazyListScope.scopedResults(found: SearchResults, onTarget: (Target) -> Unit) {
+    val where = if (found.scope == SearchScope.LIBRARY) "your library" else "your uploads"
+    if (found.tracks.isEmpty() && found.episodes.isEmpty() && found.scopedCards.isEmpty()) {
+        item { MessageRow("Nothing in $where matches “${found.query}”.") }
+        return
+    }
+    if (found.tracks.isNotEmpty()) {
+        item { SectionHeader("Songs") }
+        items(found.tracks.indices.toList()) { index -> TrackRow(found.tracks, index) }
+    }
+    if (found.episodes.isNotEmpty()) {
+        item { SectionHeader("Episodes") }
+        items(found.episodes.indices.toList()) { index -> TrackRow(found.episodes, index) }
+    }
+    if (found.scopedCards.isNotEmpty()) {
+        item { SectionHeader("Albums, artists and playlists") }
+        items(found.scopedCards.chunked(2)) { pair ->
+            Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                pair.forEach { card -> GridCard(card, Modifier.weight(1f)) { onTarget(card.target) } }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
 }
