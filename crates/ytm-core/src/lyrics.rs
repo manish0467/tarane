@@ -304,7 +304,7 @@ pub fn plain_words(l: &Lyrics) -> String {
 // ------------------------------------------------------------------- API client
 
 pub struct Client {
-    web: std::sync::Arc<dyn crate::platform::WebChallenge>,
+    web: Option<std::sync::Arc<dyn crate::platform::WebChallenge>>,
     http: reqwest::Client,
     jwt_file: PathBuf,
     webview_profile: PathBuf,
@@ -332,6 +332,15 @@ pub struct Query<'a> {
 
 impl Client {
     pub fn new(http: reqwest::Client, dirs: &dyn crate::platform::DataDirs, web: std::sync::Arc<dyn crate::platform::WebChallenge>) -> Self {
+        Self::with_web(http, dirs, Some(web))
+    }
+
+    /// Unison, YouTube Music and LRCLib work without an interactive challenge.
+    pub fn without_challenge(http: reqwest::Client, dirs: &dyn crate::platform::DataDirs) -> Self {
+        Self::with_web(http, dirs, None)
+    }
+
+    fn with_web(http: reqwest::Client, dirs: &dyn crate::platform::DataDirs, web: Option<std::sync::Arc<dyn crate::platform::WebChallenge>>) -> Self {
         let jwt_file = dirs.data().join("lyrics_jwt");
         let cached = std::fs::read_to_string(&jwt_file).ok().filter(|t| jwt_seconds_left(t) > 3600);
         Self {
@@ -352,7 +361,11 @@ impl Client {
         if let Some((_, l)) = self.recent.lock().unwrap().iter().find(|(id, _)| id == q.video_id) {
             return Ok(l.clone());
         }
-        let (stream, unison, youtube) = tokio::join!(self.fetch_stream(q), self.fetch_unison(q), youtube);
+        let (stream, unison, youtube) = tokio::join!(
+            async { if self.web.is_some() { self.fetch_stream(q).await } else { Ok(vec![]) } },
+            self.fetch_unison(q),
+            youtube
+        );
         let mut sources = Vec::new();
         match stream {
             Ok(s) => sources.extend(s),
@@ -461,7 +474,7 @@ impl Client {
             anyhow::bail!("lyrics verification failed recently; retrying later");
         }
         let profile = self.webview_profile.clone();
-        let web = self.web.clone();
+        let web = self.web.clone().ok_or_else(|| anyhow::anyhow!("Turnstile is unavailable"))?;
         let turnstile = match tokio::task::spawn_blocking(move || web.turnstile(profile)).await? {
             Ok(t) => t,
             Err(e) => {
@@ -1524,6 +1537,12 @@ pub fn parse_ttml(text: &str, song_ms: i32) -> Ttml {
         dedup(n)
     };
     Ttml { lines: insert_instrumentals(lines, song), word_synced, language, songwriters }
+}
+
+#[cfg(feature = "test-support")]
+pub fn recorded_unison(body: &str, video_id: &str, duration_ms: i32) -> Vec<Lyrics> {
+    let value: Value = serde_json::from_str(body).expect("recorded Unison response");
+    from_unison(&value["data"], video_id, duration_ms)
 }
 
 #[cfg(test)]
