@@ -113,6 +113,40 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         }
     }
 
+    override fun download(tracks: List<Track>, playlist: String?) {
+        viewModelScope.launch {
+            when (val result = load {
+                val songs = if (playlist == null) tracks else playlistTracks(playlist)
+                music.downloads.enqueue(songs)
+                songs.isNotEmpty()
+            }) {
+                is LoadState.Ready -> messages.emit(if (result.value) "Added to Downloads." else "No songs to download.")
+                is LoadState.Failed -> messages.emit(result.message)
+                LoadState.Loading -> Unit
+            }
+        }
+    }
+
+    private suspend fun playlistTracks(id: String): List<Track> {
+        val client = music.client()
+        val first = client.playlist(id)
+        var cursor = first.continuation
+        try {
+            val songs = try { first.collection.entries.map { it.track }.toMutableList() }
+                finally { first.collection.destroy() }
+            while (true) {
+                val current = cursor ?: break
+                val page = client.playlistMore(current)
+                cursor = page.continuation
+                current.destroy()
+                songs += page.entries.map { it.track }
+            }
+            return songs
+        } finally {
+            cursor?.destroy()
+        }
+    }
+
     private val playlistEdit = MutableStateFlow<SongPlaylistEdit?>(null)
     val edit = playlistEdit.asStateFlow()
     fun closePlaylistEdit() { playlistEdit.value = null }

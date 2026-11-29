@@ -39,6 +39,12 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
         if (settings == null) {
             LoadingRow()
         } else {
+            SettingSwitch("Wi-Fi only downloads", settings.wifiDownloads) { change { music.settings.wifiDownloads(it) } }
+            SettingSwitch("Save downloads to shared music", settings.sharedDownloads,
+                enabled = android.os.Build.VERSION.SDK_INT >= 29) { change { music.settings.sharedDownloads(it) } }
+            if (android.os.Build.VERSION.SDK_INT < 29) {
+                Text("Shared music storage requires Android 10.", Modifier.padding(horizontal = 20.dp))
+            }
             SettingSwitch("High stream quality", settings.quality == StreamQuality.HIGH) { change { music.settings.quality(it) } }
             SettingSwitch("Hide explicit songs", settings.hideExplicit) { change { music.settings.explicit(it) } }
             SettingSwitch("Show podcasts", settings.podcasts) { change { music.settings.podcasts(it) } }

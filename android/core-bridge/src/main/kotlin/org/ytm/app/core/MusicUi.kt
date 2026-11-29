@@ -116,9 +116,13 @@ interface SongActions {
     fun play(songs: List<Track>, index: Int, playlist: String? = null)
     fun enqueue(track: Track, next: Boolean)
     fun radio(track: Track)
+    fun download(tracks: List<Track>, playlist: String? = null)
     fun addToPlaylist(track: Track)
     fun removeFromPlaylist(track: Track, playlistId: String, setId: String)
 }
+
+val LocalDownloadedSongs = staticCompositionLocalOf<Set<String>> { emptySet() }
+val LocalDownloadNotificationPermission = staticCompositionLocalOf<() -> Unit> { {} }
 
 val LocalHideExplicit = staticCompositionLocalOf { false }
 
@@ -130,6 +134,7 @@ val LocalSongActions = staticCompositionLocalOf<SongActions> { error("Missing so
 @Composable
 private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = null) {
     val actions = LocalSongActions.current
+    val requestNotifications = LocalDownloadNotificationPermission.current
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }) { Text("More") }
@@ -137,6 +142,11 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
             DropdownMenuItem(text = { Text("Play next") }, onClick = { open = false; actions.enqueue(track, true) })
             DropdownMenuItem(text = { Text("Add to queue") }, onClick = { open = false; actions.enqueue(track, false) })
             DropdownMenuItem(text = { Text("Start radio") }, onClick = { open = false; actions.radio(track) })
+            DropdownMenuItem(text = { Text("Download") }, onClick = {
+                open = false
+                requestNotifications()
+                actions.download(listOf(track))
+            })
             DropdownMenuItem(text = { Text("Add to playlist") }, onClick = { open = false; actions.addToPlaylist(track) })
             if (playlistId != null && setId != null) {
                 DropdownMenuItem(text = { Text("Remove from playlist") }, onClick = {
@@ -166,6 +176,7 @@ fun TrackRow(
         Artwork(track.thumbs, Modifier.size(54.dp))
         Column(Modifier.weight(1f)) {
             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            if (track.id in LocalDownloadedSongs.current) Text("Downloaded", style = MaterialTheme.typography.labelSmall)
             val artists = track.artists.joinToString { it.name }
             if (artists.isNotBlank()) {
                 Text(artists, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -201,13 +212,16 @@ fun CardShelf(
                 val shape = RoundedCornerShape(12.dp)
                 val manage = onManage?.takeIf { (card.target as? Target.Playlist)?.id?.startsWith("PL") == true }
                 Column(
-                    Modifier.size(width = 144.dp, height = if (card.target is Target.Song || manage != null) 247.dp else 201.dp).clip(shape)
+                    Modifier.size(width = 144.dp, height = if (card.target is Target.Song) 267.dp else if (manage != null) 247.dp else 201.dp).clip(shape)
                         .clickable { if (songIndices[index] >= 0) actions.play(songs, songIndices[index]) else onTarget(card.target) },
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Artwork(card.thumbs, Modifier.size(144.dp), round = card.round)
                     Text(card.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                    (card.target as? Target.Song)?.let { SongMenu(it.track) }
+                    (card.target as? Target.Song)?.let {
+                        if (it.track.id in LocalDownloadedSongs.current) Text("Downloaded", style = MaterialTheme.typography.labelSmall)
+                        SongMenu(it.track)
+                    }
                     if (manage != null) TextButton(onClick = { manage(card) }) { Text("Manage") }
                     if (card.subtitle.isNotBlank()) {
                         Text(card.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,

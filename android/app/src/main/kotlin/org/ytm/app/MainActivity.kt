@@ -1,6 +1,16 @@
 package org.ytm.app
 
 import android.net.Uri
+import android.Manifest
+import android.os.Build
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import org.ytm.app.core.DownloadStatus
+import org.ytm.app.core.LocalDownloadedSongs
+import org.ytm.app.core.LocalDownloadNotificationPermission
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -127,7 +137,22 @@ private fun App(music: MusicRepository) {
     LaunchedEffect(accountRevision) { model.closePlaylistEdit() }
     edit?.let { SongPlaylistDialog(music, it, model::closePlaylistEdit) }
     val preferences by music.settings.values.collectAsStateWithLifecycle()
-    CompositionLocalProvider(LocalSongActions provides model, LocalHideExplicit provides (preferences?.hideExplicit == true)) {
+    val downloads by music.downloads.rows.collectAsStateWithLifecycle(initialValue = emptyList())
+    val downloaded = remember(downloads) {
+        downloads.filter { it.status == DownloadStatus.DONE }.mapTo(mutableSetOf()) { it.videoId }
+    }
+    val context = LocalContext.current
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val requestNotifications: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    CompositionLocalProvider(
+        LocalSongActions provides model,
+        LocalHideExplicit provides (preferences?.hideExplicit == true),
+        LocalDownloadedSongs provides downloaded,
+        LocalDownloadNotificationPermission provides requestNotifications,
+    ) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbars) },
             bottomBar = {
@@ -154,10 +179,11 @@ private fun App(music: MusicRepository) {
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 NavHost(nav, startDestination = Tab.HOME.route) {
+                    composable("downloads") { DownloadsScreen(music, downloads, model) { nav.popBackStack() } }
                     composable("playing") { PlayerScreen(model) { nav.popBackStack() } }
                     composable(Tab.HOME.route) { HomeScreen(music, ::target) }
                     composable(Tab.SEARCH.route) { SearchScreen(music, ::target) }
-                    composable(Tab.LIBRARY.route) { LibraryScreen(music, ::target) }
+                    composable(Tab.LIBRARY.route) { LibraryScreen(music, ::target) { nav.navigate("downloads") } }
                     composable(Tab.ACCOUNT.route) { AccountScreen(music) { nav.navigate("settings") } }
                     composable("settings") { SettingsScreen(music) { nav.popBackStack() } }
                     composable(
