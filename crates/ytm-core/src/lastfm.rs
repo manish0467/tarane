@@ -50,13 +50,33 @@ struct State {
     credentials: Option<Arc<dyn SecretStore>>,
 }
 
-static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State { session: None, data_dir: PathBuf::new(), queue: Vec::new(), credentials: None }));
-/// One send at a time, so a queued scrobble never goes out twice.
-static SENDING: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
+pub struct Client {
+    state: Mutex<State>,
+    sending: tokio::sync::Mutex<()>,
+}
 
-/// Load the saved session and any scrobbles still waiting to be sent.
+static DESKTOP: LazyLock<Client> = LazyLock::new(|| Client {
+    state: Mutex::new(State { session: None, data_dir: PathBuf::new(), queue: Vec::new(), credentials: None }),
+    sending: Default::default(),
+});
+
+/// Load the saved session and pending scrobbles for the desktop client.
 pub fn init(data_dir: &Path, secrets: Arc<dyn SecretStore>) {
-    *STATE.lock().unwrap() = load_state(data_dir, secrets);
+    *DESKTOP.state.lock().unwrap() = load_state(data_dir, secrets);
+}
+
+impl Client {
+    pub fn new(data_dir: &Path, secrets: Arc<dyn SecretStore>) -> Self {
+        Self { state: Mutex::new(load_state(data_dir, secrets)), sending: Default::default() }
+    }
+
+    pub fn user(&self) -> Option<String> {
+        self.state.lock().unwrap().session.as_ref().map(|s| s.name.clone())
+    }
+
+    pub fn sign_out(&self) {
+        disconnect(&mut self.state.lock().unwrap());
+    }
 }
 
 fn load_state(data_dir: &Path, credentials: Arc<dyn SecretStore>) -> State {
@@ -80,11 +100,11 @@ fn load_state(data_dir: &Path, credentials: Arc<dyn SecretStore>) -> State {
 
 /// The signed-in Last.fm user.
 pub fn user() -> Option<String> {
-    STATE.lock().unwrap().session.as_ref().map(|s| s.name.clone())
+    DESKTOP.user()
 }
 
 pub fn sign_out() {
-    disconnect(&mut STATE.lock().unwrap());
+    DESKTOP.sign_out();
 }
 
 fn disconnect(st: &mut State) {
@@ -96,7 +116,7 @@ fn disconnect(st: &mut State) {
     }
 }
 
-/// Save a new login and return its queue. Runs without `STATE` held, since the keyring
+/// Save a new login and return its queue. Runs without the state lock held, since the keyring
 /// can wait on an unlock prompt.
 fn save_session(data_dir: &Path, credentials: &dyn SecretStore, session: &Session) -> anyhow::Result<Vec<Scrobble>> {
     anyhow::ensure!(!session.name.trim().is_empty() && !session.key.trim().is_empty(), "last.fm: incomplete session");
@@ -121,37 +141,48 @@ fn is_current(st: &State, session: &Arc<Session>) -> bool {
 /// Ask the user to allow ytm-rs on last.fm (in their browser) and wait until they do.
 /// Returns the account name.
 pub async fn sign_in(http: &reqwest::Client, open_browser: impl FnOnce(&str)) -> anyhow::Result<String> {
-    let token = call(http, "auth.getToken", &[], None, false).await?;
-    let token = token["token"].as_str().ok_or_else(|| anyhow::anyhow!("no token from Last.fm"))?.to_owned();
-    open_browser(&format!("https://www.last.fm/api/auth/?api_key={API_KEY}&token={token}"));
-    let t0 = std::time::Instant::now();
-    loop {
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        match call(http, "auth.getSession", &[("token", &token)], None, false).await {
-            Ok(v) => {
-                let name = v["session"]["name"].as_str().unwrap_or_default().to_owned();
-                let key = v["session"]["key"].as_str().ok_or_else(|| anyhow::anyhow!("no session key from Last.fm"))?.to_owned();
-                let session = Session { name: name.clone(), key };
-                let (data_dir, credentials) = {
-                    let st = STATE.lock().unwrap();
-                    (st.data_dir.clone(), st.credentials.clone())
-                };
-                let queue = save_session(&data_dir, credentials.as_deref().ok_or_else(|| anyhow::anyhow!("scrobble storage is not initialized"))?, &session)?;
-                use_session(&mut STATE.lock().unwrap(), session, queue);
-                log::info!("last.fm: signed in as {name}");
-                return Ok(name);
-            }
-            // 14: not allowed yet.
-            Err(e) if code(&e) == Some(14) && t0.elapsed() < SIGN_IN_WAIT => {}
-            Err(e) if code(&e) == Some(14) => anyhow::bail!(translation::text("settings-lastfm-not-allowed")),
-            Err(e) => return Err(e),
-        }
-    }
+    DESKTOP.sign_in(http, |url| { open_browser(url); Ok(()) }).await
 }
 
-pub fn now_playing(http: &reqwest::Client, s: &Scrobble) -> impl Future<Output = ()> + Send + 'static {
-    let (http, s) = (http.clone(), s.clone());
-    now_playing_with(&STATE, move |session| async move { send_now_playing(&http, &s, &session).await })
+pub fn now_playing(http: &reqwest::Client, s: &Scrobble) -> impl Future<Output = ()> + Send + 'static + use<> {
+    DESKTOP.now_playing(http, s)
+}
+
+impl Client {
+    pub async fn sign_in(&self, http: &reqwest::Client, open_browser: impl FnOnce(&str) -> anyhow::Result<()>) -> anyhow::Result<String> {
+        let token = call(http, "auth.getToken", &[], None, false).await?;
+        let token = token["token"].as_str().ok_or_else(|| anyhow::anyhow!("no token from Last.fm"))?.to_owned();
+        open_browser(&format!("https://www.last.fm/api/auth/?api_key={API_KEY}&token={token}"))?;
+        let t0 = std::time::Instant::now();
+        loop {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            match call(http, "auth.getSession", &[("token", &token)], None, false).await {
+                Ok(v) => {
+                    let name = v["session"]["name"].as_str().unwrap_or_default().to_owned();
+                    let key = v["session"]["key"].as_str().ok_or_else(|| anyhow::anyhow!("no session key from Last.fm"))?.to_owned();
+                    let session = Session { name: name.clone(), key };
+                    let (data_dir, credentials) = {
+                        let st = self.state.lock().unwrap();
+                        (st.data_dir.clone(), st.credentials.clone())
+                    };
+                    let queue = save_session(&data_dir, credentials.as_deref().ok_or_else(|| anyhow::anyhow!("scrobble storage is not initialized"))?, &session)?;
+                    use_session(&mut self.state.lock().unwrap(), session, queue);
+                    log::info!("last.fm: signed in as {name}");
+                    return Ok(name);
+                }
+                // 14: not allowed yet.
+                Err(e) if code(&e) == Some(14) && t0.elapsed() < SIGN_IN_WAIT => {}
+                Err(e) if code(&e) == Some(14) => anyhow::bail!(translation::text("settings-lastfm-not-allowed")),
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    pub fn now_playing<'a>(&'a self, http: &reqwest::Client, s: &Scrobble) -> impl Future<Output = ()> + Send + use<'a> {
+        let (http, s) = (http.clone(), s.clone());
+        now_playing_with(&self.state, move |session| async move { send_now_playing(&http, &s, &session).await })
+    }
+
 }
 
 fn now_playing_with<F: Future<Output = anyhow::Result<()>> + Send>(state: &Mutex<State>, send: impl FnOnce(Arc<Session>) -> F + Send) -> impl Future<Output = ()> + Send {
@@ -182,12 +213,27 @@ async fn send_now_playing(http: &reqwest::Client, s: &Scrobble, session: &Sessio
 }
 
 /// Scrobble `s`, along with any earlier ones still waiting.
-pub fn scrobble(http: &reqwest::Client, s: Scrobble) -> impl Future<Output = ()> + Send + 'static {
-    let http = http.clone();
-    scrobble_with(&STATE, &SENDING, s, move |batch, session| {
+pub fn scrobble(http: &reqwest::Client, s: Scrobble) -> impl Future<Output = ()> + Send + 'static + use<> {
+    DESKTOP.scrobble(http, s)
+}
+
+impl Client {
+    pub fn scrobble<'a>(&'a self, http: &reqwest::Client, s: Scrobble) -> impl Future<Output = ()> + Send + use<'a> {
         let http = http.clone();
-        async move { send_batch(&http, &batch, &session.key).await }
-    })
+        scrobble_with(&self.state, &self.sending, s, move |batch, session| {
+            let http = http.clone();
+            async move { send_batch(&http, &batch, &session.key).await }
+        })
+    }
+
+    pub fn flush<'a>(&'a self, http: &reqwest::Client) -> impl Future<Output = ()> + Send + use<'a> {
+        let http = http.clone();
+        submit_queued(&self.state, &self.sending, None, move |batch, session| {
+            let http = http.clone();
+            async move { send_batch(&http, &batch, &session.key).await }
+        })
+    }
+
 }
 
 /// Capture the session now, before the returned future is spawned or waits its turn.
@@ -195,12 +241,21 @@ fn scrobble_with<F: Future<Output = anyhow::Result<Value>> + Send>(
     state: &Mutex<State>,
     sending: &tokio::sync::Mutex<()>,
     s: Scrobble,
+    send: impl FnMut(Vec<Scrobble>, Arc<Session>) -> F + Send,
+) -> impl Future<Output = ()> + Send {
+    submit_queued(state, sending, Some(s), send)
+}
+
+fn submit_queued<F: Future<Output = anyhow::Result<Value>> + Send>(
+    state: &Mutex<State>,
+    sending: &tokio::sync::Mutex<()>,
+    s: Option<Scrobble>,
     mut send: impl FnMut(Vec<Scrobble>, Arc<Session>) -> F + Send,
 ) -> impl Future<Output = ()> + Send {
     let session = state.lock().unwrap().session.clone();
     async move {
         let Some(session) = session else { return };
-        {
+        if let Some(s) = s {
             let mut st = state.lock().unwrap();
             if !is_current(&st, &session) {
                 log::debug!("last.fm: ignoring work from a replaced session");

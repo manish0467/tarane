@@ -5,6 +5,7 @@
 //! join handle. Dropping the export future requests cancellation of that task.
 
 mod account;
+mod integrations;
 mod library;
 mod lyrics;
 mod platform;
@@ -16,6 +17,7 @@ use std::sync::{Arc, LazyLock};
 
 use account::Challenges;
 pub use account::{Account, ChallengeOutcome, Channel, Channels, SignInResult, SignInSite};
+pub use integrations::*;
 pub use library::{
     AddResult, DuplicatePolicy, LibrarySnapshot, PlaylistRemoval, PlaylistSortToken, SongRating,
 };
@@ -123,6 +125,10 @@ pub struct YtmClient {
     api: ytmapi::Api,
     solver: jsc::Solver,
     lyrics: ytm_core::lyrics::Client,
+    last_fm: ytm_core::lastfm::Client,
+    listen_brainz: ytm_core::listenbrainz::Client,
+    last_fm_sign_in_lock: tokio::sync::Mutex<()>,
+    listen_brainz_sign_in_lock: tokio::sync::Mutex<()>,
     premium: std::sync::Mutex<(u64, Arc<tokio::sync::OnceCell<bool>>)>,
     range_supported: std::sync::Mutex<Arc<tokio::sync::OnceCell<bool>>>,
     proxy: Arc<Proxy>,
@@ -295,6 +301,10 @@ impl YtmClient {
                 api,
                 solver,
                 lyrics,
+                last_fm: ytm_core::lastfm::Client::new(dirs.data(), secrets.clone()),
+                listen_brainz: ytm_core::listenbrainz::Client::new(dirs.data(), secrets.clone()),
+                last_fm_sign_in_lock: Default::default(),
+                listen_brainz_sign_in_lock: Default::default(),
                 premium: Default::default(),
                 range_supported: Default::default(),
                 proxy,
