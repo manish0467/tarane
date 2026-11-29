@@ -18,6 +18,8 @@ import uniffi.ytm_ffi.StreamQuality
 import java.io.IOException
 
 data class PlaybackPreferences(
+    val wifiDownloads: Boolean = false,
+    val sharedDownloads: Boolean = false,
     val quality: StreamQuality = StreamQuality.STANDARD,
     val hideExplicit: Boolean = false,
     val podcasts: Boolean = false,
@@ -39,6 +41,8 @@ data class PlaybackPreferences(
 data class EqualizerBand(val frequencyHz: Int, val minLevel: Int, val maxLevel: Int)
 
 private val Context.playbackStore by preferencesDataStore("playback")
+private val wifiDownloads = booleanPreferencesKey("wifi_downloads")
+private val sharedDownloads = booleanPreferencesKey("shared_downloads")
 private val highQuality = booleanPreferencesKey("high_quality")
 private val hideExplicit = booleanPreferencesKey("hide_explicit")
 private val podcasts = booleanPreferencesKey("podcasts")
@@ -56,6 +60,8 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     private val store = context.playbackStore
     val values = store.data.map { prefs ->
         PlaybackPreferences(
+            wifiDownloads = prefs[wifiDownloads] ?: false,
+            sharedDownloads = prefs[sharedDownloads] ?: false,
             quality = if (prefs[highQuality] == true) StreamQuality.HIGH else StreamQuality.STANDARD,
             hideExplicit = prefs[hideExplicit] ?: false,
             podcasts = prefs[podcasts] ?: false,
@@ -80,6 +86,8 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
 
     suspend fun read(): PlaybackPreferences = values.filterNotNull().first()
 
+    suspend fun wifiDownloads(enabled: Boolean) { store.edit { it[wifiDownloads] = enabled } }
+    suspend fun sharedDownloads(enabled: Boolean) { store.edit { it[sharedDownloads] = enabled } }
     suspend fun quality(high: Boolean) { store.edit { it[highQuality] = high } }
     suspend fun explicit(hidden: Boolean) { store.edit { it[hideExplicit] = hidden } }
     suspend fun podcasts(shown: Boolean) { store.edit { it[podcasts] = shown } }
