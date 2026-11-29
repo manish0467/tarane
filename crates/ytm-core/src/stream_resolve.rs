@@ -329,6 +329,15 @@ impl Player<'_> {
         }
     }
 
+    /// Prefer the same taggable AAC file as desktop downloads, with HLS on routes
+    /// where the file cannot be resolved or read beyond its first range.
+    pub async fn resolve_download(&self, video_id: &str) -> anyhow::Result<AudioSource> {
+        match ResolverHost::resolve(self, video_id, true, false, false).await {
+            Ok((_, audio)) => Ok(audio),
+            Err(error) => self.source(Source::VisionOsHls, video_id, false).await.or(Err(error)),
+        }
+    }
+
     /// Portable playback: try the configured audio source order, then HLS if
     /// progressive playback cannot be resolved.
     pub async fn resolve(&self, video_id: &str, high_quality: bool) -> anyhow::Result<AudioSource> {
@@ -437,11 +446,11 @@ impl ResolverHost for Player<'_> {
         &self,
         _: &webmusic::Session,
         video_id: &str,
-        _: bool,
+        best: bool,
     ) -> anyhow::Result<(Source, Self::Stream)> {
         Ok((
             Source::WebMusic,
-            self.resolve_from(Source::WebMusic, video_id, true).await?,
+            self.resolve_from(Source::WebMusic, video_id, !best).await?,
         ))
     }
 }
