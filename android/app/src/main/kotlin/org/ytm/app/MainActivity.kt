@@ -37,7 +37,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import org.ytm.app.core.ThemeMode
 import org.ytm.app.core.LocalSongActions
 import org.ytm.app.core.LocalHideExplicit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,29 +88,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) readInvitation(intent)
-        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         val music = (application as YtmApplication).music
         setContent {
-            MaterialTheme(colorScheme = YtmColors) {
+            val model: PlayerModel = viewModel()
+            val state by model.state.collectAsStateWithLifecycle()
+            val preferences by music.settings.values.collectAsStateWithLifecycle()
+            val mode = preferences?.theme ?: ThemeMode.DARK
+            val dark = mode == ThemeMode.DARK || (mode == ThemeMode.SYSTEM && isSystemInDarkTheme())
+            LaunchedEffect(dark) {
+                val transparent = android.graphics.Color.TRANSPARENT
+                val bars = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
+                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+            }
+            YtmTheme(rememberArtAccent(state.current?.mediaMetadata?.artworkUri), mode) {
                 App(music, invitation) { invitation = null }
             }
         }
     }
 }
-
-private val YtmColors = darkColorScheme(
-    primary = Color(0xFFA9C9FF),
-    onPrimary = Color(0xFF0C2C55),
-    primaryContainer = Color(0xFF263F61),
-    onPrimaryContainer = Color(0xFFD8E7FF),
-    background = Color(0xFF101418),
-    surface = Color(0xFF101418),
-    surfaceContainer = Color(0xFF1C222A),
-    surfaceVariant = Color(0xFF29313B),
-    onSurface = Color(0xFFF0F2F5),
-    onSurfaceVariant = Color(0xFFB7C1CE),
-)
 
 private enum class Tab(val route: String, val title: String, val icon: ImageVector) {
     HOME("home", "Home", Icons.Outlined.Home),

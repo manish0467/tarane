@@ -23,6 +23,16 @@ import org.ytm.app.core.LoadState
 import org.ytm.app.core.LoadingRow
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
+import org.ytm.app.core.Dimens
+import org.ytm.app.core.ThemeMode
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.StreamQuality
 
@@ -46,12 +56,23 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        TextButton(onClick = close) { Text("Back") }
+        IconButton(onClick = close) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
         ScreenHeading("Settings")
         val settings = values
         if (settings == null) {
             LoadingRow()
         } else {
+            Text("Theme", Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter)) {
+                val modes = listOf(ThemeMode.SYSTEM to "System", ThemeMode.DARK to "Dark", ThemeMode.LIGHT to "Light")
+                modes.forEachIndexed { index, (mode, label) ->
+                    SegmentedButton(
+                        selected = settings.theme == mode,
+                        onClick = { change { music.settings.theme(mode) } },
+                        shape = SegmentedButtonDefaults.itemShape(index, modes.size),
+                    ) { Text(label) }
+                }
+            }
             SettingSwitch("Wi-Fi only downloads", settings.wifiDownloads) { change { music.settings.wifiDownloads(it) } }
             SettingSwitch("Save downloads to shared music", settings.sharedDownloads) { enabled ->
                 val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE

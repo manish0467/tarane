@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import uniffi.ytm_ffi.ScrobbleService
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import uniffi.ytm_ffi.StreamQuality
 import java.io.IOException
+
+/** Light or dark pages; Now Playing always draws dark, over the album art, as on desktop. */
+enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
 data class PlaybackPreferences(
     val wifiDownloads: Boolean = false,
@@ -31,6 +35,7 @@ data class PlaybackPreferences(
     val pitch: Float = 1f,
     val equalizer: Boolean = false,
     val bandLevels: Map<Int, Int> = emptyMap(),
+    val theme: ThemeMode = ThemeMode.DARK,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -54,6 +59,7 @@ private val listenBrainz = booleanPreferencesKey("listen_brainz_enabled")
 private val speed = floatPreferencesKey("speed")
 private val pitch = floatPreferencesKey("pitch")
 private val equalizer = booleanPreferencesKey("equalizer_enabled")
+private val theme = stringPreferencesKey("theme")
 private const val BAND_PREFIX = "equalizer_hz_"
 
 class PlaybackSettings internal constructor(context: Context, scope: CoroutineScope) {
@@ -76,6 +82,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
                 if (!key.name.startsWith(BAND_PREFIX) || value !is Int) null
                 else key.name.removePrefix(BAND_PREFIX).toIntOrNull()?.let { it to value }
             }.toMap(),
+            theme = ThemeMode.entries.firstOrNull { it.name == prefs[theme] } ?: ThemeMode.DARK,
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -103,6 +110,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun speed(value: Float) { store.edit { it[speed] = value.coerceIn(0.5f, 2f) } }
     suspend fun pitch(value: Float) { store.edit { it[pitch] = value.coerceIn(0.5f, 2f) } }
     suspend fun equalizer(enabled: Boolean) { store.edit { it[equalizer] = enabled } }
+    suspend fun theme(mode: ThemeMode) { store.edit { it[theme] = mode.name } }
     suspend fun bandLevel(frequencyHz: Int, value: Int) {
         store.edit { it[intPreferencesKey("$BAND_PREFIX$frequencyHz")] = value }
     }
