@@ -9,21 +9,46 @@ import kotlinx.coroutines.*
 import org.ytm.app.core.MusicRepository
 import uniffi.ytm_ffi.PlaylistCursor
 import uniffi.ytm_ffi.Track
+import uniffi.ytm_ffi.Thumb
+import uniffi.ytm_ffi.JamAction
+import uniffi.ytm_ffi.Link
 import java.util.UUID
 import kotlin.random.Random
 
 fun Track.asMediaItem(playlist: String? = null, radio: Boolean = false): MediaItem {
     val extras = Bundle().apply {
+        putStringArray("artistNames", artists.map { it.name }.toTypedArray())
+        putStringArray("artistIds", artists.map { it.id }.toTypedArray())
+        putString("albumId", album?.id)
+        putString("standsFor", standsFor)
+        putBoolean("video", video)
+        putBoolean("musicVideo", musicVideo)
+        plays?.let { putLong("plays", it.toLong()) }
         putString("artist", artists.firstOrNull()?.name)
         putString("playlist", playlist)
         putBoolean("radio", radio)
         putBoolean("explicit", explicit)
     }
     val metadata = MediaMetadata.Builder().setTitle(title).setArtist(artists.joinToString { it.name })
+        .setDurationMs(duration?.toLong()?.times(1000)).setTrackNumber(trackNr?.toInt())
         .setAlbumTitle(album?.name).setArtworkUri(thumbs.maxByOrNull { it.width }?.url?.let(Uri::parse))
         .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setIsPlayable(true).setExtras(extras).build()
     return MediaItem.Builder().setMediaId("$id/${UUID.randomUUID()}").setMediaMetadata(metadata)
         .setUri("ytm://song/$id").build()
+}
+
+internal fun MediaItem.jamTrack(): Track {
+    val info = mediaMetadata
+    val extras = info.extras
+    val ids = extras?.getStringArray("artistIds")
+    val artists = extras?.getStringArray("artistNames")?.mapIndexed { i, name -> Link(name, ids?.getOrNull(i)) }
+        ?: listOfNotNull(info.artist?.let { Link(it.toString(), null) })
+    return Track(videoId, info.title?.toString() ?: videoId, artists,
+        info.albumTitle?.let { Link(it.toString(), extras?.getString("albumId")) },
+        info.durationMs?.div(1000)?.toUInt(), listOfNotNull(info.artworkUri?.let { Thumb(it.toString(), 0u, 0u) }),
+        info.trackNumber?.toUShort(), extras?.takeIf { it.containsKey("plays") }?.getLong("plays")?.toULong(),
+        extras?.getBoolean("musicVideo") == true, extras?.getBoolean("video") == true,
+        extras?.getBoolean("explicit") == true, extras?.getString("standsFor"))
 }
 
 // Distribute each group around evenly spaced random positions. When one group is
@@ -73,22 +98,74 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
     private var fillGeneration = 0L
     private var filling = false
 
+    private val guest get() = JamControls.status.value.guest
+
+    fun followHost() {
+        paging?.cancel()
+        filling = false
+        original = null
+        engine.repeatMode = Player.REPEAT_MODE_OFF
+        invalidateState()
+    }
+
+    fun releaseHost() {
+        applyRepeat()
+        if (music.settings.current.hideExplicit) removeHidden()
+        invalidateState()
+    }
+
+    private fun request(action: JamAction): ListenableFuture<*> {
+        JamControls.request(action)
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> =
+        if (!guest) super.handleSetPlayWhenReady(playWhenReady)
+        else if (engine.playWhenReady != playWhenReady) request(JamAction.Toggle)
+        else Futures.immediateVoidFuture()
+
+    override fun handleStop(): ListenableFuture<*> = if (!guest) super.handleStop() else handleSetPlayWhenReady(false)
+
+    override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+        if (!guest) return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
+        return request(when (seekCommand) {
+            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> JamAction.Skip
+            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> JamAction.Previous
+            Player.COMMAND_SEEK_TO_MEDIA_ITEM -> JamAction.Jump(mediaItemIndex.toUInt())
+            else -> JamAction.Seek(positionMs.coerceAtLeast(0).toULong())
+        })
+    }
+
+    override fun handleMoveMediaItems(fromIndex: Int, toIndex: Int, newIndex: Int): ListenableFuture<*> =
+        if (guest) Futures.immediateVoidFuture() else super.handleMoveMediaItems(fromIndex, toIndex, newIndex)
+
+    override fun handleReplaceMediaItems(fromIndex: Int, toIndex: Int, mediaItems: List<MediaItem>): ListenableFuture<*> =
+        if (guest) Futures.immediateVoidFuture() else super.handleReplaceMediaItems(fromIndex, toIndex, mediaItems)
+
+    override fun handleRemoveMediaItems(fromIndex: Int, toIndex: Int): ListenableFuture<*> =
+        if (guest) Futures.immediateVoidFuture() else super.handleRemoveMediaItems(fromIndex, toIndex)
+
     private fun hidden(item: MediaItem): Boolean =
         music.settings.current.hideExplicit && item.mediaMetadata.extras?.getBoolean("explicit") == true
 
     fun removeHidden() {
+        if (guest) return
         for (i in engine.mediaItemCount - 1 downTo 0) {
             if (i != engine.currentMediaItemIndex && hidden(engine.getMediaItemAt(i))) engine.removeMediaItem(i)
         }
     }
 
     override fun handleAddMediaItems(index: Int, mediaItems: List<MediaItem>): ListenableFuture<*> =
-        super.handleAddMediaItems(index, mediaItems.filterNot(::hidden))
+        if (guest) {
+            mediaItems.firstOrNull()?.jamTrack()?.let { request(if (index <= engine.currentMediaItemIndex + 1) JamAction.Next(it) else JamAction.Add(it)) }
+            Futures.immediateVoidFuture()
+        } else super.handleAddMediaItems(index, mediaItems.filterNot(::hidden))
 
     override fun getState(): State = super.getState().buildUpon()
-        .setShuffleModeEnabled(original != null).setRepeatMode(repeat).build()
+        .setShuffleModeEnabled(original != null).setRepeatMode(if (guest) Player.REPEAT_MODE_OFF else repeat).build()
 
     override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
+        if (guest) return Futures.immediateVoidFuture()
         repeat = repeatMode
         applyRepeat()
         invalidateState()
@@ -101,6 +178,7 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
     private fun items() = List(engine.mediaItemCount, engine::getMediaItemAt)
 
     override fun handleSetShuffleModeEnabled(enabled: Boolean): ListenableFuture<*> {
+        if (guest) return Futures.immediateVoidFuture()
         val current = engine.currentMediaItem ?: return Futures.immediateVoidFuture()
         if (enabled == (original != null)) return Futures.immediateVoidFuture()
         val songs = items()
@@ -129,6 +207,10 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
 
     override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
         val selected = mediaItems.getOrNull(startIndex)
+        if (guest) {
+            val track = (selected ?: mediaItems.firstOrNull())?.jamTrack() ?: return Futures.immediateVoidFuture()
+            return request(if (track.id == engine.currentMediaItem?.videoId) JamAction.Toggle else JamAction.Add(track))
+        }
         val visible = mediaItems.filterNot(::hidden)
         if (mediaItems.isNotEmpty() && (visible.isEmpty() || selected?.let(::hidden) == true)) {
             return Futures.immediateVoidFuture()

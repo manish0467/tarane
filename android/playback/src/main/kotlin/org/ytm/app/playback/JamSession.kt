@@ -1,0 +1,288 @@
+package org.ytm.app.playback
+
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.media3.common.*
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.ytm.app.core.MusicRepository
+import uniffi.ytm_ffi.*
+import kotlin.math.abs
+
+data class JamStatus(
+    val code: String? = null, val link: String = "", val host: Boolean = false,
+    val you: String = "", val hostId: String = "", val members: List<JamMember> = emptyList(),
+    val control: Boolean = false, val queue: Boolean = true, val reconnecting: Boolean = false,
+    val message: String? = null,
+) {
+    val guest get() = code != null && !host
+}
+
+/** UI accesses this on the main thread after its MediaController connects. */
+object JamControls {
+    internal var session: JamSession? = null
+    internal val mutable = MutableStateFlow(JamStatus())
+    val status = mutable.asStateFlow()
+
+    fun open(input: String?, name: String) = session?.open(input, name)
+    fun leave() = session?.leave()
+    fun permissions(control: Boolean, queue: Boolean) = session?.permissions(control, queue)
+    fun request(action: JamAction) = session?.request(action)
+}
+
+internal class JamSession(
+    private val engine: ExoPlayer, private val queue: SongQueue, private val music: MusicRepository,
+    private val scope: CoroutineScope, private val activeChanged: (Boolean) -> Unit,
+) : Player.Listener {
+    private val status get() = JamControls.mutable.value
+    private fun show(value: JamStatus) { JamControls.mutable.value = value }
+    private val main = Handler(Looper.getMainLooper())
+    private var generation = 0L
+    private var room: JamRoom? = null
+    private var heartbeat: Job? = null
+    private var last: JamPlayback? = null
+    private var stamp = 0L
+    private var loadStarted: Long? = null
+    private var loadAheadMs = 800L
+    private var sentFrom = 0
+    private var sentItems: List<String>? = null
+    private var sentIndex = -1
+    private var owner = mutableMapOf<String, String>()
+    private var by = mutableMapOf<String, String>()
+
+    fun open(input: String?, name: String) {
+        if (room != null) return
+        val version = ++generation
+        val events = object : JamEvents {
+            override fun update(event: JamUpdate) {
+                val received = SystemClock.elapsedRealtime()
+                main.post { if (generation == version) receive(event, received) }
+            }
+        }
+        scope.launch {
+            try {
+                val client = music.client()
+                if (version != generation) return@launch
+                val display = name.trim().take(32).ifEmpty { "Guest" }
+                val handle = if (input == null) client.hostJam(display, events) else client.joinJam(input, display, events)
+                room = handle
+                show(JamStatus(handle.code(), handle.shareLink(), host = input == null))
+                if (input != null) queue.followHost()
+                engine.playbackParameters = PlaybackParameters(1f, music.settings.current.pitch)
+                engine.pauseAtEndOfMediaItems = input != null
+                activeChanged(true)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { leave(); show(JamStatus(message = e.localizedMessage ?: "Could not open room")) }
+        }
+    }
+
+    fun leave(end: Boolean = status.host, message: String? = null) {
+        generation++
+        heartbeat?.cancel()
+        room?.let { it.leave(end); it.destroy() }
+        val active = room != null
+        room = null
+        by.clear()
+        owner.clear()
+        last = null
+        sentItems = null
+        loadStarted = null
+        loadAheadMs = 800L
+        show(JamStatus(message = message))
+        if (active) {
+            engine.pauseAtEndOfMediaItems = false
+            engine.playbackParameters = PlaybackParameters(music.settings.current.speed, music.settings.current.pitch)
+            queue.releaseHost()
+            activeChanged(false)
+        }
+    }
+
+    fun permissions(control: Boolean, add: Boolean) {
+        if (status.host) room?.permissions(control, add)
+    }
+
+    private fun waiting(id: String) = (engine.currentMediaItemIndex + 1 until engine.mediaItemCount)
+        .count { owner[engine.getMediaItemAt(it).videoId] == id }
+
+    fun request(action: JamAction) {
+        if (!status.guest) return
+        val add = action is JamAction.Add || action is JamAction.Next
+        val denied = when {
+            status.you.isEmpty() || status.reconnecting -> "Waiting for the room"
+            add && !status.queue -> "The host turned off queue additions"
+            add && waiting(status.you) >= 5 -> "You already have five songs waiting"
+            !add && !status.control -> "Only the host controls playback"
+            else -> null
+        }
+        if (denied != null) show(status.copy(message = denied))
+        else room?.request(action)
+    }
+
+    private fun receive(event: JamUpdate, received: Long) {
+        when (event) {
+            is JamUpdate.Welcome -> {
+                show(status.copy(host = event.host == event.you, you = event.you, hostId = event.host,
+                    members = event.members, control = event.control, queue = event.queue, reconnecting = false, message = null))
+                roleChanged()
+            }
+            is JamUpdate.Members -> {
+                val wasHost = status.host
+                show(status.copy(hostId = event.host, members = event.members, host = event.host == status.you))
+                if (wasHost != status.host) roleChanged()
+            }
+            is JamUpdate.Permissions -> show(status.copy(control = event.control, queue = event.queue))
+            is JamUpdate.State -> if (status.guest) applyState(event, received)
+            is JamUpdate.Tick -> if (status.guest) {
+                last = event.playback
+                stamp = received
+                follow()
+            }
+            is JamUpdate.Request -> if (status.host) applyRequest(event)
+            is JamUpdate.Notice -> show(status.copy(message = event.message))
+            is JamUpdate.Closed -> leave(false, event.message)
+            JamUpdate.Reconnecting -> {
+                heartbeat?.cancel()
+                show(status.copy(reconnecting = true))
+            }
+        }
+    }
+
+    private fun applyState(event: JamUpdate.State, received: Long) {
+        val items = event.queue.tracks
+        by = event.queue.by.toMutableMap()
+        owner = event.queue.owner.toMutableMap()
+        val index = event.queue.index.toLong().coerceAtMost(items.lastIndex.toLong()).toInt()
+        last = event.playback
+        stamp = received
+        if (items.isEmpty()) { loadStarted = null; engine.clearMediaItems(); return }
+        val ids = items.map { it.id }
+        val same = engine.mediaItemCount == ids.size && ids.indices.all { engine.getMediaItemAt(it).videoId == ids[it] }
+        if (!same) {
+            // Keep the currently buffered source when guests add or reorder other songs.
+            val current = engine.currentMediaItemIndex
+            if (engine.currentMediaItem?.videoId == ids[index]) {
+                engine.removeMediaItems(current + 1, engine.mediaItemCount)
+                engine.removeMediaItems(0, current)
+                engine.addMediaItems(0, items.take(index).map { it.asMediaItem() })
+                engine.addMediaItems(items.drop(index + 1).map { it.asMediaItem() })
+            } else engine.setMediaItems(items.map { it.asMediaItem() }, index, startPosition())
+        } else if (engine.currentMediaItemIndex != index) engine.seekTo(index, startPosition())
+        follow()
+    }
+
+    private fun roleChanged() {
+        last = null
+        loadStarted = null
+        sentItems = null
+        engine.pauseAtEndOfMediaItems = status.guest
+        heartbeat?.cancel()
+        if (status.host) {
+            queue.releaseHost()
+            heartbeat = scope.launch {
+                while (isActive) {
+                    publish()
+                    val elapsed = SystemClock.elapsedRealtime() - stamp
+                    delay(if (last?.playing == true) (15_000 - elapsed).coerceIn(1000, 15_000) else 15_000)
+                }
+            }
+        } else queue.followHost()
+    }
+
+    private fun target(): Long {
+        val tick = last ?: return 0
+        val age = if (tick.playing) SystemClock.elapsedRealtime() - stamp else 0
+        return tick.positionMs.toLong().coerceIn(0, Long.MAX_VALUE - age) + age
+    }
+
+    private fun startPosition(): Long {
+        // Start a new stream ahead by its estimated preparation time, as desktop does.
+        loadStarted = if (last?.playing == true) SystemClock.elapsedRealtime() else null
+        return target().coerceAtMost(Long.MAX_VALUE - loadAheadMs) + if (loadStarted != null) loadAheadMs else 0
+    }
+
+    private fun follow() {
+        val tick = last ?: return
+        if (!status.guest || status.reconnecting || tick.videoId.isEmpty()) return
+        val position = target()
+        if (engine.currentMediaItem?.videoId != tick.videoId) {
+            val index = (0 until engine.mediaItemCount).firstOrNull { engine.getMediaItemAt(it).videoId == tick.videoId } ?: return
+            engine.seekTo(index, startPosition())
+        } else if (loadStarted == null && engine.playbackState != Player.STATE_BUFFERING && abs(engine.currentPosition - position) > 350) {
+            engine.seekTo(position)
+        }
+        if (tick.playing && engine.playbackState == Player.STATE_IDLE) engine.prepare()
+        engine.playWhenReady = tick.playing
+    }
+
+    override fun onEvents(player: Player, events: Player.Events) {
+        if (status.host && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_TIMELINE_CHANGED,
+                Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_POSITION_DISCONTINUITY)) publish(events.contains(Player.EVENT_POSITION_DISCONTINUITY))
+        else if (status.guest && events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.playbackState == Player.STATE_READY) {
+            loadStarted?.let {
+                val took = (SystemClock.elapsedRealtime() - it).coerceIn(0, 8000)
+                loadAheadMs = ((loadAheadMs + took) / 2).coerceAtLeast(200)
+                loadStarted = null
+            }
+            follow()
+        }
+    }
+
+    private fun publish(seek: Boolean = false) {
+        if (!status.host || status.you.isEmpty() || status.reconnecting || engine.playbackState == Player.STATE_BUFFERING) return
+        val index = engine.currentMediaItemIndex.coerceAtLeast(0)
+        val start = (index - 20).coerceAtLeast(0)
+        val items = (start until minOf(index + 100, engine.mediaItemCount)).map(engine::getMediaItemAt)
+        val ids = items.map { it.mediaId }
+        val tick = JamPlayback(engine.currentMediaItem?.videoId.orEmpty(), engine.currentPosition.coerceAtLeast(0).toULong(), engine.isPlaying)
+        if (ids != sentItems || index - start != sentIndex || last?.playing != tick.playing) {
+            sentItems = ids
+            sentFrom = start
+            sentIndex = index - start
+            val tracks = items.map { it.jamTrack() }
+            val videos = tracks.mapTo(HashSet()) { it.id }
+            room?.sendState(JamQueue(tracks, sentIndex.toUInt(), by.filterKeys { it in videos }, owner.filterKeys { it in videos }), tick)
+        } else if (seek || abs(tick.positionMs.toLong() - target()) > 1500 ||
+            (tick.playing && SystemClock.elapsedRealtime() - stamp >= 15_000)) room?.sendTick(tick)
+        else return
+        last = tick
+        stamp = SystemClock.elapsedRealtime()
+    }
+
+    private fun applyRequest(event: JamUpdate.Request) {
+        val action = event.action
+        val track = when (action) {
+            is JamAction.Add -> action.track
+            is JamAction.Next -> action.track
+            else -> null
+        }
+        if (track != null) {
+            if (!status.queue || (track.explicit && music.settings.current.hideExplicit) || waiting(event.from) >= 5) return
+            val empty = engine.mediaItemCount == 0
+            var index = if (empty) 0 else engine.currentMediaItemIndex + 1
+            if (action is JamAction.Add) while (index < engine.mediaItemCount && engine.getMediaItemAt(index).videoId in by) index++
+            by[track.id] = event.name
+            owner[track.id] = event.from
+            engine.addMediaItem(index, track.asMediaItem())
+            if (empty) { engine.prepare(); engine.play() }
+        } else if (status.control) when (action) {
+            JamAction.Toggle -> if (engine.playWhenReady && engine.playbackState != Player.STATE_ENDED) {
+                engine.pause()
+            } else if (engine.mediaItemCount > 0) {
+                if (engine.playbackState == Player.STATE_ENDED) engine.seekToDefaultPosition()
+                if (engine.playbackState == Player.STATE_IDLE) engine.prepare()
+                engine.play()
+            }
+            JamAction.Skip -> engine.seekToNextMediaItem()
+            JamAction.Previous -> engine.seekToPrevious()
+            is JamAction.Seek -> engine.seekTo(action.ms.toLong().coerceAtLeast(0))
+            is JamAction.Jump -> {
+                val i = sentFrom + action.index.toLong()
+                if (i in 0L until engine.mediaItemCount) { engine.seekToDefaultPosition(i.toInt()); engine.play() }
+            }
+            else -> Unit
+        }
+    }
+}
