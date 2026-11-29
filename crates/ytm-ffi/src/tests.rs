@@ -319,7 +319,9 @@ fn hls_manifest_expiry_and_metadata() {
     assert_eq!(info.mime.as_deref(), Some("application/vnd.apple.mpegurl"));
 }
 
-struct Progress(Arc<std::sync::Mutex<Vec<(u64, Option<u64>)>>>);
+type ProgressLog = Arc<std::sync::Mutex<Vec<(u64, Option<u64>)>>>;
+
+struct Progress(ProgressLog);
 
 impl DownloadProgress for Progress {
     fn progress(&self, done: u64, total: Option<u64>) {

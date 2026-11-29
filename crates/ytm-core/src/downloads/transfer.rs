@@ -62,7 +62,8 @@ pub async fn fetch(
         None => None,
     };
     super::tag(&temp.0, track, cover).context("tagging the download")?;
-    File::open(&temp.0)?.sync_all()?;
+    // Windows refuses to flush a file opened read-only.
+    std::fs::OpenOptions::new().write(true).open(&temp.0)?.sync_all()?;
     std::fs::rename(&temp.0, destination)?;
     Ok(())
 }
