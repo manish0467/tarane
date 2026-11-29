@@ -2,6 +2,12 @@ package org.ytm.app.playback
 
 import android.os.SystemClock
 import android.app.PendingIntent
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Intent
+import android.os.PowerManager
+import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService
@@ -24,6 +30,54 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var equalizer: SessionEqualizer
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private lateinit var jam: JamSession
+    private var roomLock: PowerManager.WakeLock? = null
+    private var roomActive = false
+    private var emptyRoomNotification = false
+
+    private fun roomChanged(active: Boolean) {
+        roomActive = active
+        if (active) {
+            startService(Intent(this, PlaybackService::class.java))
+            roomLock = getSystemService(PowerManager::class.java)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ytm:Jam")?.apply { acquire() }
+        } else {
+            roomLock?.release()
+            roomLock = null
+            if (emptyRoomNotification) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                emptyRoomNotification = false
+            }
+            if (!engine.playWhenReady) stopSelf()
+        }
+        triggerNotificationUpdate()
+    }
+
+    override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): ListenableFuture<Void?> {
+        if (roomActive && engine.mediaItemCount == 0) {
+            // Media3 omits its notification when the timeline is empty. A host can
+            // still receive the first queue addition while the phone is locked.
+            val channel = "jam-room"
+            getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                NotificationChannel(channel, "Jam room", NotificationManager.IMPORTANCE_LOW))
+            val notification = Notification.Builder(this, channel).setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle("Jam · ${JamControls.status.value.code}").setContentText("Waiting for songs")
+                .setContentIntent(session.sessionActivity).setOngoing(true).build()
+            startForeground(6132, notification)
+            emptyRoomNotification = true
+            return Futures.immediateVoidFuture()
+        }
+        if (emptyRoomNotification) {
+            getSystemService(NotificationManager::class.java)?.cancel(6132)
+            emptyRoomNotification = false
+        }
+        return super.onUpdateNotificationAsync(session, startInForegroundRequired || roomActive)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!roomActive) super.onTaskRemoved(rootIntent)
+    }
+
     override fun onCreate() {
         super.onCreate()
         val music = (application as YtmApplication).music
@@ -36,6 +90,9 @@ class PlaybackService : MediaLibraryService() {
             .setUseLazyPreparation(true)
             .build()
         val queue = SongQueue(engine, music, scope)
+        jam = JamSession(engine, queue, music, scope, ::roomChanged)
+        JamControls.session = jam
+        engine.addListener(jam)
         equalizer = SessionEqualizer(music)
         equalizer.bind(engine.audioSessionId)
         engine.addListener(ListeningSession(engine, music, scope))
@@ -70,7 +127,7 @@ class PlaybackService : MediaLibraryService() {
             var previous = music.settings.read().quality
             music.settings.values.filterNotNull().collect { preferences ->
                 updateVolume()
-                val parameters = PlaybackParameters(preferences.speed, preferences.pitch)
+                val parameters = PlaybackParameters(if (JamControls.status.value.code == null) preferences.speed else 1f, preferences.pitch)
                 if (engine.playbackParameters != parameters) engine.playbackParameters = parameters
                 equalizer.apply(preferences)
                 if (preferences.hideExplicit) queue.removeHidden()
@@ -141,6 +198,8 @@ class PlaybackService : MediaLibraryService() {
         session.takeIf { controllerInfo.uid == applicationInfo.uid || controllerInfo.isTrusted }
 
     override fun onDestroy() {
+        JamControls.session = null
+        jam.leave(end = false)
         scope.cancel()
         session.release()
         equalizer.release()

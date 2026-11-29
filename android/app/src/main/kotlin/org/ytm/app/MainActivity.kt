@@ -1,6 +1,8 @@
 package org.ytm.app
 
+import android.content.Intent
 import android.net.Uri
+import uniffi.ytm_ffi.jamCode
 import android.Manifest
 import android.os.Build
 import android.content.pm.PackageManager
@@ -70,14 +72,27 @@ import org.ytm.app.search.SearchScreen
 import uniffi.ytm_ffi.Target
 
 class MainActivity : ComponentActivity() {
+    private var invitation by mutableStateOf<String?>(null)
+
+    private fun readInvitation(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) invitation = intent.dataString?.let(::jamCode)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readInvitation(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) readInvitation(intent)
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         val music = (application as YtmApplication).music
         setContent {
             MaterialTheme(colorScheme = YtmColors) {
-                App(music)
+                App(music, invitation) { invitation = null }
             }
         }
     }
@@ -104,8 +119,13 @@ private enum class Tab(val route: String, val title: String, val icon: ImageVect
 }
 
 @Composable
-private fun App(music: MusicRepository) {
+private fun App(music: MusicRepository, invitation: String?, consumed: () -> Unit) {
     val model: PlayerModel = viewModel()
+    val jamSheet by model.jamSheet.collectAsStateWithLifecycle()
+    LaunchedEffect(invitation) {
+        invitation?.let { model.showJam(it); consumed() }
+    }
+    jamSheet?.let { JamSheet(model, it) }
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route

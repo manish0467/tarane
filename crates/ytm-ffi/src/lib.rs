@@ -8,6 +8,8 @@ mod account;
 mod downloads;
 pub use downloads::{DownloadInfo, DownloadProgress};
 mod integrations;
+mod jam;
+pub use jam::*;
 mod library;
 mod lyrics;
 mod platform;

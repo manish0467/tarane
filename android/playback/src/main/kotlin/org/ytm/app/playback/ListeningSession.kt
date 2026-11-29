@@ -79,7 +79,7 @@ internal class ListeningSession(
         if (current.startedAt == null) current.startedAt = System.currentTimeMillis() / 1000
         val duration = player.duration
         val preferences = music.settings.current
-        if (preferences.sponsorBlock) skip(current, position, duration)
+        if (preferences.sponsorBlock && !JamControls.status.value.guest) skip(current, position, duration)
 
         val metadata = current.item.mediaMetadata
         val artist = metadata.extras?.getString("artist")?.takeIf(String::isNotBlank) ?: return

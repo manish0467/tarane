@@ -35,34 +35,7 @@ impl YtmClient {
             {
                 return Err(YtmError::InvalidArgument);
             }
-            let track = model::Track {
-                id: track.id,
-                title: track.title,
-                artists: track
-                    .artists
-                    .into_iter()
-                    .map(|a| model::Link {
-                        name: a.name,
-                        id: a.id,
-                    })
-                    .collect(),
-                album: track.album.map(|a| model::Link {
-                    name: a.name,
-                    id: a.id,
-                }),
-                thumbs: track
-                    .thumbs
-                    .into_iter()
-                    .map(|t| model::Thumb {
-                        url: t.url,
-                        width: t.width,
-                        height: t.height,
-                    })
-                    .collect(),
-                track_nr: track.track_nr,
-                explicit: track.explicit,
-                ..Default::default()
-            };
+            let track: model::Track = track.into();
             let _account = self.account_changes.read().await;
             let player = self.player();
             let http = self.api.http();

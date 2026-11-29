@@ -17,6 +17,8 @@ required-features = ["bindgen"]
 
 [dependencies]
 anyhow.workspace = true
+hyper-util = { version = "0.1", features = ["client-legacy", "client-proxy", "tokio"] }
+tower-service = "0.3"
 reqwest.workspace = true
 serde_json.workspace = true
 thiserror = "2"
