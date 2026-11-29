@@ -15,6 +15,16 @@ These behaviour fixes came first, because the phases below restyle the screens t
   - filter chips for the result kinds found, with All showing four of each plus "Show all"
   - Back from results returns to the search box
 
+## Status
+
+All eight phases are built on branch `ui-pass`, one commit per phase (`Overhaul phase 1` … `Overhaul phase 8`). Differences from the plan below:
+
+- **Inter Tight isn't bundled.** Display text uses the desktop's own Inter ExtraBold with tight tracking (−2 to −3.5%), which keeps the APK smaller and matches the desktop.
+- **Word-level karaoke is still to do.** `ytm-ffi`'s `LyricsLine` carries line timings only; word timings need an FFI change first, then a port of `crates/ytm-desktop/src/ui/karaoke.rs`.
+- **Search's Browse tiles are quick searches** (Bollywood, Chill, Workout…), not Home's mood chips, which are Home-feed filters rather than destinations.
+- **No Subscribe button on artist pages yet.** `subscribe` is in the FFI, but the artist page doesn't carry the channel ID it needs.
+- **Haze 1.7.2** (the newest cached release), not 1.3.1.
+
 ## 1. Why it looks pale today
 
 Seen in screenshots from a phone (Home, an album, the mini player, Now Playing, lyrics):
