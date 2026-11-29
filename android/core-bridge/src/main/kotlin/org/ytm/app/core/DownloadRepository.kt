@@ -31,7 +31,7 @@ class DownloadRepository internal constructor(private val app: Application, priv
     }
 
     suspend fun enqueue(tracks: List<Track>) {
-        val shared = Build.VERSION.SDK_INT >= 29 && settings.read().sharedDownloads
+        val shared = settings.read().sharedDownloads
         val rows = tracks.filter { VIDEO_ID.matches(it.id) }.distinctBy { it.id }.map { DownloadRow.from(it, shared) }
         if (rows.isEmpty()) return
         state.withLock { dao.insert(rows) }
@@ -58,6 +58,11 @@ class DownloadRepository internal constructor(private val app: Application, priv
             }
             val file = file(row)
             if (file.exists() && !file.delete()) throw IOException("Could not delete download")
+            if (row.shared && Build.VERSION.SDK_INT < 29) {
+                val public = legacyFile(row)
+                if (public.exists() && !public.delete()) throw IOException("Could not delete shared download")
+                public.withExtension("part").delete()
+            }
             dao.delete(row)
         }
     }
@@ -97,7 +102,13 @@ class DownloadRepository internal constructor(private val app: Application, priv
     }
 
     internal suspend fun cleanCancelled(row: DownloadRow) {
-        if (dao.find(row.videoId)?.attempt != row.attempt) file(row).delete()
+        if (dao.find(row.videoId)?.attempt != row.attempt) {
+            file(row).delete()
+            if (row.shared && Build.VERSION.SDK_INT < 29) {
+                legacyFile(row).delete()
+                legacyFile(row).withExtension("part").delete()
+            }
+        }
     }
 
     internal fun file(row: DownloadRow) = File(storage, "${row.attempt}.m4a")
@@ -113,7 +124,10 @@ class DownloadRepository internal constructor(private val app: Application, priv
             update(row) { it.copy(status = DownloadStatus.DONE, uri = Uri.fromFile(file(row)).toString(), loudness = loudness) }
             return
         }
-        check(Build.VERSION.SDK_INT >= 29)
+        if (Build.VERSION.SDK_INT < 29) {
+            finishLegacy(row, loudness)
+            return
+        }
         val resolver = app.contentResolver
         val uri = state.withLock {
             val current = dao.find(row.videoId)?.takeIf { it.attempt == row.attempt } ?: return
@@ -140,17 +154,7 @@ class DownloadRepository internal constructor(private val app: Application, priv
         }
         if (pending) {
             val out = resolver.openOutputStream(uri, "wt") ?: throw IOException("Could not write to MediaStore")
-            out.use { output ->
-                file(row).inputStream().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                    }
-                }
-            }
+            out.use { output -> copyAudio(file(row), output) }
         }
         state.withLock {
             val current = dao.find(row.videoId)?.takeIf { it.attempt == row.attempt } ?: return
@@ -160,6 +164,58 @@ class DownloadRepository internal constructor(private val app: Application, priv
             }
             dao.update(current.copy(status = DownloadStatus.DONE, loudness = loudness))
             file(row).delete()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun legacyFile(row: DownloadRow): File {
+        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "YTM")
+        return File(directory, publicName(row).removeSuffix(".m4a") + " ${row.attempt.take(8)}.m4a")
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun finishLegacy(row: DownloadRow, loudness: Float?) {
+        val public = legacyFile(row)
+        if (!public.isFile) {
+            val directory = checkNotNull(public.parentFile)
+            if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Could not create shared music directory")
+            val partial = public.withExtension("part")
+            try {
+                partial.outputStream().use { output -> copyAudio(file(row), output) }
+                currentCoroutineContext().ensureActive()
+                if (!partial.renameTo(public)) throw IOException("Could not move the shared download into place")
+            } finally { partial.delete() }
+        }
+        state.withLock {
+            val current = dao.find(row.videoId)?.takeIf { it.attempt == row.attempt } ?: return
+            val resolver = app.contentResolver
+            val audio = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            val uri = resolver.query(audio, arrayOf(MediaStore.Audio.Media._ID), "${MediaStore.Audio.Media.DATA} = ?",
+                arrayOf(public.absolutePath), null)?.use {
+                if (it.moveToFirst()) android.content.ContentUris.withAppendedId(audio, it.getLong(0)) else null
+            } ?: resolver.insert(audio, ContentValues().apply {
+                put(MediaStore.Audio.Media.DATA, public.absolutePath)
+                put(MediaStore.Audio.Media.DISPLAY_NAME, public.name)
+                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+                put(MediaStore.Audio.Media.TITLE, row.title)
+                put(MediaStore.Audio.Media.ARTIST, row.track().artists.joinToString { it.name })
+                put(MediaStore.Audio.Media.ALBUM, row.album)
+                put(MediaStore.Audio.Media.IS_MUSIC, 1)
+            }) ?: throw IOException("Could not add download to MediaStore")
+            dao.update(current.copy(status = DownloadStatus.DONE, uri = uri.toString(), loudness = loudness))
+            file(row).delete()
+        }
+    }
+
+    private suspend fun copyAudio(source: File, output: java.io.OutputStream) {
+        source.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = input.read(buffer)
+                if (count < 0) break
+                output.write(buffer, 0, count)
+            }
         }
     }
 
