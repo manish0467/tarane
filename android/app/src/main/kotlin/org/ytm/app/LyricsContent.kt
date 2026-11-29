@@ -13,6 +13,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.sp
 import org.ytm.app.core.Dimens
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.Motion
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -46,46 +52,53 @@ internal fun LyricsContent(
 
 @Composable
 private fun LyricsLines(lyrics: Lyrics, position: Long, seek: (Long) -> Unit) {
+    val glass = LocalGlass.current
     val list = rememberLazyListState()
     val lines = remember(lyrics) { lyrics.lines.sortedBy { it.startMs } }
     val index = lines.indexOfLast { it.startMs.toLong() <= position }
     val active = index.takeIf {
         it >= 0 && lines[it].endMs?.let { end -> position < end.toLong() } != false
     }
-    // Keep the line being sung about a third of the way down, with what's next in view.
+    // The sung line is held a little above the middle, with what's next in view (BitChord's LyricFocus).
     LaunchedEffect(active) {
         if (active != null) {
-            val third = list.layoutInfo.viewportSize.height / 3
+            val above = (list.layoutInfo.viewportSize.height * 0.38f).toInt()
             // Lines come after the source label, and the plain text when there is some.
             val first = 1 + if (lyrics.plainText != null) 1 else 0
-            list.animateScrollToItem(active + first, -third)
+            list.animateScrollToItem(active + first, -above)
         }
     }
-    val line = MaterialTheme.typography.headlineSmall.copy(lineHeight = 32.sp)
-    LazyColumn(state = list, modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f),
+    val style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 36.sp)
+    LazyColumn(state = list, modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = Dimens.gutter, vertical = Dimens.gap)) {
         item {
             Text("Lyrics · ${lyrics.source}", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = Dimens.gap))
+                color = glass.inkDim, modifier = Modifier.padding(bottom = Dimens.gap))
         }
         lyrics.plainText?.let { words ->
-            item { Text(words, style = MaterialTheme.typography.titleLarge.copy(lineHeight = 30.sp)) }
+            item { Text(words, style = MaterialTheme.typography.titleLarge.copy(lineHeight = 32.sp), color = glass.ink) }
         }
         itemsIndexed(lines) { i, entry ->
+            val distance = if (active == null) 1 else kotlin.math.abs(i - active)
             val target = when {
-                i == active -> MaterialTheme.colorScheme.onSurface
-                active != null && i < active -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f)
-                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                i == active -> glass.ink
+                active != null && i < active -> glass.ink.copy(alpha = 0.32f)
+                else -> glass.ink.copy(alpha = 0.48f)
             }
-            val color by animateColorAsState(target, tween(250), label = "lyric")
+            val color by animateColorAsState(target, tween(Motion.STANDARD), label = "lyric")
+            val scale by animateFloatAsState(if (i == active) 1f else 0.96f, tween(Motion.STANDARD, easing = Motion.easeOut), label = "lyricScale")
+            // Lines away from the sung one go slightly soft, so the eye lands on it.
+            val soft = glass.blur && glass.motion && distance > 0
             Text(
                 entry.text,
-                style = line,
+                style = style,
                 color = color,
                 modifier = Modifier.fillMaxWidth().semantics { selected = i == active }
-                    .clickable { seek(entry.startMs.toLong()) }.padding(vertical = 10.dp),
+                    .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0.5f) }
+                    .then(if (soft) Modifier.blur((distance.coerceAtMost(3) * 0.6f).dp) else Modifier)
+                    .clickable { seek(entry.startMs.toLong()) }.padding(vertical = 12.dp),
             )
         }
-        item { Spacer(Modifier.height(240.dp)) }
+        item { Spacer(Modifier.height(360.dp)) }
     }
 }

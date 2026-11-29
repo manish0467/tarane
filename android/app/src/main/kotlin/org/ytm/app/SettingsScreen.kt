@@ -25,6 +25,14 @@ import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
 import org.ytm.app.account.AccountSection
 import org.ytm.app.core.Dimens
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.graphics.Color
+import org.ytm.app.core.GlassIconButton
+import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.PillSegmentedControl
+import org.ytm.app.core.Shapes
+import org.ytm.app.core.glassFill
 import org.ytm.app.core.ThemeMode
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -55,48 +63,69 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
         else message = "Storage access is required to share downloads on this Android version."
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        IconButton(onClick = close) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        GlassIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = close)
         ScreenHeading("Settings")
         AccountSection(music)
         val settings = values
         if (settings == null) {
             LoadingRow()
         } else {
-            Text("Theme", Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter)) {
+            SettingsGroup("Appearance") {
+                Text("Theme", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 10.dp),
+                    style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.ink)
                 val modes = listOf(ThemeMode.SYSTEM to "System", ThemeMode.DARK to "Dark", ThemeMode.LIGHT to "Light")
-                modes.forEachIndexed { index, (mode, label) ->
-                    SegmentedButton(
-                        selected = settings.theme == mode,
-                        onClick = { change { music.settings.theme(mode) } },
-                        shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-                    ) { Text(label) }
+                PillSegmentedControl(modes.map { it.second }, modes.indexOfFirst { it.first == settings.theme }.coerceAtLeast(0),
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { change { music.settings.theme(modes[it].first) } }
+                SettingSwitch("Reduce motion", settings.reduceMotion, subtitle = "Keep the player backdrop and placeholders still") {
+                    change { music.settings.reduceMotion(it) }
                 }
             }
-            SettingSwitch("Wi-Fi only downloads", settings.wifiDownloads) { change { music.settings.wifiDownloads(it) } }
-            SettingSwitch("Save downloads to shared music", settings.sharedDownloads) { enabled ->
-                val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
-                if (enabled && Build.VERSION.SDK_INT < 29 &&
-                    ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
-                    sharedAccess.launch(permission)
-                } else change { music.settings.sharedDownloads(enabled) }
+            SettingsGroup("Playback") {
+                SettingSwitch("High stream quality", settings.quality == StreamQuality.HIGH) { change { music.settings.quality(it) } }
+                SettingSwitch("Volume normalization", settings.normalize) { change { music.settings.normalize(it) } }
+                SettingSwitch("Skip SponsorBlock segments", settings.sponsorBlock) { change { music.settings.sponsorBlock(it) } }
             }
-            SettingSwitch("High stream quality", settings.quality == StreamQuality.HIGH) { change { music.settings.quality(it) } }
-            SettingSwitch("Hide explicit songs", settings.hideExplicit) { change { music.settings.explicit(it) } }
-            SettingSwitch("Show podcasts", settings.podcasts) { change { music.settings.podcasts(it) } }
-            SettingSwitch("Volume normalization", settings.normalize) { change { music.settings.normalize(it) } }
-            SettingSwitch("Skip SponsorBlock segments", settings.sponsorBlock) { change { music.settings.sponsorBlock(it) } }
-            ScrobbleSettings(music, settings)
+            SettingsGroup("Browsing") {
+                SettingSwitch("Hide explicit songs", settings.hideExplicit) { change { music.settings.explicit(it) } }
+                SettingSwitch("Show podcasts", settings.podcasts) { change { music.settings.podcasts(it) } }
+            }
+            SettingsGroup("Downloads") {
+                SettingSwitch("Wi-Fi only downloads", settings.wifiDownloads) { change { music.settings.wifiDownloads(it) } }
+                SettingSwitch("Save downloads to shared music", settings.sharedDownloads, subtitle = "Visible to other music apps") { enabled ->
+                    val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    if (enabled && Build.VERSION.SDK_INT < 29 &&
+                        ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
+                        sharedAccess.launch(permission)
+                    } else change { music.settings.sharedDownloads(enabled) }
+                }
+            }
+            SettingsGroup("Scrobbling") { ScrobbleSettings(music, settings) }
         }
         message?.let { Text(it, Modifier.padding(horizontal = 20.dp)) }
     }
 }
 
+/** A titled glass card holding related settings. */
 @Composable
-internal fun SettingSwitch(title: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f))
-        Switch(checked, change, enabled = enabled, modifier = Modifier.semantics { contentDescription = title })
+internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(title.uppercase(), Modifier.padding(start = Dimens.gutter + 4.dp, top = 22.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkFaint)
+    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter).glassFill(Shapes.card).padding(vertical = 4.dp), content = content)
+}
+
+@Composable
+internal fun SettingSwitch(title: String, checked: Boolean, enabled: Boolean = true, subtitle: String? = null, change: (Boolean) -> Unit) {
+    val glass = LocalGlass.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = glass.ink)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = glass.inkDim) }
+        }
+        Switch(checked, change, enabled = enabled, modifier = Modifier.semantics { contentDescription = title },
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = glass.glow, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
+                uncheckedTrackColor = glass.fillStrong, uncheckedThumbColor = glass.inkDim, uncheckedBorderColor = glass.hairlineStrong,
+            ))
     }
 }

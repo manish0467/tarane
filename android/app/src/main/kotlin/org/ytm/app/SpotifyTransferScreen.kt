@@ -1,5 +1,11 @@
 package org.ytm.app
 
+import org.ytm.app.core.GlassIconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -7,8 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import kotlinx.coroutines.CancellationException
@@ -68,7 +72,7 @@ internal fun SpotifyTransferScreen(music: MusicRepository, close: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            TextButton(close) { Text("Back") }
+            GlassIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.padding(start = 12.dp, top = 4.dp), onClick = close)
             Text("Spotify transfer", style = MaterialTheme.typography.headlineSmall)
             Text("Import playlists or Liked Songs into private YouTube Music playlists. Songs without a confident match are skipped.")
             message?.let { Text(it) }

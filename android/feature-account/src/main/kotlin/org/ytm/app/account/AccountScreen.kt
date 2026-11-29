@@ -12,6 +12,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import org.ytm.app.core.Corners
+import org.ytm.app.core.Shapes
+import org.ytm.app.core.glassFill
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import org.ytm.app.core.LocalGlass
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -144,10 +151,15 @@ fun AccountButton(music: MusicRepository, open: () -> Unit) {
 fun AccountSection(music: MusicRepository) {
     val model = viewModel { AccountViewModel(music) }
     val state by model.state.collectAsStateWithLifecycle()
-    Card(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall),
-        shape = Corners.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    val glass = LocalGlass.current
+    // The account card sits on a soft glow of the accent, like the website's hero.
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall)
+            .glassFill(Shapes.card, strong = true)
+            .drawBehind {
+                drawRect(Brush.radialGradient(listOf(glass.glow.copy(alpha = 0.30f), Color.Transparent),
+                    center = Offset(size.width * 0.1f, 0f), radius = size.width * 0.9f))
+            },
     ) {
         Column(Modifier.padding(vertical = Dimens.gap)) {
             state.message?.let { MessageRow(it) }

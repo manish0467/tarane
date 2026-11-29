@@ -64,6 +64,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import org.ytm.app.core.LocalGlass
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -80,6 +84,7 @@ import org.ytm.app.core.ThinSlider
 import org.ytm.app.core.Motion
 import org.ytm.app.core.Shapes
 import org.ytm.app.core.glassSurface
+import org.ytm.app.core.glassFill
 import org.ytm.app.core.pressable
 import org.ytm.app.core.rememberTick
 import org.ytm.app.core.Dimens
@@ -383,7 +388,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
         Spacer(Modifier.height(18.dp))
         // The secondary panels, on one glass pill.
         Row(
-            Modifier.fillMaxWidth().height(52.dp).glassSurface(CircleShape).padding(horizontal = 6.dp),
+            Modifier.fillMaxWidth().height(52.dp).glassFill(CircleShape, strong = true).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             ToolbarItem(Icons.Filled.Lyrics, "Lyrics") { lyrics = true }
@@ -393,11 +398,34 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
         Spacer(Modifier.height(12.dp))
     }
     controls?.let { PlaybackControls(model, it) { controls = null } }
-    if (lyrics) ModalBottomSheet(onDismissRequest = { lyrics = false }, containerColor = glass.raised.copy(alpha = 0.97f)) {
-        val response by model.lyrics.collectAsStateWithLifecycle()
-        LyricsContent(id, response, position) {
-            position = it
-            model.seek(it)
+    // Lyrics fill the screen over the same mesh, rather than a sheet over the player.
+    AnimatedVisibility(lyrics, enter = fadeIn(tween(Motion.STANDARD)), exit = fadeOut(tween(Motion.QUICK))) {
+        BackHandler { lyrics = false }
+        Box(Modifier.fillMaxSize()) {
+            MeshBackdrop(LocalNowPlayingColors.current, song.mediaId)
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+            Column(Modifier.fillMaxSize().systemBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
+                    Cover(song, Modifier.size(48.dp), Shapes.art)
+                    Column(Modifier.weight(1f)) {
+                        Text(song.mediaMetadata.title?.toString().orEmpty(), style = MaterialTheme.typography.titleMedium,
+                            color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(song.mediaMetadata.artist?.toString().orEmpty(), style = MaterialTheme.typography.bodySmall,
+                            color = glass.inkDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    GlassIconButton(if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        if (state.playing) "Pause" else "Play", size = 40.dp) { tick(); model.toggle() }
+                    GlassIconButton(Icons.Filled.Close, "Close lyrics", size = 40.dp) { lyrics = false }
+                }
+                val response by model.lyrics.collectAsStateWithLifecycle()
+                Box(Modifier.weight(1f)) {
+                    LyricsContent(id, response, position) {
+                        position = it
+                        model.seek(it)
+                    }
+                }
+            }
         }
     }
     if (queue) ModalBottomSheet(onDismissRequest = { queue = false }, containerColor = glass.raised.copy(alpha = 0.97f)) {

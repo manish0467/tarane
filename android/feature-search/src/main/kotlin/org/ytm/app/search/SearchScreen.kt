@@ -2,6 +2,24 @@ package org.ytm.app.search
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import org.ytm.app.core.Artwork
+import org.ytm.app.core.GlassChip
+import org.ytm.app.core.GlowButton
+import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.LocalSongActions
+import org.ytm.app.core.SectionHeader
+import org.ytm.app.core.Shapes
+import org.ytm.app.core.pressable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
@@ -147,6 +165,7 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, recognize: 
     val state by model.state.collectAsStateWithLifecycle()
     val recent by model.recent.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
+    val glass = LocalGlass.current
     val focus = remember { FocusRequester() }
     fun submit(text: String) {
         keyboard?.hide()
@@ -176,14 +195,18 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, recognize: 
                 singleLine = true,
                 shape = CircleShape,
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedContainerColor = glass.fillStrong,
+                    unfocusedContainerColor = glass.fill,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
+                    cursorColor = glass.glow,
+                    focusedLeadingIconColor = glass.ink,
+                    unfocusedLeadingIconColor = glass.inkDim,
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit(state.query) }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter).focusRequester(focus),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter)
+                    .border(1.dp, glass.hairlineStrong, CircleShape).focusRequester(focus),
             )
         }
         when (val results = state.results) {
@@ -207,9 +230,7 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, recognize: 
                     }
                 }
                 null -> if (state.query.isBlank()) {
-                    if (recent.isEmpty()) item {
-                        MessageRow("Search YouTube Music, or tap the microphone to recognize a song playing nearby.")
-                    } else {
+                    if (recent.isNotEmpty()) {
                         item {
                             Row(Modifier.fillMaxWidth().padding(end = Dimens.gap), verticalAlignment = Alignment.CenterVertically) {
                                 SectionTitle("Recent searches")
@@ -217,13 +238,21 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, recognize: 
                                 TextButton(onClick = model::forgetAll) { Text("Clear") }
                             }
                         }
-                        items(recent) { query ->
+                        items(recent.take(6)) { query ->
                             QueryRow(query, Icons.Filled.History, { submit(query) }) {
                                 IconButton(onClick = { model.forget(query) }) {
                                     Icon(Icons.Filled.Close, contentDescription = "Remove “$query” from recent searches",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
+                        }
+                    }
+                    item { SectionHeader("Browse") }
+                    // Quick searches as colour tiles, two to a row.
+                    items(Browse.chunked(2)) { pair ->
+                        Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            pair.forEach { (label, hue) -> BrowseTile(label, hue, Modifier.weight(1f)) { submit(label) } }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -269,7 +298,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(available) { kind ->
-                FilterChip(selected = filter == kind, onClick = { model.filter(kind) }, label = { Text(kind.title) })
+                GlassChip(kind.title, filter == kind) { model.filter(kind) }
             }
         }
     }
@@ -277,6 +306,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
     val order = listOf(Filter.SONGS, Filter.ARTISTS, Filter.ALBUMS, Filter.VIDEOS, Filter.PLAYLISTS,
         Filter.COMMUNITY, Filter.PODCASTS, Filter.EPISODES)
     var any = false
+    if (filter == Filter.ALL) topResult(found, onTarget)?.let { any = true }
     for (kind in order) {
         if (filter != Filter.ALL && filter != kind) continue
         tracks[kind]?.let { list ->
@@ -300,8 +330,93 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
         cards[kind]?.let { list ->
             if (list.isEmpty()) return@let
             any = true
-            item { CardShelf(kind.title, list, onTarget) }
+            if (filter == kind) {
+                // Narrowed to one kind: a grid, which shows more at once than a sideways shelf.
+                items(list.chunked(2)) { pair ->
+                    Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        pair.forEach { card -> GridCard(card, Modifier.weight(1f)) { onTarget(card.target) } }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else item { CardShelf(kind.title, list, onTarget) }
         }
     }
     if (!any) item { MessageRow("No results for “${found.query}”.") }
+}
+
+/** Quick searches offered on an empty search page, each with a hue for its tile. */
+private val Browse = listOf(
+    "Bollywood" to 350f, "Chill" to 200f, "Workout" to 18f, "Party" to 300f,
+    "Romance" to 335f, "Focus" to 160f, "Hip-hop" to 45f, "Sleep" to 240f,
+)
+
+@Composable
+private fun BrowseTile(label: String, hue: Float, modifier: Modifier, open: () -> Unit) {
+    val a = Color.hsv(hue, 0.75f, 0.85f)
+    val b = Color.hsv((hue + 35f) % 360f, 0.85f, 0.45f)
+    Box(
+        modifier.height(84.dp).clip(Shapes.card)
+            .background(Brush.linearGradient(listOf(a, b)))
+            .pressable(onClick = open)
+            .padding(14.dp),
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        Text(label, style = MaterialTheme.typography.titleMedium, color = Color.White)
+    }
+}
+
+/** A card in the filtered grid: the cover filling the column, the title under it. */
+@Composable
+private fun GridCard(card: Card, modifier: Modifier, open: () -> Unit) {
+    val glass = LocalGlass.current
+    Column(modifier.pressable(onClick = open), horizontalAlignment = if (card.round) Alignment.CenterHorizontally else Alignment.Start) {
+        Artwork(card.thumbs, Modifier.fillMaxWidth().aspectRatio(1f), round = card.round, shape = if (card.round) CircleShape else Shapes.card)
+        Text(card.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
+            color = glass.ink, modifier = Modifier.padding(top = 8.dp))
+        if (card.subtitle.isNotBlank()) Text(card.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
+    }
+}
+
+/**
+ * The best match, shown large above everything else: the first song if there is one,
+ * else the first artist or album. Returns null when nothing was found.
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.topResult(found: SearchResults, onTarget: (Target) -> Unit): Unit? {
+    val song = found.tracks.firstOrNull()
+    val card = found.artists.firstOrNull() ?: found.albums.firstOrNull()
+    if (song == null && card == null) return null
+    item {
+        val glass = LocalGlass.current
+        val actions = LocalSongActions.current
+        val shown = song?.takeUnless { LocalHideExplicit.current && it.explicit }
+        val round = shown == null && card?.round == true
+        val thumbs = shown?.thumbs ?: card?.thumbs ?: return@item
+        val title = shown?.title ?: card?.title.orEmpty()
+        val subtitle = if (shown != null) "Song · " + shown.artists.joinToString { it.name } else card?.subtitle.orEmpty()
+        val open = { if (shown != null) actions.play(listOf(shown), 0) else card?.let { onTarget(it.target) } }
+        Column(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp)) {
+            SectionHeaderInline("Top result")
+            Row(
+                Modifier.fillMaxWidth().clip(Shapes.card).background(glass.fill)
+                    .border(1.dp, glass.hairline, Shapes.card)
+                    .pressable { open() }
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Artwork(thumbs, Modifier.size(84.dp), round = round, shape = if (round) CircleShape else Shapes.art)
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, color = glass.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = glass.inkDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (shown != null) GlowButton("Play", Icons.Filled.PlayArrow, Modifier.padding(top = 10.dp)) { open() }
+                }
+            }
+        }
+    }
+    return Unit
+}
+
+@Composable
+private fun SectionHeaderInline(title: String) {
+    Text(title, style = MaterialTheme.typography.titleLarge, color = LocalGlass.current.ink, modifier = Modifier.padding(top = 14.dp, bottom = 12.dp))
 }

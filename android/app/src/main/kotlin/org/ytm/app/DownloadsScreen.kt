@@ -1,12 +1,16 @@
 package org.ytm.app
 
+import org.ytm.app.core.GlassIconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.ytm.app.core.*
 
@@ -24,7 +28,7 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
 
     LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
-            TextButton(onClick = close) { Text("Back") }
+            GlassIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.padding(start = 12.dp, top = 4.dp), onClick = close)
             ScreenHeading("Downloads")
             message?.let { MessageRow(it) }
             if (rows.isEmpty()) MessageRow("Download songs from their More menu to listen offline.")

@@ -102,6 +102,17 @@ private fun Modifier.composedGlass(shape: Shape, tint: Color?, strong: Boolean):
     }
 
 /**
+ * Glass for cards inside a page: a faint fill and hairline, no blur. The blur in
+ * [glassSurface] is for chrome floating over the page; inside the page's own content
+ * it would be sampling itself.
+ */
+fun Modifier.glassFill(shape: Shape, strong: Boolean = false): Modifier = composed {
+    val glass = LocalGlass.current
+    clip(shape).background(if (strong) glass.fillStrong else glass.fill)
+        .border(1.dp, if (strong) glass.hairlineStrong else glass.hairline, shape)
+}
+
+/**
  * The main action on a page: a solid pill in the page's ink (white on dark) with dark
  * text and a glow of the accent under it, like the website's primary button.
  */
