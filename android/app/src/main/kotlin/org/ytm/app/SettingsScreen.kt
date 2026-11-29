@@ -43,6 +43,8 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
             SettingSwitch("Hide explicit songs", settings.hideExplicit) { change { music.settings.explicit(it) } }
             SettingSwitch("Show podcasts", settings.podcasts) { change { music.settings.podcasts(it) } }
             SettingSwitch("Volume normalization", settings.normalize) { change { music.settings.normalize(it) } }
+            SettingSwitch("Skip SponsorBlock segments", settings.sponsorBlock) { change { music.settings.sponsorBlock(it) } }
+            ScrobbleSettings(music, settings)
         }
         TextButton(enabled = !signingOut, onClick = {
             signingOut = true
@@ -61,9 +63,9 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
 }
 
 @Composable
-private fun SettingSwitch(title: String, checked: Boolean, change: (Boolean) -> Unit) {
+internal fun SettingSwitch(title: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f))
-        Switch(checked, change, modifier = Modifier.semantics { contentDescription = title })
+        Switch(checked, change, enabled = enabled, modifier = Modifier.semantics { contentDescription = title })
     }
 }

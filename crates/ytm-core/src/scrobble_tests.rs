@@ -78,6 +78,26 @@ macro_rules! service_tests {
             }
         }
 
+        #[tokio::test]
+        async fn reconnect_flushes_the_restored_queue_without_a_new_play() {
+            let profile = Profile::new();
+            let credentials = Arc::new(MemoryCredentials::default());
+            let mut st = load_state(&profile.0, credentials.clone());
+            login(&mut st, "alice");
+            let state = Mutex::new(st);
+            let sending = tokio::sync::Mutex::new(());
+            $send(&state, &sending, item("offline"), |_, _| {
+                ready(Err(std::io::Error::other("offline").into()))
+            }).await;
+            let recovered = Mutex::new(load_state(&profile.0, credentials.clone()));
+            submit_queued(&recovered, &sending, None, |batch, _| {
+                assert_eq!(batch, [item("offline")]);
+                ready(Ok($ok))
+            }).await;
+            assert!(recovered.lock().unwrap().queue.is_empty());
+            assert!(load_state(&profile.0, credentials).queue.is_empty());
+        }
+
         #[test]
         fn only_startup_credentials_can_claim_a_legacy_queue() {
             let profile = Profile::new();

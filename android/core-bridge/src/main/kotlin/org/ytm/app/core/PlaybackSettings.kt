@@ -3,6 +3,9 @@ package org.ytm.app.core
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import uniffi.ytm_ffi.ScrobbleService
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,13 +22,35 @@ data class PlaybackPreferences(
     val hideExplicit: Boolean = false,
     val podcasts: Boolean = false,
     val normalize: Boolean = true,
-)
+    val sponsorBlock: Boolean = false,
+    val lastFm: Boolean = false,
+    val listenBrainz: Boolean = false,
+    val speed: Float = 1f,
+    val pitch: Float = 1f,
+    val equalizer: Boolean = false,
+    val bandLevels: Map<Int, Int> = emptyMap(),
+) {
+    fun scrobbles(service: ScrobbleService) = when (service) {
+        ScrobbleService.LAST_FM -> lastFm
+        ScrobbleService.LISTEN_BRAINZ -> listenBrainz
+    }
+}
+
+data class EqualizerBand(val frequencyHz: Int, val minLevel: Int, val maxLevel: Int)
 
 private val Context.playbackStore by preferencesDataStore("playback")
 private val highQuality = booleanPreferencesKey("high_quality")
 private val hideExplicit = booleanPreferencesKey("hide_explicit")
 private val podcasts = booleanPreferencesKey("podcasts")
 private val normalize = booleanPreferencesKey("normalize")
+
+private val sponsorBlock = booleanPreferencesKey("sponsor_block")
+private val lastFm = booleanPreferencesKey("last_fm_enabled")
+private val listenBrainz = booleanPreferencesKey("listen_brainz_enabled")
+private val speed = floatPreferencesKey("speed")
+private val pitch = floatPreferencesKey("pitch")
+private val equalizer = booleanPreferencesKey("equalizer_enabled")
+private const val BAND_PREFIX = "equalizer_hz_"
 
 class PlaybackSettings internal constructor(context: Context, scope: CoroutineScope) {
     private val store = context.playbackStore
@@ -35,6 +60,16 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             hideExplicit = prefs[hideExplicit] ?: false,
             podcasts = prefs[podcasts] ?: false,
             normalize = prefs[normalize] ?: true,
+            sponsorBlock = prefs[sponsorBlock] ?: false,
+            lastFm = prefs[lastFm] ?: false,
+            listenBrainz = prefs[listenBrainz] ?: false,
+            speed = prefs[speed]?.takeIf { it in 0.5f..2f } ?: 1f,
+            pitch = prefs[pitch]?.takeIf { it in 0.5f..2f } ?: 1f,
+            equalizer = prefs[equalizer] ?: false,
+            bandLevels = prefs.asMap().mapNotNull { (key, value) ->
+                if (!key.name.startsWith(BAND_PREFIX) || value !is Int) null
+                else key.name.removePrefix(BAND_PREFIX).toIntOrNull()?.let { it to value }
+            }.toMap(),
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -49,4 +84,18 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun explicit(hidden: Boolean) { store.edit { it[hideExplicit] = hidden } }
     suspend fun podcasts(shown: Boolean) { store.edit { it[podcasts] = shown } }
     suspend fun normalize(enabled: Boolean) { store.edit { it[normalize] = enabled } }
+    suspend fun sponsorBlock(enabled: Boolean) { store.edit { it[sponsorBlock] = enabled } }
+    suspend fun scrobbles(service: ScrobbleService, enabled: Boolean) {
+        val key = when (service) {
+            ScrobbleService.LAST_FM -> lastFm
+            ScrobbleService.LISTEN_BRAINZ -> listenBrainz
+        }
+        store.edit { it[key] = enabled }
+    }
+    suspend fun speed(value: Float) { store.edit { it[speed] = value.coerceIn(0.5f, 2f) } }
+    suspend fun pitch(value: Float) { store.edit { it[pitch] = value.coerceIn(0.5f, 2f) } }
+    suspend fun equalizer(enabled: Boolean) { store.edit { it[equalizer] = enabled } }
+    suspend fun bandLevel(frequencyHz: Int, value: Int) {
+        store.edit { it[intPreferencesKey("$BAND_PREFIX$frequencyHz")] = value }
+    }
 }

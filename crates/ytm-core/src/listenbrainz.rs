@@ -46,13 +46,33 @@ struct State {
     credentials: Option<Arc<dyn SecretStore>>,
 }
 
-static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State { session: None, data_dir: PathBuf::new(), queue: Vec::new(), credentials: None }));
-/// One send at a time, so a queued listen never goes out twice.
-static SENDING: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
+pub struct Client {
+    state: Mutex<State>,
+    sending: tokio::sync::Mutex<()>,
+}
 
-/// Load the saved token and any listens still waiting to be sent.
+static DESKTOP: LazyLock<Client> = LazyLock::new(|| Client {
+    state: Mutex::new(State { session: None, data_dir: PathBuf::new(), queue: Vec::new(), credentials: None }),
+    sending: Default::default(),
+});
+
+/// Load the saved session and pending scrobbles for the desktop client.
 pub fn init(data_dir: &Path, secrets: Arc<dyn SecretStore>) {
-    *STATE.lock().unwrap() = load_state(data_dir, secrets);
+    *DESKTOP.state.lock().unwrap() = load_state(data_dir, secrets);
+}
+
+impl Client {
+    pub fn new(data_dir: &Path, secrets: Arc<dyn SecretStore>) -> Self {
+        Self { state: Mutex::new(load_state(data_dir, secrets)), sending: Default::default() }
+    }
+
+    pub fn user(&self) -> Option<String> {
+        self.state.lock().unwrap().session.as_ref().map(|s| s.name.clone())
+    }
+
+    pub fn sign_out(&self) {
+        disconnect(&mut self.state.lock().unwrap());
+    }
 }
 
 fn load_state(data_dir: &Path, credentials: Arc<dyn SecretStore>) -> State {
@@ -76,11 +96,11 @@ fn load_state(data_dir: &Path, credentials: Arc<dyn SecretStore>) -> State {
 
 /// The connected ListenBrainz user.
 pub fn user() -> Option<String> {
-    STATE.lock().unwrap().session.as_ref().map(|s| s.name.clone())
+    DESKTOP.user()
 }
 
 pub fn sign_out() {
-    disconnect(&mut STATE.lock().unwrap());
+    DESKTOP.sign_out();
 }
 
 fn disconnect(st: &mut State) {
@@ -92,7 +112,7 @@ fn disconnect(st: &mut State) {
     }
 }
 
-/// Save a new login and return its queue. Runs without `STATE` held, since the keyring
+/// Save a new login and return its queue. Runs without the state lock held, since the keyring
 /// can wait on an unlock prompt.
 fn save_session(data_dir: &Path, credentials: &dyn SecretStore, session: &Session) -> anyhow::Result<Vec<Listen>> {
     anyhow::ensure!(!session.name.trim().is_empty() && !session.token.trim().is_empty(), "listenbrainz: incomplete session");
@@ -116,27 +136,38 @@ fn is_current(st: &State, session: &Arc<Session>) -> bool {
 
 /// Check the user token with ListenBrainz and keep it. Returns the account name.
 pub async fn connect(http: &reqwest::Client, token: &str) -> anyhow::Result<String> {
-    let token = token.trim();
-    anyhow::ensure!(!token.is_empty(), translation::text("settings-listenbrainz-token-missing"));
-    let v: Value = http.get(format!("{ROOT}validate-token")).header("Authorization", format!("Token {token}")).timeout(Duration::from_secs(20)).send().await?.json().await?;
-    if !v["valid"].as_bool().unwrap_or(false) {
-        anyhow::bail!(translation::text("settings-listenbrainz-token-refused"));
-    }
-    let name = v["user_name"].as_str().unwrap_or_default().to_owned();
-    let session = Session { name: name.clone(), token: token.to_owned() };
-    let (data_dir, credentials) = {
-        let st = STATE.lock().unwrap();
-        (st.data_dir.clone(), st.credentials.clone())
-    };
-    let queue = save_session(&data_dir, credentials.as_deref().ok_or_else(|| anyhow::anyhow!("scrobble storage is not initialized"))?, &session)?;
-    use_session(&mut STATE.lock().unwrap(), session, queue);
-    log::info!("listenbrainz: connected as {name}");
-    Ok(name)
+    DESKTOP.connect(http, token).await
 }
 
-pub fn now_playing(http: &reqwest::Client, s: &Listen) -> impl Future<Output = ()> + Send + 'static {
-    let (http, s) = (http.clone(), s.clone());
-    now_playing_with(&STATE, move |session| async move { send_now_playing(&http, &s, &session).await })
+pub fn now_playing(http: &reqwest::Client, s: &Listen) -> impl Future<Output = ()> + Send + 'static + use<> {
+    DESKTOP.now_playing(http, s)
+}
+
+impl Client {
+    pub async fn connect(&self, http: &reqwest::Client, token: &str) -> anyhow::Result<String> {
+        let token = token.trim();
+        anyhow::ensure!(!token.is_empty(), translation::text("settings-listenbrainz-token-missing"));
+        let v: Value = http.get(format!("{ROOT}validate-token")).header("Authorization", format!("Token {token}")).timeout(Duration::from_secs(20)).send().await?.json().await?;
+        if !v["valid"].as_bool().unwrap_or(false) {
+            anyhow::bail!(translation::text("settings-listenbrainz-token-refused"));
+        }
+        let name = v["user_name"].as_str().unwrap_or_default().to_owned();
+        let session = Session { name: name.clone(), token: token.to_owned() };
+        let (data_dir, credentials) = {
+            let st = self.state.lock().unwrap();
+            (st.data_dir.clone(), st.credentials.clone())
+        };
+        let queue = save_session(&data_dir, credentials.as_deref().ok_or_else(|| anyhow::anyhow!("scrobble storage is not initialized"))?, &session)?;
+        use_session(&mut self.state.lock().unwrap(), session, queue);
+        log::info!("listenbrainz: connected as {name}");
+        Ok(name)
+    }
+
+    pub fn now_playing<'a>(&'a self, http: &reqwest::Client, s: &Listen) -> impl Future<Output = ()> + Send + use<'a> {
+        let (http, s) = (http.clone(), s.clone());
+        now_playing_with(&self.state, move |session| async move { send_now_playing(&http, &s, &session).await })
+    }
+
 }
 
 fn now_playing_with<F: Future<Output = anyhow::Result<()>> + Send>(state: &Mutex<State>, send: impl FnOnce(Arc<Session>) -> F + Send) -> impl Future<Output = ()> + Send {
@@ -160,12 +191,27 @@ async fn send_now_playing(http: &reqwest::Client, s: &Listen, session: &Session)
 }
 
 /// Submit `l`, along with any earlier listens still waiting.
-pub fn listen(http: &reqwest::Client, l: Listen) -> impl Future<Output = ()> + Send + 'static {
-    let http = http.clone();
-    listen_with(&STATE, &SENDING, l, move |batch, session| {
+pub fn listen(http: &reqwest::Client, l: Listen) -> impl Future<Output = ()> + Send + 'static + use<> {
+    DESKTOP.listen(http, l)
+}
+
+impl Client {
+    pub fn listen<'a>(&'a self, http: &reqwest::Client, l: Listen) -> impl Future<Output = ()> + Send + use<'a> {
         let http = http.clone();
-        async move { submit(&http, &session.token, &listens_body(&batch)).await }
-    })
+        listen_with(&self.state, &self.sending, l, move |batch, session| {
+            let http = http.clone();
+            async move { submit(&http, &session.token, &listens_body(&batch)).await }
+        })
+    }
+
+    pub fn flush<'a>(&'a self, http: &reqwest::Client) -> impl Future<Output = ()> + Send + use<'a> {
+        let http = http.clone();
+        submit_queued(&self.state, &self.sending, None, move |batch, session| {
+            let http = http.clone();
+            async move { submit(&http, &session.token, &listens_body(&batch)).await }
+        })
+    }
+
 }
 
 /// Capture the session now, before the returned future is spawned or waits its turn.
@@ -173,12 +219,21 @@ fn listen_with<F: Future<Output = anyhow::Result<()>> + Send>(
     state: &Mutex<State>,
     sending: &tokio::sync::Mutex<()>,
     l: Listen,
+    send: impl FnMut(Vec<Listen>, Arc<Session>) -> F + Send,
+) -> impl Future<Output = ()> + Send {
+    submit_queued(state, sending, Some(l), send)
+}
+
+fn submit_queued<F: Future<Output = anyhow::Result<()>> + Send>(
+    state: &Mutex<State>,
+    sending: &tokio::sync::Mutex<()>,
+    l: Option<Listen>,
     mut send: impl FnMut(Vec<Listen>, Arc<Session>) -> F + Send,
 ) -> impl Future<Output = ()> + Send {
     let session = state.lock().unwrap().session.clone();
     async move {
         let Some(session) = session else { return };
-        {
+        if let Some(l) = l {
             let mut st = state.lock().unwrap();
             if !is_current(&st, &session) {
                 log::debug!("listenbrainz: ignoring work from a replaced session");

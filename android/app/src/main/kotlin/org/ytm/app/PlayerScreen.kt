@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -91,6 +92,8 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
     val song = state.current
     var queue by remember { mutableStateOf(false) }
     var lyrics by remember { mutableStateOf(false) }
+    var options by remember { mutableStateOf(false) }
+    var controls by remember { mutableStateOf<AudioControls?>(null) }
     if (song == null) {
         TextButton(onClick = close) { Text("Queue empty · Back") }
         return
@@ -118,16 +121,40 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
             PlayerButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", action = close)
             TextButton({ lyrics = true }) { Text("Lyrics") }
             TextButton({ queue = true }) { Text("Queue · ${state.queue.size}") }
+            Box {
+                PlayerButton(Icons.Filled.MoreVert, "Playback options") { options = true }
+                DropdownMenu(options, onDismissRequest = { options = false }) {
+                    DropdownMenuItem(text = { Text("Speed and pitch") }, onClick = {
+                        options = false
+                        controls = AudioControls.SPEED
+                    })
+                    DropdownMenuItem(text = { Text("Equalizer") }, onClick = {
+                        options = false
+                        controls = AudioControls.EQUALIZER
+                    })
+                }
+            }
         } }
         item { Cover(song, Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f)) }
         item { SongLabel(song, Modifier.fillMaxWidth()) }
         item {
             val end = state.duration.coerceAtLeast(1).toFloat()
             val slider = remember(song.mediaId, end) { SliderState(0f, 0, 0f..end) }
+            LaunchedEffect(slider) {
+                snapshotFlow { slider.isDragging }.collect { model.scrub(song.mediaId, it) }
+            }
+            DisposableEffect(song.mediaId) { onDispose { model.scrub(song.mediaId, false) } }
             SideEffect { slider.value = (drag ?: position.toFloat()).coerceIn(0f, end) }
             Slider(state = slider,
-                enabled = state.duration > 0, onValueChange = { drag = it },
-                onValueChangeFinished = { drag?.let { position = it.toLong(); model.seek(position) }; drag = null })
+                enabled = state.duration > 0, onValueChange = {
+                    if (slider.isDragging) model.scrub(song.mediaId, true)
+                    drag = it
+                },
+                onValueChangeFinished = {
+                    drag?.let { position = it.toLong(); model.seek(position) }
+                    drag = null
+                    model.scrub(song.mediaId, false)
+                })
             Text("${time(drag?.toLong() ?: position)} / ${time(state.duration)}")
         }
         item { Row(verticalAlignment = Alignment.CenterVertically) {
@@ -165,6 +192,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) {
             }
         } }
     }
+    controls?.let { PlaybackControls(model, it) { controls = null } }
     if (lyrics) ModalBottomSheet(onDismissRequest = { lyrics = false }) {
         val response by model.lyrics.collectAsStateWithLifecycle()
         LyricsContent(id, response, position) {

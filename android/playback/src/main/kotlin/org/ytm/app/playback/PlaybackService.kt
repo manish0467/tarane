@@ -9,12 +9,19 @@ import androidx.media3.session.MediaSession
 import com.google.common.util.concurrent.Futures
 import kotlinx.coroutines.*
 import org.ytm.app.core.YtmApplication
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import uniffi.ytm_ffi.ScrobbleService
 import kotlin.math.pow
 
 class PlaybackService : MediaLibraryService() {
     private lateinit var session: MediaLibrarySession
     private lateinit var engine: ExoPlayer
+    private lateinit var equalizer: SessionEqualizer
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
@@ -29,6 +36,30 @@ class PlaybackService : MediaLibraryService() {
             .setUseLazyPreparation(true)
             .build()
         val queue = SongQueue(engine, music, scope)
+        equalizer = SessionEqualizer(music)
+        equalizer.bind(engine.audioSessionId)
+        engine.addListener(ListeningSession(engine, music, scope))
+
+        scope.launch {
+            val preferences = music.settings.values.filterNotNull()
+                .map { it.lastFm to it.listenBrainz }.distinctUntilChanged()
+            val changes = combine(music.networkRevision, preferences) { _, _ -> Unit }
+            val periodic = flow {
+                while (currentCoroutineContext().isActive) {
+                    delay(120_000)
+                    emit(Unit)
+                }
+            }
+            merge(changes, periodic).collect {
+                val enabled = ScrobbleService.entries.filter { music.settings.current.scrobbles(it) }
+                if (enabled.isNotEmpty()) quietly("Scrobble retry") {
+                    val client = music.client()
+                    music.refreshScrobbleAccounts()
+                    coroutineScope { enabled.forEach { service -> launch { client.retryScrobbles(service) } } }
+                    music.refreshScrobbleAccounts()
+                }
+            }
+        }
         fun updateVolume() {
             val loudness = if (music.settings.current.normalize) {
                 streams.loudness(engine.currentMediaItem?.videoId.orEmpty())
@@ -39,6 +70,9 @@ class PlaybackService : MediaLibraryService() {
             var previous = music.settings.read().quality
             music.settings.values.filterNotNull().collect { preferences ->
                 updateVolume()
+                val parameters = PlaybackParameters(preferences.speed, preferences.pitch)
+                if (engine.playbackParameters != parameters) engine.playbackParameters = parameters
+                equalizer.apply(preferences)
                 if (preferences.hideExplicit) queue.removeHidden()
                 if (previous != preferences.quality && engine.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING)) {
                     // Recreate the source at the same position with the new format.
@@ -52,6 +86,8 @@ class PlaybackService : MediaLibraryService() {
             private var lastRefreshMs: Long? = null
             private var pending: Job? = null
             private var next: String? = null
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) = equalizer.bind(audioSessionId)
 
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 lastRefreshMs = null
@@ -107,6 +143,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         scope.cancel()
         session.release()
+        equalizer.release()
         engine.release()
         super.onDestroy()
     }
