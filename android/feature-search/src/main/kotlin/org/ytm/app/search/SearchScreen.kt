@@ -116,6 +116,14 @@ private class SearchViewModel(private val music: MusicRepository, private val hi
     private val mutable = MutableStateFlow(SearchState())
     val state = mutable.asStateFlow()
     val recent = history.entries.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** Explore's Moods & genres, for Browse; loaded once. */
+    val moods = MutableStateFlow<LoadState<List<uniffi.ytm_ffi.MoodGroup>>?>(null)
+
+    fun loadMoods() {
+        if (moods.value is LoadState.Ready || moods.value == LoadState.Loading) return
+        moods.value = LoadState.Loading
+        viewModelScope.launch { moods.value = load { music.client().moods() } }
+    }
     private var request: Job? = null
 
     init {
@@ -170,11 +178,18 @@ private class SearchViewModel(private val music: MusicRepository, private val hi
 }
 
 @Composable
-fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, recognize: () -> Unit) {
+fun SearchScreen(
+    music: MusicRepository,
+    onTarget: (Target) -> Unit,
+    recognize: () -> Unit,
+    openBrowse: (BrowseDestination) -> Unit = {},
+) {
     val context = LocalContext.current
     val model = viewModel { SearchViewModel(music, SearchHistory(context)) }
     val state by model.state.collectAsStateWithLifecycle()
     val recent by model.recent.collectAsStateWithLifecycle()
+    val moods by model.moods.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { model.loadMoods() }
     val keyboard = LocalSoftwareKeyboardController.current
     val glass = LocalGlass.current
     val focus = remember { FocusRequester() }
@@ -264,14 +279,7 @@ fun SearchScreen(music: MusicRepository, onTarget: (Target) -> Unit, recognize: 
                             }
                         }
                     }
-                    item { SectionHeader("Browse") }
-                    // Quick searches as colour tiles, two to a row.
-                    items(Browse.chunked(2)) { pair ->
-                        Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            pair.forEach { (label, hue) -> BrowseTile(label, hue, Modifier.weight(1f)) { submit(label) } }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
+                    browse(moods, openBrowse) { model.loadMoods() }
                 }
             }
         }
@@ -359,27 +367,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
         }
     }
     if (!any) item { MessageRow("No results for “${found.query}”.") }
-}
-
-/** Quick searches offered on an empty search page, each with a hue for its tile. */
-private val Browse = listOf(
-    "Bollywood" to 350f, "Chill" to 200f, "Workout" to 18f, "Party" to 300f,
-    "Romance" to 335f, "Focus" to 160f, "Hip-hop" to 45f, "Sleep" to 240f,
-)
-
-@Composable
-private fun BrowseTile(label: String, hue: Float, modifier: Modifier, open: () -> Unit) {
-    val a = Color.hsv(hue, 0.75f, 0.85f)
-    val b = Color.hsv((hue + 35f) % 360f, 0.85f, 0.45f)
-    Box(
-        modifier.height(84.dp).clip(Shapes.card)
-            .background(Brush.linearGradient(listOf(a, b)))
-            .pressable(onClick = open)
-            .padding(14.dp),
-        contentAlignment = Alignment.BottomStart,
-    ) {
-        Text(label, style = MaterialTheme.typography.titleMedium, color = Color.White)
-    }
 }
 
 /** A card in the filtered grid: the cover filling the column, the title under it. */

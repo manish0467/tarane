@@ -5,6 +5,8 @@
 //! join handle. Dropping the export future requests cancellation of that task.
 
 mod account;
+mod browse;
+pub use browse::{Charts, Mood, MoodGroup, MoodPage};
 mod downloads;
 pub use downloads::{DownloadInfo, DownloadProgress};
 mod integrations;

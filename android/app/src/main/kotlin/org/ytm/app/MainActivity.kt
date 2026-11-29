@@ -94,6 +94,8 @@ import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.YtmApplication
 import org.ytm.app.home.HomeScreen
 import org.ytm.app.search.SearchScreen
+import org.ytm.app.search.BrowseScreen
+import org.ytm.app.search.BrowseDestination
 import uniffi.ytm_ffi.Target
 
 class MainActivity : ComponentActivity() {
@@ -236,7 +238,25 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
                             CompositionLocalProvider(LocalCoverAnimation provides this) { PlayerScreen(model) { nav.popBackStack() } }
                         }
                         composable(Tab.HOME.route) { HomeScreen(music, ::target) { AccountButton(music) { nav.navigate("settings") } } }
-                        composable(Tab.SEARCH.route) { SearchScreen(music, ::target) { nav.navigate("recognize") } }
+                        composable(Tab.SEARCH.route) {
+                            SearchScreen(music, ::target, { nav.navigate("recognize") }) { destination ->
+                                nav.navigate(when (destination) {
+                                    BrowseDestination.Charts -> "browse/charts"
+                                    BrowseDestination.NewReleases -> "browse/new"
+                                    is BrowseDestination.Category -> "browse/mood/${Uri.encode(destination.params)}/${Uri.encode(destination.title)}"
+                                })
+                            }
+                        }
+                        composable("browse/charts") { BrowseScreen(music, BrowseDestination.Charts, ::target) { nav.popBackStack() } }
+                        composable("browse/new") { BrowseScreen(music, BrowseDestination.NewReleases, ::target) { nav.popBackStack() } }
+                        composable(
+                            "browse/mood/{params}/{title}",
+                            arguments = listOf(navArgument("params") { type = NavType.StringType }, navArgument("title") { type = NavType.StringType }),
+                        ) { entry ->
+                            val params = requireNotNull(entry.arguments?.getString("params"))
+                            val title = entry.arguments?.getString("title").orEmpty()
+                            BrowseScreen(music, BrowseDestination.Category(params, title), ::target) { nav.popBackStack() }
+                        }
                         composable(Tab.LIBRARY.route) {
                             LibraryScreen(music, ::target, { nav.navigate("downloads") }, { nav.navigate("spotify-transfer") }) {
                                 AccountButton(music) { nav.navigate("settings") }
