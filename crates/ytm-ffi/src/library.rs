@@ -194,16 +194,36 @@ impl YtmClient {
         video_ids: Vec<String>,
     ) -> Result<String, YtmError> {
         run(async move {
-            if title
-                .trim_matches(|c: char| c.is_whitespace() || matches!(c, '<' | '>'))
-                .is_empty()
-            {
-                return Err(YtmError::InvalidArgument);
-            }
+            require_playlist_title(&title)?;
             video_ids.iter().try_for_each(|id| require_text(id))?;
             let _change = self.account_changes.write().await;
             self.require_account()?;
             self.finish(ytm::create_playlist_with(&self.api, &title, &video_ids).await)
+        })
+        .await
+    }
+
+    pub async fn rename_playlist(
+        self: Arc<Self>,
+        id: String,
+        title: String,
+    ) -> Result<(), YtmError> {
+        run(async move {
+            require_text(&id)?;
+            require_playlist_title(&title)?;
+            let _change = self.account_changes.write().await;
+            self.require_account()?;
+            self.finish(ytm::rename_playlist(&self.api, &id, title.trim()).await)
+        })
+        .await
+    }
+
+    pub async fn delete_playlist(self: Arc<Self>, id: String) -> Result<(), YtmError> {
+        run(async move {
+            require_text(&id)?;
+            let _change = self.account_changes.write().await;
+            self.require_account()?;
+            self.finish(ytm::delete_playlist(&self.api, &id).await)
         })
         .await
     }
@@ -339,6 +359,10 @@ impl YtmClient {
             })
             .collect()
     }
+}
+
+fn require_playlist_title(title: &str) -> Result<(), YtmError> {
+    require_text(title.trim_matches(|c: char| c.is_whitespace() || matches!(c, '<' | '>')))
 }
 
 /// The "Episodes for later" system playlist is shown only when it has episodes.
