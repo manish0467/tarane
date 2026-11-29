@@ -54,6 +54,10 @@ android {
             signingConfig = signingConfigs.getByName(if (hasReleaseKey) "distribution" else "debug")
         }
     }
+    packaging {
+        // JNA also ships ABIs for which the Rust bridge has no library.
+        jniLibs.excludes.addAll(listOf("lib/armeabi/**", "lib/mips/**", "lib/mips64/**", "lib/x86/**"))
+    }
     splits {
         abi {
             isEnable = true
