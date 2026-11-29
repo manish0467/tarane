@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -74,16 +75,36 @@ fun Throwable.readableMessage(): String = when (this) {
 }
 
 @Composable
-fun ScreenHeading(title: String, subtitle: String? = null) {
-    Column(
-        Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, top = 18.dp, bottom = Dimens.gap),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+fun ScreenHeading(title: String, subtitle: String? = null, action: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter - 4.dp, top = 18.dp, bottom = Dimens.gap),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.headlineLarge)
-        if (!subtitle.isNullOrBlank()) {
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineLarge)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        action?.invoke()
+    }
+}
+
+/**
+ * Calls [load] when the list is within [ahead] items of its end, so the next page
+ * arrives before the user reaches the bottom. [enabled] is false while a page is
+ * loading, after an error (so a failure isn't retried in a loop) or with nothing more.
+ */
+@Composable
+fun LoadMoreWhenNearEnd(list: LazyListState, enabled: Boolean, ahead: Int = 4, load: () -> Unit) {
+    val near by remember(list) {
+        derivedStateOf {
+            val info = list.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
+            last >= info.totalItemsCount - 1 - ahead
         }
     }
+    LaunchedEffect(near, enabled) { if (near && enabled) load() }
 }
 
 @Composable

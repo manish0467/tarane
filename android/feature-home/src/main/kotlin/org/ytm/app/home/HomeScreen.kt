@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -21,6 +20,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.ytm.app.core.CardShelf
+import org.ytm.app.core.LoadMoreWhenNearEnd
+import androidx.compose.foundation.lazy.rememberLazyListState
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.LoadingRow
@@ -85,12 +86,15 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
 }
 
 @Composable
-fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
+fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction: (@Composable () -> Unit)? = null) {
     val model = viewModel { HomeViewModel(music) }
     val hideExplicit = LocalHideExplicit.current
     val state by model.state.collectAsStateWithLifecycle()
-    LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-        item { ScreenHeading("Home") }
+    val list = rememberLazyListState()
+    val loaded = (state.content as? LoadState.Ready)?.value
+    LoadMoreWhenNearEnd(list, enabled = loaded?.continuation != null && !state.paging && state.pageError == null, load = model::more)
+    LazyColumn(state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
+        item { ScreenHeading("Home", action = headerAction) }
         when (val result = state.content) {
             LoadState.Loading -> item { LoadingRow() }
             is LoadState.Failed -> item { MessageRow(result.message) { model.refresh() } }
@@ -122,9 +126,7 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
                 }
                 if (state.paging) item { LoadingRow() }
                 else if (state.pageError != null) item { MessageRow(state.pageError.orEmpty(), model::more) }
-                else if (page.continuation != null) item {
-                    TextButton(onClick = model::more, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Load more") }
-                }
+
             }
         }
     }

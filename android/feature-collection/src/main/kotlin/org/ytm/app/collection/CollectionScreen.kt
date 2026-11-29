@@ -23,6 +23,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import org.ytm.app.core.Corners
 import org.ytm.app.core.Dimens
+import org.ytm.app.core.LoadMoreWhenNearEnd
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
@@ -191,7 +193,9 @@ fun CollectionScreen(
     val actions = LocalSongActions.current
     val requestNotifications = LocalDownloadNotificationPermission.current
     val state by model.state.collectAsStateWithLifecycle()
-    LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+    val list = rememberLazyListState()
+    LoadMoreWhenNearEnd(list, enabled = state.hasMore && !state.paging && state.pageError == null, load = model::more)
+    LazyColumn(state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
         when (val result = state.content) {
             LoadState.Loading -> item { LoadingRow() }
             is LoadState.Failed -> item { MessageRow(result.message, model::refresh) }
@@ -265,9 +269,7 @@ fun CollectionScreen(
                 }
                 if (state.paging) item { LoadingRow() }
                 else if (state.pageError != null) item { MessageRow(state.pageError.orEmpty(), model::more) }
-                else if (state.hasMore) item {
-                    TextButton(onClick = model::more, modifier = Modifier.padding(start = Dimens.gap)) { Text("Load more") }
-                }
+
             }
         }
     }
