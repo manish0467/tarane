@@ -38,6 +38,16 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import org.ytm.app.core.glassSurface
+import org.ytm.app.core.pressable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -150,6 +160,7 @@ private enum class Tab(val route: String, val title: String) {
     HOME("home", "Home"),
     SEARCH("search", "Search"),
     LIBRARY("library", "Library"),
+    DOWNLOADS("downloads", "Downloads"),
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -226,6 +237,7 @@ private fun App(
         LocalDownloadNotificationPermission provides requestNotifications,
     ) {
         val haze = rememberHazeState()
+        val online by music.isOnline.collectAsStateWithLifecycle()
         val density = LocalDensity.current
         var bars by remember { mutableStateOf(0.dp) }
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -235,6 +247,7 @@ private fun App(
                 TabItem(Tab.HOME.route, Tab.HOME.title, Icons.Outlined.Home, Icons.Filled.Home),
                 TabItem(Tab.SEARCH.route, Tab.SEARCH.title, Icons.Outlined.Search, Icons.Filled.Search),
                 TabItem(Tab.LIBRARY.route, Tab.LIBRARY.title, Icons.Outlined.LibraryMusic, Icons.Filled.LibraryMusic),
+                TabItem(Tab.DOWNLOADS.route, Tab.DOWNLOADS.title, Icons.Outlined.DownloadForOffline, Icons.Filled.DownloadForOffline),
             )
         }
         SharedTransitionLayout(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -250,7 +263,9 @@ private fun App(
                     Box(Modifier.fillMaxSize().padding(LocalChromePadding.current)) { content() }
                 Box(Modifier.fillMaxSize().hazeSource(haze)) {
                     NavHost(nav, startDestination = Tab.HOME.route) {
-                        composable("downloads") { Inset { DownloadsScreen(music, downloads, model) { nav.popBackStack() } } }
+                        composable(Tab.DOWNLOADS.route) { DownloadsScreen(music, downloads, model) { nav.navigate("smart-offline") } }
+                        composable("smart-offline") { SmartOfflineScreen(music, model) { nav.popBackStack() } }
+                        composable("replay") { ReplayScreen(music, model) { nav.popBackStack() } }
                         composable(
                             "playing",
                             // The player rises from the mini player and sinks back into it.
@@ -286,7 +301,7 @@ private fun App(
                             BrowseScreen(music, BrowseDestination.Category(params, title), ::target) { nav.popBackStack() }
                         }
                         composable(Tab.LIBRARY.route) {
-                            LibraryScreen(music, ::target, { nav.navigate("downloads") }, { nav.navigate("spotify-transfer") },
+                            LibraryScreen(music, ::target, { nav.navigate("replay") }, { nav.navigate("spotify-transfer") },
                                 { list -> nav.navigate("tracks/${list.name}") }) {
                                 AccountButton(music) { nav.navigate("settings") }
                             }
@@ -320,6 +335,16 @@ private fun App(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SnackbarHost(snackbars)
+                        // No connection: say so, and point at what still plays.
+                        if (!online) Row(
+                            Modifier.height(40.dp).glassSurface(CircleShape, tint = Color(0xFFFFB347))
+                                .pressable { nav.navigate(Tab.DOWNLOADS.route) { launchSingleTop = true } }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Filled.CloudOff, null, Modifier.size(18.dp), tint = Color(0xFFFFB347))
+                            Text("Offline · your downloads still play", style = MaterialTheme.typography.labelLarge)
+                        }
                         MiniPlayer(model) { nav.navigate("playing") { launchSingleTop = true } }
                         FloatingTabBar(tabs, selected) { tab ->
                             if (route != tab.route) nav.navigate(tab.route) {

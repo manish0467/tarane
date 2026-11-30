@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.DownloadDone
@@ -123,7 +124,7 @@ fun LibraryScreen(
             Column(Modifier.padding(horizontal = Dimens.gutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ShortcutTile("Liked songs", Icons.Filled.Favorite, 345f, Modifier.weight(1f)) { onTarget(Target.Playlist(LIKED_MUSIC)) }
-                    ShortcutTile("Downloads", Icons.Filled.DownloadDone, 150f, Modifier.weight(1f), openDownloads)
+                    ShortcutTile("Replay", Icons.Filled.Insights, 150f, Modifier.weight(1f), openDownloads)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ShortcutTile("History", Icons.Filled.History, 30f, Modifier.weight(1f)) { openList(TrackList.HISTORY) }
