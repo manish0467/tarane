@@ -1,13 +1,37 @@
 package org.ytm.app.home
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import org.ytm.app.core.Dimens
+import org.ytm.app.core.LocalChromePadding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
+import org.ytm.app.core.GlassChip
+import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.QuickPicksGrid
+import org.ytm.app.core.SkeletonRows
+import org.ytm.app.core.SkeletonShelf
+import org.ytm.app.core.grain
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -21,15 +45,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.ytm.app.core.CardShelf
+import org.ytm.app.core.chromePadding
+import org.ytm.app.core.LoadMoreWhenNearEnd
+import androidx.compose.foundation.lazy.rememberLazyListState
 import org.ytm.app.core.LoadState
-import org.ytm.app.core.LoadingRow
 import org.ytm.app.core.MessageRow
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
-import org.ytm.app.core.SectionTitle
 import org.ytm.app.core.LocalHideExplicit
 import org.ytm.app.core.visibleSongIndices
-import org.ytm.app.core.TrackRow
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.HomePage
 import uniffi.ytm_ffi.ShelfKind
@@ -46,6 +70,8 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
     val state = mutable.asStateFlow()
     private var request: Job? = null
     private var filter: String? = null
+    /** Recently played songs for "Jump back in"; empty when signed out or unavailable. */
+    val recent = MutableStateFlow<List<uniffi.ytm_ffi.Track>>(emptyList())
 
     init {
         viewModelScope.launch {
@@ -60,6 +86,11 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
         request = viewModelScope.launch {
             mutable.value = HomeState(content = load { music.client().home(params) })
         }
+        // Only on the unfiltered feed: a mood chip asks for that mood, not for what you played.
+        if (params == null) viewModelScope.launch {
+            recent.value = (load { music.client().history() } as? LoadState.Ready)?.value
+                .orEmpty().distinctBy { it.id }.take(12)
+        } else recent.value = emptyList()
     }
 
     fun more() {
@@ -83,48 +114,95 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
     }
 }
 
+/** "Good morning" and so on, by the phone's clock. */
+private fun greeting(): String = when (java.time.LocalTime.now().hour) {
+    in 5..11 -> "Good morning"
+    in 12..16 -> "Good afternoon"
+    in 17..21 -> "Good evening"
+    else -> "Good night"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit) {
+fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction: (@Composable () -> Unit)? = null) {
     val model = viewModel { HomeViewModel(music) }
     val hideExplicit = LocalHideExplicit.current
     val state by model.state.collectAsStateWithLifecycle()
-    LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-        item { ScreenHeading("Home") }
-        when (val result = state.content) {
-            LoadState.Loading -> item { LoadingRow() }
-            is LoadState.Failed -> item { MessageRow(result.message) { model.refresh() } }
-            is LoadState.Ready -> {
-                val page = result.value
-                if (page.chips.isNotEmpty()) item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp)) {
-                        items(page.chips) { chip ->
-                            FilterChip(
-                                selected = chip.selected,
-                                onClick = { model.refresh(chip.params) },
-                                label = { Text(chip.title) },
-                                modifier = Modifier.padding(end = 8.dp),
-                            )
+    val glass = LocalGlass.current
+    val list = rememberLazyListState()
+    val loaded = (state.content as? LoadState.Ready)?.value
+    val recent by model.recent.collectAsStateWithLifecycle()
+    val pull = rememberPullToRefreshState()
+    val top = LocalChromePadding.current.calculateTopPadding()
+    LoadMoreWhenNearEnd(list, enabled = loaded?.continuation != null && !state.paging && state.pageError == null, load = model::more)
+    Box(Modifier.fillMaxSize()) {
+        // The website's hero glow, in the playing song's colour, scrolling away with the page.
+        Box(
+            Modifier.fillMaxWidth().height(460.dp)
+                .graphicsLayer {
+                    val first = list.firstVisibleItemIndex == 0
+                    translationY = if (first) -list.firstVisibleItemScrollOffset.toFloat() else -size.height
+                }
+                // Drawn offscreen so the fade below can cut the glow's alpha, not paint over it.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawRect(Brush.radialGradient(
+                        listOf(glass.glow.copy(alpha = if (glass.dark) 0.30f else 0.20f), Color.Transparent),
+                        center = Offset(size.width * 0.1f, 0f), radius = size.width * 0.85f,
+                    ))
+                    drawRect(Brush.radialGradient(
+                        listOf(glass.glow.copy(alpha = if (glass.dark) 0.14f else 0.10f), Color.Transparent),
+                        center = Offset(size.width * 0.95f, size.height * 0.15f), radius = size.width * 0.6f,
+                    ))
+                    // Fade to nothing well before the box ends, so the glow never shows an edge.
+                    drawRect(Brush.verticalGradient(0f to Color.Black, 0.55f to Color.Black, 1f to Color.Transparent),
+                        blendMode = BlendMode.DstIn)
+                }
+                .grain(0.12f),
+        )
+        PullToRefreshBox(
+            isRefreshing = state.content == LoadState.Loading,
+            onRefresh = { model.refresh() },
+            state = pull,
+            indicator = {
+                PullToRefreshDefaults.Indicator(pull, state.content == LoadState.Loading,
+                    Modifier.align(Alignment.TopCenter).padding(top = top))
+            },
+        ) {
+        LazyColumn(state = list, contentPadding = chromePadding()) {
+            item { ScreenHeading(greeting(), action = headerAction) }
+            when (val result = state.content) {
+                LoadState.Loading -> item { Column { SkeletonRows(4); SkeletonShelf(); SkeletonShelf() } }
+                is LoadState.Failed -> item { MessageRow(result.message) { model.refresh() } }
+                is LoadState.Ready -> {
+                    val page = result.value
+                    if (page.chips.isNotEmpty()) item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = Dimens.gutter),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(page.chips) { chip ->
+                                GlassChip(chip.title, chip.selected) { model.refresh(chip.params) }
+                            }
                         }
                     }
-                }
-                if (page.shelves.isEmpty()) item { MessageRow("No music to show here yet.") }
-                page.shelves.forEach { shelf ->
-                    when (val kind = shelf.kind) {
-                        is ShelfKind.Cards -> if (kind.cards.isNotEmpty()) item {
-                            CardShelf(shelf.title, kind.cards, onTarget)
-                        }
-                        is ShelfKind.Songs -> if (kind.tracks.visibleSongIndices(hideExplicit).isNotEmpty()) {
-                            item { SectionTitle(shelf.title) }
-                            items(kind.tracks.visibleSongIndices(hideExplicit)) { index -> TrackRow(kind.tracks, index) }
+                    if (recent.size >= 4) item { QuickPicksGrid("Jump back in", recent, rows = 2) }
+                    if (page.shelves.isEmpty()) item { MessageRow("No music to show here yet.") }
+                    page.shelves.forEach { shelf ->
+                        when (val kind = shelf.kind) {
+                            is ShelfKind.Cards -> if (kind.cards.isNotEmpty()) item {
+                                CardShelf(shelf.title, kind.cards, onTarget)
+                            }
+                            is ShelfKind.Songs -> if (kind.tracks.visibleSongIndices(hideExplicit).isNotEmpty()) item {
+                                QuickPicksGrid(shelf.title, kind.tracks)
+                            }
                         }
                     }
-                }
-                if (state.paging) item { LoadingRow() }
-                else if (state.pageError != null) item { MessageRow(state.pageError.orEmpty(), model::more) }
-                else if (page.continuation != null) item {
-                    TextButton(onClick = model::more, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Load more") }
+                    if (state.paging) item { SkeletonShelf() }
+                    else if (state.pageError != null) item { MessageRow(state.pageError.orEmpty(), model::more) }
                 }
             }
+        }
         }
     }
 }

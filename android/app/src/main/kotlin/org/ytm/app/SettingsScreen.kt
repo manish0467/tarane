@@ -23,6 +23,29 @@ import org.ytm.app.core.LoadState
 import org.ytm.app.core.LoadingRow
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
+import org.ytm.app.account.AccountSection
+import org.ytm.app.core.Dimens
+import org.ytm.app.core.SKIP_CHOICES
+import org.ytm.app.search.clearSearchHistory
+import coil.imageLoader
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.graphics.Color
+import org.ytm.app.core.GlassIconButton
+import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.PillSegmentedControl
+import org.ytm.app.core.Shapes
+import org.ytm.app.core.glassFill
+import org.ytm.app.core.ThemeMode
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.StreamQuality
 
@@ -31,7 +54,7 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
     val values by music.settings.values.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
-    var signingOut by remember { mutableStateOf(false) }
+    var licences by remember { mutableStateOf(false) }
 
     fun change(action: suspend () -> Unit) {
         scope.launch {
@@ -45,48 +68,188 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
         else message = "Storage access is required to share downloads on this Android version."
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        TextButton(onClick = close) { Text("Back") }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        GlassIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = close)
         ScreenHeading("Settings")
+        AccountSection(music)
         val settings = values
         if (settings == null) {
             LoadingRow()
         } else {
-            SettingSwitch("Wi-Fi only downloads", settings.wifiDownloads) { change { music.settings.wifiDownloads(it) } }
-            SettingSwitch("Save downloads to shared music", settings.sharedDownloads) { enabled ->
-                val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
-                if (enabled && Build.VERSION.SDK_INT < 29 &&
-                    ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
-                    sharedAccess.launch(permission)
-                } else change { music.settings.sharedDownloads(enabled) }
+            SettingsGroup("Appearance") {
+                Text("Theme", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 10.dp),
+                    style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.ink)
+                val modes = listOf(ThemeMode.SYSTEM to "System", ThemeMode.DARK to "Dark", ThemeMode.LIGHT to "Light")
+                PillSegmentedControl(modes.map { it.second }, modes.indexOfFirst { it.first == settings.theme }.coerceAtLeast(0),
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { change { music.settings.theme(modes[it].first) } }
+                SettingSwitch("Colours from album art", settings.coverColors, subtitle = "Tint the app with the playing song's cover") {
+                    change { music.settings.coverColors(it) }
+                }
+                SettingSwitch("Reduce motion", settings.reduceMotion, subtitle = "Keep the player backdrop and placeholders still") {
+                    change { music.settings.reduceMotion(it) }
+                }
             }
-            SettingSwitch("High stream quality", settings.quality == StreamQuality.HIGH) { change { music.settings.quality(it) } }
-            SettingSwitch("Hide explicit songs", settings.hideExplicit) { change { music.settings.explicit(it) } }
-            SettingSwitch("Show podcasts", settings.podcasts) { change { music.settings.podcasts(it) } }
-            SettingSwitch("Volume normalization", settings.normalize) { change { music.settings.normalize(it) } }
-            SettingSwitch("Skip SponsorBlock segments", settings.sponsorBlock) { change { music.settings.sponsorBlock(it) } }
-            ScrobbleSettings(music, settings)
-        }
-        TextButton(enabled = !signingOut, onClick = {
-            signingOut = true
-            scope.launch {
-                try {
-                    message = when (val result = load { music.signOut() }) {
-                        is LoadState.Ready -> "Signed out."
-                        is LoadState.Failed -> result.message
-                        LoadState.Loading -> null
+            SettingsGroup("Skip buttons") {
+                // The notification, lock screen and player jump back or forward by these.
+                val labels = SKIP_CHOICES.map { "${it}s" }
+                Text("Skip back", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.ink)
+                PillSegmentedControl(labels, SKIP_CHOICES.indexOf(settings.skipBackSeconds).coerceAtLeast(0),
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { change { music.settings.skipBack(SKIP_CHOICES[it]) } }
+                Text("Skip forward", Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.ink)
+                PillSegmentedControl(labels, SKIP_CHOICES.indexOf(settings.skipForwardSeconds).coerceAtLeast(0),
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { change { music.settings.skipForward(SKIP_CHOICES[it]) } }
+            }
+            SettingsGroup("Playback") {
+                SettingSwitch("High quality on Wi-Fi", settings.quality == StreamQuality.HIGH) { change { music.settings.quality(it) } }
+                SettingSwitch("High quality on mobile data", settings.mobileQuality == StreamQuality.HIGH,
+                    subtitle = "Uses more data; standard is lighter on your plan") { change { music.settings.mobileQuality(it) } }
+                SettingSwitch("Skip silence", settings.skipSilence, subtitle = "Trim quiet gaps, handy for podcasts") {
+                    change { music.settings.skipSilence(it) }
+                }
+                SettingSwitch("Volume normalization", settings.normalize) { change { music.settings.normalize(it) } }
+                SettingSwitch("Skip SponsorBlock segments", settings.sponsorBlock) { change { music.settings.sponsorBlock(it) } }
+            }
+            SettingsGroup("Browsing") {
+                SettingSwitch("Hide explicit songs", settings.hideExplicit) { change { music.settings.explicit(it) } }
+                SettingSwitch("Show podcasts", settings.podcasts) { change { music.settings.podcasts(it) } }
+            }
+            SettingsGroup("Downloads") {
+                StorageLimitSetting(music, settings.storageLimitMb)
+                SettingSwitch("Wi-Fi only downloads", settings.wifiDownloads) { change { music.settings.wifiDownloads(it) } }
+                SettingSwitch("Save downloads to shared music", settings.sharedDownloads, subtitle = "Visible to other music apps") { enabled ->
+                    val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    if (enabled && Build.VERSION.SDK_INT < 29 &&
+                        ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
+                        sharedAccess.launch(permission)
+                    } else change { music.settings.sharedDownloads(enabled) }
+                }
+            }
+            SettingsGroup("Scrobbling") { ScrobbleSettings(music, settings) }
+            SettingsGroup("Storage") {
+                SettingAction("Clear search history", "Forget the searches kept on this phone") {
+                    change { clearSearchHistory(context); message = "Search history cleared." }
+                }
+                SettingAction("Clear image cache", "Covers download again as you browse") {
+                    change {
+                        @OptIn(coil.annotation.ExperimentalCoilApi::class)
+                        context.imageLoader.let { loader -> loader.memoryCache?.clear(); loader.diskCache?.clear() }
+                        message = "Image cache cleared."
                     }
-                } finally { signingOut = false }
+                }
             }
-        }, modifier = Modifier.padding(horizontal = 20.dp)) { Text("Sign out") }
-        message?.let { Text(it, Modifier.padding(horizontal = 20.dp)) }
+            SettingsGroup("About") {
+                val version = remember(context) {
+                    runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+                }
+                SettingAction("ytm-rs for Android", "Version $version · GPL-3.0") {}
+                SettingAction("Licences", "Inter typeface: SIL Open Font License 1.1") { licences = true }
+            }
+        }
+        message?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = LocalGlass.current.inkDim) }
+    }
+    if (licences) {
+        val context = LocalContext.current
+        val text = remember { runCatching { context.assets.open("licenses/Inter-OFL.txt").bufferedReader().readText() }.getOrDefault("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { licences = false },
+            title = { Text("Licences") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("ytm-rs is free software under the GNU General Public License v3.0. " +
+                        "Parts of the player's design follow BitChord (GPL-3.0).\n\nInter", style = MaterialTheme.typography.bodyMedium)
+                    Text(text, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { licences = false }) { Text("Close") } },
+        )
     }
 }
 
+/** A titled glass card holding related settings. */
 @Composable
-internal fun SettingSwitch(title: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f))
-        Switch(checked, change, enabled = enabled, modifier = Modifier.semantics { contentDescription = title })
+internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(title.uppercase(), Modifier.padding(start = Dimens.gutter + 4.dp, top = 22.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.labelMedium, color = LocalGlass.current.inkFaint)
+    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter).glassFill(Shapes.card).padding(vertical = 4.dp), content = content)
+}
+
+@Composable
+internal fun SettingSwitch(title: String, checked: Boolean, enabled: Boolean = true, subtitle: String? = null, change: (Boolean) -> Unit) {
+    val glass = LocalGlass.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = glass.ink)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = glass.inkDim) }
+        }
+        Switch(checked, change, enabled = enabled, modifier = Modifier.semantics { contentDescription = title },
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = glass.glow, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
+                uncheckedTrackColor = glass.fillStrong, uncheckedThumbColor = glass.inkDim, uncheckedBorderColor = glass.hairlineStrong,
+            ))
+    }
+}
+
+/** A settings row that does something when tapped. */
+@Composable
+internal fun SettingAction(title: String, subtitle: String? = null, action: () -> Unit) {
+    val glass = LocalGlass.current
+    Column(Modifier.fillMaxWidth().clickable(onClick = action).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = glass.ink)
+        subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = glass.inkDim) }
+    }
+}
+
+/**
+ * The download limit: how much the downloads use, and the most they may take, which can
+ * be anything up to what the phone has room for while keeping its safety reserve free.
+ */
+@Composable
+private fun StorageLimitSetting(music: org.ytm.app.core.MusicRepository, limitMb: Int) {
+    val glass = LocalGlass.current
+    val scope = rememberCoroutineScope()
+    val rows by music.downloads.rows.collectAsStateWithLifecycle(initialValue = emptyList())
+    val used = rows.filter { it.status == org.ytm.app.core.DownloadStatus.DONE }.sumOf { it.total ?: it.completed }
+    val free = remember(rows) { music.downloads.freeBytes() }
+    // The most it can be: what's downloaded plus what's free, less the 500 MB the phone keeps.
+    val maxMb = ((used + free - 500L * 1024 * 1024) / (1024L * 1024)).coerceAtLeast(100).toInt()
+    var text by remember(limitMb) { mutableStateOf("%.1f".format(limitMb / 1024.0)) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text("Download limit", style = MaterialTheme.typography.bodyLarge, color = glass.ink)
+        Text("%.2f GB used of %.1f GB · %.1f GB free on the phone".format(used / 1073741824.0, limitMb / 1024.0, free / 1073741824.0),
+            style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { (used.toFloat() / (limitMb * 1048576f)).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            color = if (used > limitMb * 1048576L * 0.9) Color(0xFFFFB347) else glass.glow,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.filter { c -> c.isDigit() || c == '.' }.take(6); error = null },
+                label = { Text("GB") },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = {
+                val mb = text.toDoubleOrNull()?.times(1024)?.toInt()
+                error = when {
+                    mb == null || mb < 100 -> "Enter at least 0.1 GB"
+                    mb > maxMb -> "This phone has room for up to %.1f GB".format(maxMb / 1024.0)
+                    else -> { scope.launch { music.settings.storageLimitMb(mb) }; null }
+                }
+            }) { Text("Set") }
+        }
+        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF6B6B)) }
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(1, 2, 5, 10).filter { it * 1024 <= maxMb }.forEach { gb ->
+                org.ytm.app.core.GlassChip("$gb GB", limitMb == gb * 1024) { scope.launch { music.settings.storageLimitMb(gb * 1024) } }
+            }
+        }
+        Text("Downloads stop at the limit, and always leave 500 MB free on the phone. Smart Offline fits its mix inside it.",
+            style = MaterialTheme.typography.bodySmall, color = glass.inkFaint, modifier = Modifier.padding(top = 8.dp))
     }
 }

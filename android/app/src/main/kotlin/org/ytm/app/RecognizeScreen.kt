@@ -1,5 +1,11 @@
 package org.ytm.app
 
+import org.ytm.app.core.GlassIconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import android.Manifest
 import android.annotation.SuppressLint
 import android.media.AudioFormat
@@ -10,8 +16,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.*
 import org.ytm.app.core.MusicRepository
@@ -55,7 +59,7 @@ internal fun RecognizeScreen(music: MusicRepository, songs: SongActions, close: 
     }
 
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(close) { Text("Back") }
+        GlassIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.padding(start = 12.dp, top = 4.dp), onClick = close)
         Text("Recognize song", style = MaterialTheme.typography.headlineSmall)
         if (status.isNotEmpty()) Text(status)
         if (capture != null) {

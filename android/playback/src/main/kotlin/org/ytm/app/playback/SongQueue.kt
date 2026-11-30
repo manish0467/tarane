@@ -37,6 +37,9 @@ fun Track.asMediaItem(playlist: String? = null, radio: Boolean = false): MediaIt
         .setUri("ytm://song/$id").build()
 }
 
+/** The song a queue item stands for, as the FFI's record (for radio, sharing, menus). */
+fun MediaItem.toTrack(): Track = jamTrack()
+
 internal fun MediaItem.jamTrack(): Track {
     val info = mediaMetadata
     val extras = info.extras

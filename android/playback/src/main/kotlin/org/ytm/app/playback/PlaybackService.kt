@@ -12,6 +12,10 @@ import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.CommandButton
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import android.os.Bundle
 import com.google.common.util.concurrent.Futures
 import kotlinx.coroutines.*
 import org.ytm.app.core.YtmApplication
@@ -93,6 +97,8 @@ class PlaybackService : MediaLibraryService() {
         jam = JamSession(engine, queue, music, scope, ::roomChanged)
         JamControls.session = jam
         engine.addListener(jam)
+        SleepTimer.player = engine
+        engine.addListener(SleepTimer.listener)
         equalizer = SessionEqualizer(music)
         equalizer.bind(engine.audioSessionId)
         engine.addListener(ListeningSession(engine, music, scope))
@@ -124,19 +130,21 @@ class PlaybackService : MediaLibraryService() {
             engine.volume = 10.0.pow(-(loudness ?: 0f) / 20.0).toFloat().coerceIn(0f, 1f)
         }
         scope.launch {
-            var previous = music.settings.read().quality
+            music.settings.read()
+            var previous = music.streamQuality()
             music.settings.values.filterNotNull().collect { preferences ->
                 updateVolume()
                 val parameters = PlaybackParameters(if (JamControls.status.value.code == null) preferences.speed else 1f, preferences.pitch)
                 if (engine.playbackParameters != parameters) engine.playbackParameters = parameters
                 equalizer.apply(preferences)
+                if (engine.skipSilenceEnabled != preferences.skipSilence) engine.skipSilenceEnabled = preferences.skipSilence
                 if (preferences.hideExplicit) queue.removeHidden()
-                if (previous != preferences.quality && engine.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING)) {
+                if (previous != music.streamQuality() && engine.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING)) {
                     // Recreate the source at the same position with the new format.
                     engine.stop()
                     engine.prepare()
                 }
-                previous = preferences.quality
+                previous = music.streamQuality()
             }
         }
         engine.addListener(object : Player.Listener {
@@ -182,6 +190,25 @@ class PlaybackService : MediaLibraryService() {
             }
         })
         val callback = object : MediaLibrarySession.Callback {
+            // The skip buttons are custom commands: allow them, and offer them from the start.
+            override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+                MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                    .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                        .add(SKIP_BACK).add(SKIP_FORWARD).build())
+                    .setMediaButtonPreferences(skipButtons(music.settings.current.skipBackSeconds, music.settings.current.skipForwardSeconds))
+                    .build()
+
+            override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+                val seconds = when (customCommand.customAction) {
+                    SKIP_BACK.customAction -> -music.settings.current.skipBackSeconds
+                    SKIP_FORWARD.customAction -> music.settings.current.skipForwardSeconds
+                    else -> return super.onCustomCommand(session, controller, customCommand, args)
+                }
+                skipBy(queue, seconds * 1000L)
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+
             override fun onAddMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo,
                 mediaItems: List<MediaItem>) = Futures.immediateFuture(mediaItems.map { item ->
                 item.buildUpon().setUri("ytm://song/${item.videoId}").build()
@@ -192,6 +219,11 @@ class PlaybackService : MediaLibraryService() {
                 setSessionActivity(PendingIntent.getActivity(this@PlaybackService, 0, it, PendingIntent.FLAG_IMMUTABLE))
             }
         }.build()
+        // Follow the settings: new jumps get new buttons (and icons) in the notification.
+        scope.launch {
+            music.settings.values.filterNotNull().map { it.skipBackSeconds to it.skipForwardSeconds }.distinctUntilChanged()
+                .collect { (back, forward) -> session.setMediaButtonPreferences(skipButtons(back, forward)) }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
@@ -199,6 +231,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         JamControls.session = null
+        SleepTimer.set(null)
+        SleepTimer.player = null
         jam.leave(end = false)
         scope.cancel()
         session.release()
@@ -206,4 +240,40 @@ class PlaybackService : MediaLibraryService() {
         engine.release()
         super.onDestroy()
     }
+}
+
+private val SKIP_BACK = SessionCommand("org.ytm.app.SKIP_BACK", Bundle.EMPTY)
+private val SKIP_FORWARD = SessionCommand("org.ytm.app.SKIP_FORWARD", Bundle.EMPTY)
+
+/** Android's own icon for a jump, so the notification says how far it goes. */
+private fun backIcon(seconds: Int) = when (seconds) {
+    5 -> CommandButton.ICON_SKIP_BACK_5
+    15 -> CommandButton.ICON_SKIP_BACK_15
+    30 -> CommandButton.ICON_SKIP_BACK_30
+    else -> CommandButton.ICON_SKIP_BACK_10
+}
+
+private fun forwardIcon(seconds: Int) = when (seconds) {
+    5 -> CommandButton.ICON_SKIP_FORWARD_5
+    15 -> CommandButton.ICON_SKIP_FORWARD_15
+    30 -> CommandButton.ICON_SKIP_FORWARD_30
+    else -> CommandButton.ICON_SKIP_FORWARD_10
+}
+
+/**
+ * Skip back and forward by seconds, beside previous and next in the notification and on
+ * the lock screen (the secondary slots keep the main ones for changing songs).
+ */
+private fun skipButtons(back: Int, forward: Int) = listOf(
+    CommandButton.Builder(backIcon(back)).setSessionCommand(SKIP_BACK)
+        .setDisplayName("Back $back seconds").setSlots(CommandButton.SLOT_BACK_SECONDARY).build(),
+    CommandButton.Builder(forwardIcon(forward)).setSessionCommand(SKIP_FORWARD)
+        .setDisplayName("Forward $forward seconds").setSlots(CommandButton.SLOT_FORWARD_SECONDARY).build(),
+)
+
+/** Jumps [deltaMs] within the song, kept inside it; through the session's player so Jam rules hold. */
+fun skipBy(player: Player, deltaMs: Long) {
+    if (!player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) return
+    val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+    player.seekTo((player.currentPosition + deltaMs).coerceIn(0L, (duration - 1000L).coerceAtLeast(0L)))
 }

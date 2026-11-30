@@ -32,6 +32,12 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         downloads.worker.withLock {
             while (true) {
                 val row = downloads.claim() ?: break
+                // The storage safety net: stop before the limit or a nearly full phone, and say why.
+                val noRoom = downloads.noRoom()
+                if (noRoom != null) {
+                    downloads.update(row) { it.copy(status = DownloadStatus.FAILED, error = noRoom) }
+                    continue
+                }
                 if (!allowed()) {
                     waitForNetwork(row)
                     return@withLock Result.retry()

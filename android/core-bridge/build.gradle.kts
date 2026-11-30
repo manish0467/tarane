@@ -53,6 +53,8 @@ dependencies {
     api(platform("androidx.compose:compose-bom:2026.11.01"))
     api("androidx.compose.foundation:foundation")
     api("androidx.compose.material3:material3")
+    api("dev.chrisbanes.haze:haze:1.7.2")
+    implementation("androidx.compose.material:material-icons-extended-android:1.7.8")
     api("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     api("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("io.coil-kt:coil-compose:2.7.0")

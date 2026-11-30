@@ -10,10 +10,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Explicit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -66,16 +77,36 @@ fun Throwable.readableMessage(): String = when (this) {
 }
 
 @Composable
-fun ScreenHeading(title: String, subtitle: String? = null) {
-    Column(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+fun ScreenHeading(title: String, subtitle: String? = null, action: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter - 4.dp, top = 18.dp, bottom = Dimens.gap),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.headlineLarge)
-        if (!subtitle.isNullOrBlank()) {
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineLarge)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        action?.invoke()
+    }
+}
+
+/**
+ * Calls [load] when the list is within [ahead] items of its end, so the next page
+ * arrives before the user reaches the bottom. [enabled] is false while a page is
+ * loading, after an error (so a failure isn't retried in a loop) or with nothing more.
+ */
+@Composable
+fun LoadMoreWhenNearEnd(list: LazyListState, enabled: Boolean, ahead: Int = 4, load: () -> Unit) {
+    val near by remember(list) {
+        derivedStateOf {
+            val info = list.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
+            last >= info.totalItemsCount - 1 - ahead
         }
     }
+    LaunchedEffect(near, enabled) { if (near && enabled) load() }
 }
 
 @Composable
@@ -95,25 +126,46 @@ fun MessageRow(message: String, retry: (() -> Unit)? = null) {
 
 @Composable
 fun SectionTitle(title: String) {
-    if (title.isNotBlank()) {
-        Text(title, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.titleLarge)
+    if (title.isNotBlank()) SectionHeader(title)
+}
+
+/** A cover, with smooth corners (or round, for artists), fading in over a glass placeholder. */
+@Composable
+fun Artwork(thumbs: List<Thumb>, modifier: Modifier, round: Boolean = false, shape: androidx.compose.ui.graphics.Shape? = null) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val url = thumbs.maxByOrNull { it.width }?.url
+    val request = remember(url) { coil.request.ImageRequest.Builder(context).data(url).crossfade(250).build() }
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .clip(shape ?: if (round) CircleShape else Shapes.art)
+            .background(LocalGlass.current.fillStrong),
+    )
+}
+
+/** A small tick for songs saved on the phone. */
+@Composable
+fun DownloadedBadge(videoId: String) {
+    if (videoId in LocalDownloadedSongs.current) {
+        Icon(Icons.Filled.DownloadDone, contentDescription = "Downloaded", Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.primary)
     }
 }
 
 @Composable
-fun Artwork(thumbs: List<Thumb>, modifier: Modifier, round: Boolean = false) {
-    AsyncImage(
-        model = thumbs.maxByOrNull { it.width }?.url,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = modifier
-            .clip(if (round) CircleShape else RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-    )
+private fun ExplicitBadge() {
+    Icon(Icons.Filled.Explicit, contentDescription = "Explicit", Modifier.size(16.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 interface SongActions {
     fun play(songs: List<Track>, index: Int, playlist: String? = null)
+    /** Play [songs] from a random one with shuffle on. */
+    fun playShuffled(songs: List<Track>, playlist: String? = null) {
+        if (songs.isNotEmpty()) play(songs, songs.indices.random(), playlist)
+    }
     fun enqueue(track: Track, next: Boolean)
     fun radio(track: Track)
     fun download(tracks: List<Track>, playlist: String? = null)
@@ -134,10 +186,15 @@ val LocalSongActions = staticCompositionLocalOf<SongActions> { error("Missing so
 @Composable
 private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = null) {
     val actions = LocalSongActions.current
+    val openTarget = LocalOpenTarget.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val requestNotifications = LocalDownloadNotificationPermission.current
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }) { Text("More") }
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "More options for ${track.title}",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Play next") }, onClick = { open = false; actions.enqueue(track, true) })
             DropdownMenuItem(text = { Text("Add to queue") }, onClick = { open = false; actions.enqueue(track, false) })
@@ -148,6 +205,14 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
                 actions.download(listOf(track))
             })
             DropdownMenuItem(text = { Text("Add to playlist") }, onClick = { open = false; actions.addToPlaylist(track) })
+            // Every credited artist with a page, then the album.
+            track.artists.mapNotNull { a -> a.id?.let { a.name to it } }.forEach { (name, id) ->
+                DropdownMenuItem(text = { Text("Go to $name") }, onClick = { open = false; openTarget(Target.Artist(id)) })
+            }
+            track.album?.id?.let { album ->
+                DropdownMenuItem(text = { Text("Go to album") }, onClick = { open = false; openTarget(Target.Album(album)) })
+            }
+            DropdownMenuItem(text = { Text("Share") }, onClick = { open = false; share(context, track.title, Links.song(track.id)) })
             if (playlistId != null && setId != null) {
                 DropdownMenuItem(text = { Text("Remove from playlist") }, onClick = {
                     open = false
@@ -158,6 +223,32 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
     }
 }
 
+/** Opens an album, playlist or artist page, or plays a song; provided by the app's navigation. */
+val LocalOpenTarget = staticCompositionLocalOf<(Target) -> Unit> { {} }
+
+/** Whether the playing song is actually playing (not paused), for the row's equalizer. */
+val LocalNowPlayingActive = staticCompositionLocalOf { false }
+
+/** A cover, or the equalizer over it when this is the song playing. */
+@Composable
+private fun RowArt(track: Track, size: androidx.compose.ui.unit.Dp, number: Int?) {
+    val playing = track.id == LocalNowPlayingId.current
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        if (number != null) {
+            if (playing) EqualizerBars(LocalNowPlayingActive.current)
+            else Text("$number", style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.inkFaint)
+        } else {
+            Artwork(track.thumbs, Modifier.matchParentSize())
+            if (playing) Box(Modifier.matchParentSize().clip(Shapes.art).background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center) { EqualizerBars(LocalNowPlayingActive.current, color = Color.White) }
+        }
+    }
+}
+
+/**
+ * A song in a list. Tapping plays the list from it. [number] shows the track number in
+ * place of the cover (albums); the song playing gets the equalizer and the accent.
+ */
 @Composable
 fun TrackRow(
     songs: List<Track>,
@@ -165,24 +256,56 @@ fun TrackRow(
     playlist: String? = null,
     editablePlaylist: String? = null,
     setId: String? = null,
+    number: Int? = null,
+    modifier: Modifier = Modifier,
 ) {
     val track = songs[index]
     val actions = LocalSongActions.current
+    val playing = track.id == LocalNowPlayingId.current
     Row(
-        Modifier.fillMaxWidth().clickable { actions.play(songs, index, playlist) }.padding(horizontal = 20.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier.fillMaxWidth().clickable { actions.play(songs, index, playlist) }
+            .padding(start = Dimens.gutter, end = 4.dp, top = Dimens.gapSmall, bottom = Dimens.gapSmall),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(track.thumbs, Modifier.size(54.dp))
+        RowArt(track, if (number != null) 28.dp else Dimens.rowArt, number)
         Column(Modifier.weight(1f)) {
-            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            if (track.id in LocalDownloadedSongs.current) Text("Downloaded", style = MaterialTheme.typography.labelSmall)
-            val artists = track.artists.joinToString { it.name }
-            if (artists.isNotBlank()) {
-                Text(artists, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
+                color = if (playing) MaterialTheme.colorScheme.primary else LocalGlass.current.ink)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                DownloadedBadge(track.id)
+                if (track.explicit) ExplicitBadge()
+                val artists = track.artists.joinToString { it.name }
+                Text(artists, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkDim)
             }
         }
         SongMenu(track, editablePlaylist, setId)
+    }
+}
+
+/**
+ * Songs as a sideways grid of [rows] rows that snaps a column at a time, like YouTube
+ * Music's quick picks: more songs on one screen than a list, without a long scroll.
+ */
+@Composable
+fun QuickPicksGrid(title: String, songs: List<Track>, rows: Int = 4) {
+    val hideExplicit = LocalHideExplicit.current
+    val visible = remember(songs, hideExplicit) { songs.visibleSongIndices(hideExplicit) }
+    if (visible.isEmpty()) return
+    val columns = visible.chunked(rows)
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    SectionHeader(title)
+    LazyRow(
+        state = state,
+        flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state, androidx.compose.foundation.gestures.snapping.SnapPosition.Start),
+        contentPadding = PaddingValues(end = Dimens.gutter),
+    ) {
+        items(columns.size) { c ->
+            Column(Modifier.width(if (columns.size > 1) 310.dp else 400.dp)) {
+                columns[c].forEach { index -> TrackRow(songs, index) }
+            }
+        }
     }
 }
 
@@ -199,33 +322,58 @@ fun CardShelf(
     }
     if (cards.isEmpty()) return
     val actions = LocalSongActions.current
+    val glass = LocalGlass.current
     val songs = remember(cards) { cards.mapNotNull { (it.target as? Target.Song)?.track } }
     val songIndices = remember(cards) { var index = 0; cards.map { if (it.target is Target.Song) index++ else -1 } }
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
     Column {
-        SectionTitle(title)
+        SectionHeader(title)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            state = state,
+            // Settle with a card on the leading edge rather than one cut in half.
+            flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state, androidx.compose.foundation.gestures.snapping.SnapPosition.Start),
+            contentPadding = PaddingValues(horizontal = Dimens.gutter),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(cards.size) { index ->
                 val card = cards[index]
-                val shape = RoundedCornerShape(12.dp)
                 val manage = onManage?.takeIf { (card.target as? Target.Playlist)?.id?.startsWith("PL") == true }
+                val song = (card.target as? Target.Song)?.track
+                val playing = song != null && song.id == LocalNowPlayingId.current
                 Column(
-                    Modifier.size(width = 144.dp, height = if (card.target is Target.Song) 267.dp else if (manage != null) 247.dp else 201.dp).clip(shape)
-                        .clickable { if (songIndices[index] >= 0) actions.play(songs, songIndices[index]) else onTarget(card.target) },
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    Modifier.width(Dimens.cardArt)
+                        .pressable { if (songIndices[index] >= 0) actions.play(songs, songIndices[index]) else onTarget(card.target) },
+                    horizontalAlignment = if (card.round) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
-                    Artwork(card.thumbs, Modifier.size(144.dp), round = card.round)
-                    Text(card.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                    (card.target as? Target.Song)?.let {
-                        if (it.track.id in LocalDownloadedSongs.current) Text("Downloaded", style = MaterialTheme.typography.labelSmall)
-                        SongMenu(it.track)
+                    Box {
+                        Artwork(card.thumbs,
+                            Modifier.size(Dimens.cardArt).shadow(10.dp, if (card.round) CircleShape else Shapes.card,
+                                ambientColor = Color.Black, spotColor = Color.Black),
+                            round = card.round, shape = if (card.round) CircleShape else Shapes.card)
+                        if (playing) Box(Modifier.matchParentSize().clip(Shapes.card).background(Color.Black.copy(alpha = 0.4f)),
+                            contentAlignment = Alignment.Center) { EqualizerBars(LocalNowPlayingActive.current, Modifier.size(28.dp), Color.White) }
                     }
-                    if (manage != null) TextButton(onClick = { manage(card) }) { Text("Manage") }
-                    if (card.subtitle.isNotBlank()) {
-                        Text(card.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f)) {
+                            Text(card.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
+                                textAlign = if (card.round) TextAlign.Center else TextAlign.Start,
+                                color = if (playing) MaterialTheme.colorScheme.primary else glass.ink,
+                                modifier = Modifier.fillMaxWidth())
+                            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                song?.let { DownloadedBadge(it.id) }
+                                if (card.subtitle.isNotBlank()) {
+                                    Text(card.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall, color = glass.inkDim,
+                                        textAlign = if (card.round) TextAlign.Center else TextAlign.Start,
+                                        modifier = if (card.round) Modifier.fillMaxWidth() else Modifier)
+                                }
+                            }
+                        }
+                        if (song != null) SongMenu(song)
+                        else if (manage != null) IconButton(onClick = { manage(card) }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Manage ${card.title}", tint = glass.inkDim)
+                        }
                     }
                 }
             }

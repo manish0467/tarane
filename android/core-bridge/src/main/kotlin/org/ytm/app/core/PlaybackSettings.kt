@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import uniffi.ytm_ffi.ScrobbleService
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import uniffi.ytm_ffi.StreamQuality
 import java.io.IOException
+
+/** Light or dark pages; Now Playing always draws dark, over the album art, as on desktop. */
+enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
 data class PlaybackPreferences(
     val wifiDownloads: Boolean = false,
@@ -31,6 +35,21 @@ data class PlaybackPreferences(
     val pitch: Float = 1f,
     val equalizer: Boolean = false,
     val bandLevels: Map<Int, Int> = emptyMap(),
+    val theme: ThemeMode = ThemeMode.DARK,
+    val reduceMotion: Boolean = false,
+    /** Whether the app takes its colours from the playing song's cover. */
+    val coverColors: Boolean = true,
+    /** How far the skip back and skip forward buttons jump, in seconds. */
+    val skipBackSeconds: Int = 10,
+    val skipForwardSeconds: Int = 10,
+    /** Quality on mobile data; [quality] is the one for Wi-Fi and other unmetered networks. */
+    val mobileQuality: StreamQuality = StreamQuality.STANDARD,
+    val skipSilence: Boolean = false,
+    val smartOffline: Boolean = false,
+    val smartSize: Int = 50,
+    val smartMode: SmartMode = SmartMode.BALANCED,
+    /** The most downloads may take, in MB (2 GB unless changed). */
+    val storageLimitMb: Int = 2048,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -54,6 +73,23 @@ private val listenBrainz = booleanPreferencesKey("listen_brainz_enabled")
 private val speed = floatPreferencesKey("speed")
 private val pitch = floatPreferencesKey("pitch")
 private val equalizer = booleanPreferencesKey("equalizer_enabled")
+private val theme = stringPreferencesKey("theme")
+private val reduceMotion = booleanPreferencesKey("reduce_motion")
+private val coverColors = booleanPreferencesKey("cover_colors")
+private val skipBack = intPreferencesKey("skip_back_seconds")
+private val mobileHigh = booleanPreferencesKey("mobile_high_quality")
+private val skipSilence = booleanPreferencesKey("skip_silence")
+private val smartOffline = booleanPreferencesKey("smart_offline")
+private val smartSize = intPreferencesKey("smart_offline_size")
+private val smartMode = stringPreferencesKey("smart_offline_mode")
+private val storageLimit = intPreferencesKey("storage_limit_mb")
+
+/** How many songs Smart Offline can keep. */
+val SMART_SIZES = listOf(25, 50, 100, 200)
+private val skipForward = intPreferencesKey("skip_forward_seconds")
+
+/** The jumps the skip buttons offer; Android has an icon for each. */
+val SKIP_CHOICES = listOf(5, 10, 15, 30)
 private const val BAND_PREFIX = "equalizer_hz_"
 
 class PlaybackSettings internal constructor(context: Context, scope: CoroutineScope) {
@@ -76,6 +112,17 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
                 if (!key.name.startsWith(BAND_PREFIX) || value !is Int) null
                 else key.name.removePrefix(BAND_PREFIX).toIntOrNull()?.let { it to value }
             }.toMap(),
+            theme = ThemeMode.entries.firstOrNull { it.name == prefs[theme] } ?: ThemeMode.DARK,
+            reduceMotion = prefs[reduceMotion] ?: false,
+            coverColors = prefs[coverColors] ?: true,
+            skipBackSeconds = prefs[skipBack]?.takeIf { it in SKIP_CHOICES } ?: 10,
+            skipForwardSeconds = prefs[skipForward]?.takeIf { it in SKIP_CHOICES } ?: 10,
+            mobileQuality = if (prefs[mobileHigh] == true) StreamQuality.HIGH else StreamQuality.STANDARD,
+            skipSilence = prefs[skipSilence] ?: false,
+            smartOffline = prefs[smartOffline] ?: false,
+            smartSize = prefs[smartSize]?.takeIf { it in SMART_SIZES } ?: 50,
+            smartMode = SmartMode.entries.firstOrNull { it.name == prefs[smartMode] } ?: SmartMode.BALANCED,
+            storageLimitMb = prefs[storageLimit]?.takeIf { it >= 100 } ?: 2048,
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -103,6 +150,17 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun speed(value: Float) { store.edit { it[speed] = value.coerceIn(0.5f, 2f) } }
     suspend fun pitch(value: Float) { store.edit { it[pitch] = value.coerceIn(0.5f, 2f) } }
     suspend fun equalizer(enabled: Boolean) { store.edit { it[equalizer] = enabled } }
+    suspend fun theme(mode: ThemeMode) { store.edit { it[theme] = mode.name } }
+    suspend fun reduceMotion(enabled: Boolean) { store.edit { it[reduceMotion] = enabled } }
+    suspend fun coverColors(enabled: Boolean) { store.edit { it[coverColors] = enabled } }
+    suspend fun skipBack(seconds: Int) { store.edit { it[skipBack] = seconds } }
+    suspend fun skipForward(seconds: Int) { store.edit { it[skipForward] = seconds } }
+    suspend fun mobileQuality(high: Boolean) { store.edit { it[mobileHigh] = high } }
+    suspend fun skipSilence(enabled: Boolean) { store.edit { it[skipSilence] = enabled } }
+    suspend fun smartOffline(enabled: Boolean) { store.edit { it[smartOffline] = enabled } }
+    suspend fun smartSize(size: Int) { store.edit { it[smartSize] = size } }
+    suspend fun smartMode(mode: SmartMode) { store.edit { it[smartMode] = mode.name } }
+    suspend fun storageLimitMb(mb: Int) { store.edit { it[storageLimit] = mb.coerceAtLeast(100) } }
     suspend fun bandLevel(frequencyHz: Int, value: Int) {
         store.edit { it[intPreferencesKey("$BAND_PREFIX$frequencyHz")] = value }
     }

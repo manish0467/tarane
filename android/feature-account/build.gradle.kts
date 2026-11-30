@@ -9,4 +9,5 @@ android {
 }
 dependencies {
     implementation(project(":core-bridge"))
+    implementation("androidx.compose.material:material-icons-extended-android:1.7.8")
 }

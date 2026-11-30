@@ -20,7 +20,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class DownloadRepository internal constructor(private val app: Application, private val settings: PlaybackSettings) {
-    private val dao = Room.databaseBuilder(app, DownloadDatabase::class.java, "downloads.db").build().downloads()
+    private val dao = Room.databaseBuilder(app, DownloadDatabase::class.java, "downloads.db").addMigrations(DOWNLOADS_1_2).build().downloads()
     private val state = Mutex()
     internal val worker = Mutex()
     private val storage = File(app.filesDir, "downloads")
@@ -34,8 +34,65 @@ class DownloadRepository internal constructor(private val app: Application, priv
         val shared = settings.read().sharedDownloads
         val rows = tracks.filter { VIDEO_ID.matches(it.id) }.distinctBy { it.id }.map { DownloadRow.from(it, shared) }
         if (rows.isEmpty()) return
+        state.withLock {
+            dao.insert(rows)
+            // Downloading a song Smart Offline already keeps makes it yours: it stays.
+            dao.keep(rows.map { it.videoId })
+        }
+        schedule()
+    }
+
+    /** Smart Offline's downloads: queue [tracks] as its own, leaving yours untouched. */
+    suspend fun enqueueSmart(tracks: List<Track>) {
+        val shared = settings.read().sharedDownloads
+        val rows = tracks.filter { VIDEO_ID.matches(it.id) }.distinctBy { it.id }.map { DownloadRow.from(it, shared, smart = true) }
+        if (rows.isEmpty()) return
         state.withLock { dao.insert(rows) }
         schedule()
+    }
+
+    /** Bytes the finished downloads take (as recorded when each one finished). */
+    suspend fun usedBytes(): Long = withContext(Dispatchers.IO) {
+        dao.all().filter { it.status == DownloadStatus.DONE }.sumOf { it.total ?: it.completed }
+    }
+
+    /** Free space where downloads are kept. */
+    fun freeBytes(): Long = runCatching { android.os.StatFs(app.filesDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
+
+    /** A typical song's size here, from the downloads so far (about 4 MB before there are any). */
+    suspend fun averageSongBytes(): Long = withContext(Dispatchers.IO) {
+        val done = dao.all().filter { it.status == DownloadStatus.DONE && (it.total ?: 0) > 0 }
+        if (done.isEmpty()) TYPICAL_SONG else done.sumOf { it.total ?: 0 } / done.size
+    }
+
+    /**
+     * Why another song can't be downloaded now, or null when there's room: the limit in
+     * Settings, or the safety net that always leaves [RESERVE] free on the phone.
+     */
+    internal suspend fun noRoom(): String? {
+        val limit = settings.read().storageLimitMb * MB
+        val next = averageSongBytes()
+        return when {
+            freeBytes() - next < RESERVE -> "Phone storage is almost full; downloads keep 500 MB free"
+            usedBytes() + next > limit -> "Download limit reached (%.1f GB). Raise it in Settings › Downloads".format(settings.current.storageLimitMb / 1024.0)
+            else -> null
+        }
+    }
+
+    /** Puts every download that stopped (for room, or otherwise) back in the queue. */
+    suspend fun retryAll() {
+        state.withLock {
+            dao.all().filter { it.status == DownloadStatus.FAILED }
+                .forEach { dao.update(it.copy(status = DownloadStatus.QUEUED, error = null)) }
+        }
+        schedule()
+    }
+
+    /** Removes Smart Offline downloads that are no longer in [keep]. Returns how many went. */
+    suspend fun pruneSmart(keep: Set<String>): Int {
+        val gone = withContext(Dispatchers.IO) { dao.smart() }.filter { it.videoId !in keep }
+        gone.forEach { remove(it.videoId) }
+        return gone.size
     }
 
     suspend fun retry(id: String) {
@@ -236,3 +293,8 @@ class DownloadRepository internal constructor(private val app: Application, priv
         val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
     }
 }
+
+private const val MB = 1024L * 1024L
+/** What the safety net always leaves free on the phone. */
+internal const val RESERVE = 500L * MB
+private const val TYPICAL_SONG = 4L * MB

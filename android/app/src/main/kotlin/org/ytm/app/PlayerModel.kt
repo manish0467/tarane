@@ -194,6 +194,22 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     fun next() = command { it.seekToNextMediaItem() }
     fun seek(ms: Long) = command { it.seekTo(ms) }
     fun shuffle() = command { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+
+    /** Jump back (negative) or forward within the song, as the notification's skip buttons do. */
+    fun skip(seconds: Int) = command { org.ytm.app.playback.skipBy(it, seconds * 1000L) }
+
+    /** The service's sleep timer: an elapsed-realtime deadline, [SLEEP_END_OF_SONG], or null when off. */
+    val sleepTimer = org.ytm.app.playback.SleepTimer.until
+
+    /** Pause after [minutes], at the end of this song ([SLEEP_END_OF_SONG]), or never (null). */
+    fun sleepIn(minutes: Int?) = org.ytm.app.playback.SleepTimer.set(minutes)
+
+    override fun playShuffled(songs: List<Track>, playlist: String?) {
+        if (songs.isEmpty()) return
+        play(songs, songs.indices.random(), playlist)
+        // A Jam guest asks the host instead, and the host keeps its own shuffle setting.
+        if (!jam.value.guest) command { it.shuffleModeEnabled = true }
+    }
     fun repeat() = command { it.repeatMode = when (it.repeatMode) {
         Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
         Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
@@ -214,3 +230,6 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         MediaController.releaseFuture(future)
     }
 }
+
+/** [PlayerModel.sleepIn] value for "at the end of this song". */
+internal const val SLEEP_END_OF_SONG = -1L

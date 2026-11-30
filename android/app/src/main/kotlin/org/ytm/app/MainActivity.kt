@@ -19,25 +19,61 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import org.ytm.app.core.Motion
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import org.ytm.app.core.glassSurface
+import org.ytm.app.core.pressable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import org.ytm.app.core.LocalChromePadding
+import org.ytm.app.core.LocalOpenTarget
+import org.ytm.app.core.LocalHazeState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import org.ytm.app.core.ThemeMode
+import org.ytm.app.core.rememberArtColors
+import org.ytm.app.core.LocalNowPlayingId
+import org.ytm.app.core.LocalNowPlayingActive
 import org.ytm.app.core.LocalSongActions
 import org.ytm.app.core.LocalHideExplicit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,7 +87,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -61,21 +96,30 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.collectLatest
-import org.ytm.app.account.AccountScreen
+import org.ytm.app.account.AccountButton
 import org.ytm.app.collection.CollectionKind
 import org.ytm.app.collection.CollectionScreen
 import org.ytm.app.collection.LibraryScreen
+import org.ytm.app.collection.TrackList
+import org.ytm.app.collection.TrackListScreen
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.YtmApplication
 import org.ytm.app.home.HomeScreen
 import org.ytm.app.search.SearchScreen
+import org.ytm.app.search.BrowseScreen
+import org.ytm.app.search.BrowseDestination
 import uniffi.ytm_ffi.Target
 
 class MainActivity : ComponentActivity() {
     private var invitation by mutableStateOf<String?>(null)
 
+    /** A launcher shortcut's destination (search, library, recognize), until the app has gone there. */
+    private var shortcut by mutableStateOf<String?>(null)
+
     private fun readInvitation(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) invitation = intent.dataString?.let(::jamCode)
+        if (intent?.action != Intent.ACTION_VIEW) return
+        if (intent.data?.scheme == "ytm-app") shortcut = intent.data?.host
+        else invitation = intent.dataString?.let(::jamCode)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -87,39 +131,47 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) readInvitation(intent)
-        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         val music = (application as YtmApplication).music
         setContent {
-            MaterialTheme(colorScheme = YtmColors) {
-                App(music, invitation) { invitation = null }
+            val model: PlayerModel = viewModel()
+            val state by model.state.collectAsStateWithLifecycle()
+            val preferences by music.settings.values.collectAsStateWithLifecycle()
+            val mode = preferences?.theme ?: ThemeMode.DARK
+            val dark = mode == ThemeMode.DARK || (mode == ThemeMode.SYSTEM && isSystemInDarkTheme())
+            LaunchedEffect(dark) {
+                val transparent = android.graphics.Color.TRANSPARENT
+                val bars = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
+                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+            }
+            val cover = rememberArtColors(state.current?.mediaMetadata?.artworkUri)
+            YtmTheme(cover.takeIf { preferences?.coverColors != false }, mode, preferences?.reduceMotion == true) {
+                CompositionLocalProvider(
+                    LocalNowPlayingId provides state.current?.mediaId?.substringBefore('/'),
+                    LocalNowPlayingActive provides state.playing,
+                ) {
+                    App(music, invitation, shortcut, { shortcut = null }) { invitation = null }
+                }
             }
         }
     }
 }
 
-private val YtmColors = darkColorScheme(
-    primary = Color(0xFFA9C9FF),
-    onPrimary = Color(0xFF0C2C55),
-    primaryContainer = Color(0xFF263F61),
-    onPrimaryContainer = Color(0xFFD8E7FF),
-    background = Color(0xFF101418),
-    surface = Color(0xFF101418),
-    surfaceContainer = Color(0xFF1C222A),
-    surfaceVariant = Color(0xFF29313B),
-    onSurface = Color(0xFFF0F2F5),
-    onSurfaceVariant = Color(0xFFB7C1CE),
-)
-
-private enum class Tab(val route: String, val title: String, val icon: ImageVector) {
-    HOME("home", "Home", Icons.Outlined.Home),
-    SEARCH("search", "Search", Icons.Outlined.Search),
-    LIBRARY("library", "Library", Icons.Outlined.FavoriteBorder),
-    ACCOUNT("account", "Account", Icons.Outlined.Person),
+private enum class Tab(val route: String, val title: String) {
+    HOME("home", "Home"),
+    SEARCH("search", "Search"),
+    LIBRARY("library", "Library"),
+    DOWNLOADS("downloads", "Downloads"),
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun App(music: MusicRepository, invitation: String?, consumed: () -> Unit) {
+private fun App(
+    music: MusicRepository,
+    invitation: String?,
+    shortcut: String?,
+    shortcutTaken: () -> Unit,
+    consumed: () -> Unit,
+) {
     val model: PlayerModel = viewModel()
     val jamSheet by model.jamSheet.collectAsStateWithLifecycle()
     LaunchedEffect(invitation) {
@@ -132,6 +184,16 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
     var selected by rememberSaveable { mutableStateOf(Tab.HOME.route) }
     LaunchedEffect(route) {
         if (Tab.entries.any { it.route == route }) selected = route.orEmpty()
+    }
+
+    LaunchedEffect(shortcut) {
+        when (shortcut) {
+            "search" -> nav.navigate(Tab.SEARCH.route) { launchSingleTop = true }
+            "library" -> nav.navigate(Tab.LIBRARY.route) { launchSingleTop = true }
+            "recognize" -> nav.navigate("recognize") { launchSingleTop = true }
+            else -> return@LaunchedEffect
+        }
+        shortcutTaken()
     }
 
     val snackbars = remember { SnackbarHostState() }
@@ -169,61 +231,134 @@ private fun App(music: MusicRepository, invitation: String?, consumed: () -> Uni
     }
     CompositionLocalProvider(
         LocalSongActions provides model,
+        LocalOpenTarget provides ::target,
         LocalHideExplicit provides (preferences?.hideExplicit == true),
         LocalDownloadedSongs provides downloaded,
         LocalDownloadNotificationPermission provides requestNotifications,
     ) {
-        Scaffold(
-            snackbarHost = { SnackbarHost(snackbars) },
-            bottomBar = {
-                if (route != "playing") Column {
-                    MiniPlayer(model) { nav.navigate("playing") { launchSingleTop = true } }
-                    NavigationBar {
-                        Tab.entries.forEach { tab ->
-                            NavigationBarItem(
-                                selected = selected == tab.route,
-                                onClick = {
-                                    if (route != tab.route) nav.navigate(tab.route) {
-                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = { Icon(tab.icon, contentDescription = null) },
-                                label = { Text(tab.title) },
-                            )
+        val haze = rememberHazeState()
+        val online by music.isOnline.collectAsStateWithLifecycle()
+        val density = LocalDensity.current
+        var bars by remember { mutableStateOf(0.dp) }
+        val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val immersive = route == "playing"
+        val tabs = remember {
+            listOf(
+                TabItem(Tab.HOME.route, Tab.HOME.title, Icons.Outlined.Home, Icons.Filled.Home),
+                TabItem(Tab.SEARCH.route, Tab.SEARCH.title, Icons.Outlined.Search, Icons.Filled.Search),
+                TabItem(Tab.LIBRARY.route, Tab.LIBRARY.title, Icons.Outlined.LibraryMusic, Icons.Filled.LibraryMusic),
+                TabItem(Tab.DOWNLOADS.route, Tab.DOWNLOADS.title, Icons.Outlined.DownloadForOffline, Icons.Filled.DownloadForOffline),
+            )
+        }
+        SharedTransitionLayout(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            CompositionLocalProvider(
+                // Without a Scaffold nothing sets the page's text colour, so set it here.
+                LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                LocalSharedTransition provides this,
+                LocalHazeState provides haze,
+                LocalChromePadding provides PaddingValues(top = top, bottom = if (immersive) 0.dp else bars),
+            ) {
+                // Screens that scroll edge to edge pad their own lists; the rest sit inside the chrome.
+                @Composable fun Inset(content: @Composable () -> Unit) =
+                    Box(Modifier.fillMaxSize().padding(LocalChromePadding.current)) { content() }
+                Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                    NavHost(nav, startDestination = Tab.HOME.route) {
+                        composable(Tab.DOWNLOADS.route) { DownloadsScreen(music, downloads, model) { nav.navigate("smart-offline") } }
+                        composable("smart-offline") { SmartOfflineScreen(music, model) { nav.popBackStack() } }
+                        composable("replay") { ReplayScreen(music, model) { nav.popBackStack() } }
+                        composable(
+                            "playing",
+                            // The player rises from the mini player and sinks back into it.
+                            enterTransition = { slideInVertically(tween(Motion.STANDARD, easing = Motion.easeOut)) { it / 3 } + fadeIn(tween(Motion.QUICK)) },
+                            exitTransition = { fadeOut(tween(Motion.QUICK)) },
+                            popEnterTransition = { fadeIn(tween(Motion.QUICK)) },
+                            popExitTransition = { slideOutVertically(tween(Motion.STANDARD, easing = Motion.easeOut)) { it / 3 } + fadeOut(tween(Motion.STANDARD)) },
+                        ) {
+                            CompositionLocalProvider(LocalCoverAnimation provides this) { PlayerScreen(model) { nav.popBackStack() } }
+                        }
+                        composable(Tab.HOME.route) { HomeScreen(music, ::target) { AccountButton(music) { nav.navigate("settings") } } }
+                        composable(Tab.SEARCH.route) {
+                            SearchScreen(music, ::target, { nav.navigate("recognize") }) { destination ->
+                                nav.navigate(when (destination) {
+                                    BrowseDestination.Charts -> "browse/charts"
+                                    BrowseDestination.NewReleases -> "browse/new"
+                                    is BrowseDestination.Category -> "browse/mood/${Uri.encode(destination.params)}/${Uri.encode(destination.title)}"
+                                })
+                            }
+                        }
+                        composable("tracks/{list}", arguments = listOf(navArgument("list") { type = NavType.StringType })) { entry ->
+                            val list = TrackList.valueOf(requireNotNull(entry.arguments?.getString("list")))
+                            TrackListScreen(music, list) { nav.popBackStack() }
+                        }
+                        composable("browse/charts") { BrowseScreen(music, BrowseDestination.Charts, ::target) { nav.popBackStack() } }
+                        composable("browse/new") { BrowseScreen(music, BrowseDestination.NewReleases, ::target) { nav.popBackStack() } }
+                        composable(
+                            "browse/mood/{params}/{title}",
+                            arguments = listOf(navArgument("params") { type = NavType.StringType }, navArgument("title") { type = NavType.StringType }),
+                        ) { entry ->
+                            val params = requireNotNull(entry.arguments?.getString("params"))
+                            val title = entry.arguments?.getString("title").orEmpty()
+                            BrowseScreen(music, BrowseDestination.Category(params, title), ::target) { nav.popBackStack() }
+                        }
+                        composable(Tab.LIBRARY.route) {
+                            LibraryScreen(music, ::target, { nav.navigate("replay") }, { nav.navigate("spotify-transfer") },
+                                { list -> nav.navigate("tracks/${list.name}") }) {
+                                AccountButton(music) { nav.navigate("settings") }
+                            }
+                        }
+                        composable("recognize") { Inset { RecognizeScreen(music, model) { nav.popBackStack() } } }
+                        composable("spotify-transfer") { Inset { SpotifyTransferScreen(music) { nav.popBackStack() } } }
+                        composable("settings") { Inset { SettingsScreen(music) { nav.popBackStack() } } }
+                        composable(
+                            route = "collection/{kind}/{id}",
+                            arguments = listOf(
+                                navArgument("kind") { type = NavType.StringType },
+                                navArgument("id") { type = NavType.StringType },
+                            ),
+                        ) { detail ->
+                            val kind = CollectionKind.valueOf(requireNotNull(detail.arguments?.getString("kind")))
+                            val id = requireNotNull(detail.arguments?.getString("id"))
+                            CollectionScreen(music, kind, id, ::target) { nav.popBackStack() }
                         }
                     }
                 }
-            },
-        ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding)) {
-                NavHost(nav, startDestination = Tab.HOME.route) {
-                    composable("downloads") { DownloadsScreen(music, downloads, model) { nav.popBackStack() } }
-                    composable("playing") { PlayerScreen(model) { nav.popBackStack() } }
-                    composable(Tab.HOME.route) { HomeScreen(music, ::target) }
-                    composable(Tab.SEARCH.route) { SearchScreen(music, ::target) { nav.navigate("recognize") } }
-                    composable(Tab.LIBRARY.route) { LibraryScreen(music, ::target, { nav.navigate("downloads") }, { nav.navigate("spotify-transfer") }) }
-                    composable(Tab.ACCOUNT.route) { AccountScreen(music) { nav.navigate("settings") } }
-                    composable("recognize") { RecognizeScreen(music, model) { nav.popBackStack() } }
-                    composable("spotify-transfer") { SpotifyTransferScreen(music) { nav.popBackStack() } }
-                    composable("settings") { SettingsScreen(music) { nav.popBackStack() } }
-                    composable(
-                        route = "collection/{kind}/{id}",
-                        arguments = listOf(
-                            navArgument("kind") { type = NavType.StringType },
-                            navArgument("id") { type = NavType.StringType },
-                        ),
-                    ) { detail ->
-                        val kind = CollectionKind.valueOf(requireNotNull(detail.arguments?.getString("kind")))
-                        val id = requireNotNull(detail.arguments?.getString("id"))
-                        Column {
-                            IconButton(onClick = { nav.popBackStack() }) {
-                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                AnimatedVisibility(!immersive, Modifier.fillMaxSize(), enter = fadeIn(tween(Motion.STANDARD)), exit = fadeOut(tween(Motion.QUICK))) {
+                  CompositionLocalProvider(LocalCoverAnimation provides this) {
+                  Box(Modifier.fillMaxSize()) {
+                    TopEdgeBlur(Modifier.align(Alignment.TopCenter))
+                    BottomScrim(bars + 24.dp, Modifier.align(Alignment.BottomCenter))
+                    Column(
+                        Modifier.align(Alignment.BottomCenter)
+                            .onSizeChanged { bars = with(density) { it.height.toDp() } }
+                            .navigationBarsPadding()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SnackbarHost(snackbars)
+                        // No connection: say so, and point at what still plays.
+                        if (!online) Row(
+                            Modifier.height(40.dp).glassSurface(CircleShape, tint = Color(0xFFFFB347))
+                                .pressable { nav.navigate(Tab.DOWNLOADS.route) { launchSingleTop = true } }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Filled.CloudOff, null, Modifier.size(18.dp), tint = Color(0xFFFFB347))
+                            Text("Offline · your downloads still play", style = MaterialTheme.typography.labelLarge)
+                        }
+                        MiniPlayer(model) { nav.navigate("playing") { launchSingleTop = true } }
+                        FloatingTabBar(tabs, selected) { tab ->
+                            if (route != tab.route) nav.navigate(tab.route) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
                             }
-                            CollectionScreen(music, kind, id, ::target)
                         }
                     }
+                  }
+                  }
+                }
+                if (immersive) Box(Modifier.fillMaxSize()) {
+                    SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                 }
             }
         }
