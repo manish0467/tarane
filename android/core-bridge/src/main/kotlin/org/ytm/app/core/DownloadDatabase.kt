@@ -74,6 +74,9 @@ internal interface DownloadDao {
     @Query("UPDATE downloads SET smart = 0 WHERE videoId IN (:ids)")
     suspend fun keep(ids: List<String>)
 
+    @Query("SELECT * FROM downloads")
+    suspend fun all(): List<DownloadRow>
+
     @Query("SELECT * FROM downloads WHERE smart = 1")
     suspend fun smart(): List<DownloadRow>
 }

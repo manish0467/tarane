@@ -120,8 +120,14 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
 
     LazyColumn(contentPadding = chromePadding()) {
         item {
+            val limit = (settings?.storageLimitMb ?: 2048) * 1048576L
             ScreenHeading("Downloads", if (done.isEmpty()) "Nothing saved yet"
-                else "${done.size} song${if (done.size == 1) "" else "s"} · ${Formatter.formatShortFileSize(context, bytes)}")
+                else "${done.size} song${if (done.size == 1) "" else "s"} · ${Formatter.formatShortFileSize(context, bytes)} of ${Formatter.formatShortFileSize(context, limit)}")
+            if (done.isNotEmpty()) LinearProgressIndicator(
+                progress = { (bytes.toFloat() / limit).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter),
+                color = if (bytes > limit * 0.9) Color(0xFFFFB347) else glass.glow,
+            )
         }
         item { SmartOfflineCard(settings?.smartOffline == true, done.count { it.smart }, openSmart) {
             change { music.settings.smartOffline(it) }
@@ -154,7 +160,13 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
             }
         }
         if (failed.isNotEmpty()) {
-            item { SectionHeader("Failed · ${failed.size}") }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SectionHeader("Failed · ${failed.size}") }
+                    TextButton(onClick = { requestNotifications(); change { music.downloads.retryAll() } },
+                        modifier = Modifier.padding(end = 8.dp, top = 14.dp)) { Text("Retry all") }
+                }
+            }
             items(failed, key = { "f-" + it.videoId }) { row ->
                 DownloadRowView(row, subtitle = row.error) {
                     Icon(Icons.Filled.ErrorOutline, null, tint = Color(0xFFFF6B6B))

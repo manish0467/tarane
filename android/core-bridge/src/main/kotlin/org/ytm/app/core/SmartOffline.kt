@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import uniffi.ytm_ffi.Track
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
 import kotlin.math.exp
 import kotlin.math.max
 
@@ -117,7 +118,12 @@ class SmartOfflineWorker(context: Context, params: WorkerParameters) : Coroutine
             music.downloads.pruneSmart(emptySet())
             return Result.success()
         }
-        val mix = SmartOffline.current(music)
+        // Fit the mix inside the download limit, after the songs you downloaded yourself.
+        val all = music.downloads.rows.first()
+        val yours = all.filter { !it.smart && it.status == DownloadStatus.DONE }.sumOf { it.total ?: it.completed }
+        val budget = settings.storageLimitMb * 1024L * 1024L - yours
+        val room = (budget / music.downloads.averageSongBytes()).coerceAtLeast(0).toInt()
+        val mix = SmartOffline.current(music).take(room)
         music.downloads.pruneSmart(mix.map { it.track.id }.toSet())
         music.downloads.enqueueSmart(mix.map { it.track })
         return Result.success()

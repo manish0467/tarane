@@ -116,6 +116,7 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 SettingSwitch("Show podcasts", settings.podcasts) { change { music.settings.podcasts(it) } }
             }
             SettingsGroup("Downloads") {
+                StorageLimitSetting(music, settings.storageLimitMb)
                 SettingSwitch("Wi-Fi only downloads", settings.wifiDownloads) { change { music.settings.wifiDownloads(it) } }
                 SettingSwitch("Save downloads to shared music", settings.sharedDownloads, subtitle = "Visible to other music apps") { enabled ->
                     val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
@@ -197,5 +198,58 @@ internal fun SettingAction(title: String, subtitle: String? = null, action: () -
     Column(Modifier.fillMaxWidth().clickable(onClick = action).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge, color = glass.ink)
         subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = glass.inkDim) }
+    }
+}
+
+/**
+ * The download limit: how much the downloads use, and the most they may take, which can
+ * be anything up to what the phone has room for while keeping its safety reserve free.
+ */
+@Composable
+private fun StorageLimitSetting(music: org.ytm.app.core.MusicRepository, limitMb: Int) {
+    val glass = LocalGlass.current
+    val scope = rememberCoroutineScope()
+    val rows by music.downloads.rows.collectAsStateWithLifecycle(initialValue = emptyList())
+    val used = rows.filter { it.status == org.ytm.app.core.DownloadStatus.DONE }.sumOf { it.total ?: it.completed }
+    val free = remember(rows) { music.downloads.freeBytes() }
+    // The most it can be: what's downloaded plus what's free, less the 500 MB the phone keeps.
+    val maxMb = ((used + free - 500L * 1024 * 1024) / (1024L * 1024)).coerceAtLeast(100).toInt()
+    var text by remember(limitMb) { mutableStateOf("%.1f".format(limitMb / 1024.0)) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text("Download limit", style = MaterialTheme.typography.bodyLarge, color = glass.ink)
+        Text("%.2f GB used of %.1f GB · %.1f GB free on the phone".format(used / 1073741824.0, limitMb / 1024.0, free / 1073741824.0),
+            style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { (used.toFloat() / (limitMb * 1048576f)).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            color = if (used > limitMb * 1048576L * 0.9) Color(0xFFFFB347) else glass.glow,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.filter { c -> c.isDigit() || c == '.' }.take(6); error = null },
+                label = { Text("GB") },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = {
+                val mb = text.toDoubleOrNull()?.times(1024)?.toInt()
+                error = when {
+                    mb == null || mb < 100 -> "Enter at least 0.1 GB"
+                    mb > maxMb -> "This phone has room for up to %.1f GB".format(maxMb / 1024.0)
+                    else -> { scope.launch { music.settings.storageLimitMb(mb) }; null }
+                }
+            }) { Text("Set") }
+        }
+        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF6B6B)) }
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(1, 2, 5, 10).filter { it * 1024 <= maxMb }.forEach { gb ->
+                org.ytm.app.core.GlassChip("$gb GB", limitMb == gb * 1024) { scope.launch { music.settings.storageLimitMb(gb * 1024) } }
+            }
+        }
+        Text("Downloads stop at the limit, and always leave 500 MB free on the phone. Smart Offline fits its mix inside it.",
+            style = MaterialTheme.typography.bodySmall, color = glass.inkFaint, modifier = Modifier.padding(top = 8.dp))
     }
 }
