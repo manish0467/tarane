@@ -31,7 +31,7 @@ fun Track.asMediaItem(playlist: String? = null, radio: Boolean = false): MediaIt
     }
     val metadata = MediaMetadata.Builder().setTitle(title).setArtist(artists.joinToString { it.name })
         .setDurationMs(duration?.toLong()?.times(1000)).setTrackNumber(trackNr?.toInt())
-        .setAlbumTitle(album?.name).setArtworkUri(thumbs.maxByOrNull { it.width }?.url?.let(Uri::parse))
+        .setAlbumTitle(album?.name).setArtworkUri(org.ytm.app.core.Covers.url(thumbs, org.ytm.app.core.Covers.HUGE)?.let(Uri::parse))
         .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setIsPlayable(true).setExtras(extras).build()
     return MediaItem.Builder().setMediaId("$id/${UUID.randomUUID()}").setMediaMetadata(metadata)
         .setUri("ytm://song/$id").build()
@@ -102,6 +102,30 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
     private var filling = false
 
     private val guest get() = JamControls.status.value.guest
+    /** The song autoplay last started a radio from, so it asks once per song. */
+    private var autoplaySeed: String? = null
+
+    init {
+        // Autoplay: as the queue nears its end, carry on with a radio from the song playing.
+        engine.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYBACK_STATE_CHANGED,
+                        Player.EVENT_TIMELINE_CHANGED)) autoplay()
+            }
+        })
+    }
+
+    private fun autoplay() {
+        if (!music.settings.current.autoplay || guest || filling) return
+        if (engine.repeatMode != Player.REPEAT_MODE_OFF || engine.mediaItemCount == 0) return
+        if (paging?.isActive == true) return
+        // Two songs from the end, so the next one is ready (and prefetched) before the queue runs out.
+        if (engine.currentMediaItemIndex < engine.mediaItemCount - 2) return
+        val seed = engine.currentMediaItem?.videoId ?: return
+        if (seed == autoplaySeed) return
+        autoplaySeed = seed
+        startRadio(seed)
+    }
 
     fun followHost() {
         paging?.cancel()
