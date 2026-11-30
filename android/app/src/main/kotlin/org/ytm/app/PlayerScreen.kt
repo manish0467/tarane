@@ -115,7 +115,13 @@ import org.ytm.app.core.readableMessage
 
 @Composable
 internal fun Cover(song: MediaItem, modifier: Modifier, shape: Shape = Corners.art) {
-    AsyncImage(song.mediaMetadata.artworkUri, null,
+    val context = LocalContext.current
+    val uri = song.mediaMetadata.artworkUri
+    // Video thumbnails are cropped to the sleeve's square, as everywhere else.
+    val request = remember(uri) {
+        coil.request.ImageRequest.Builder(context).data(uri).crossfade(250).transformations(org.ytm.app.core.SquareCrop).build()
+    }
+    AsyncImage(request, null,
         modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentScale = ContentScale.Crop)
 }
 

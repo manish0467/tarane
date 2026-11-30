@@ -301,7 +301,7 @@ fun CollectionScreen(
         CollectionKind.ARTIST -> Target.Artist(id)
     }
     // The page takes its colour from its own cover, as Apple Music's release pages do.
-    val colors = rememberArtColors(details?.thumbs?.maxByOrNull { it.width }?.url)
+    val colors = rememberArtColors(details?.thumbs?.let { org.ytm.app.core.Covers.url(it, org.ytm.app.core.Covers.SMALL) })
     val tint by animateColorAsState(colors?.accent ?: glass.glow, tween(Motion.SLOW), label = "page")
     val page = tint.copy(alpha = if (glass.dark) 0.10f else 0.07f).compositeOver(glass.page)
     val bottom = LocalChromePadding.current.calculateBottomPadding() + 16.dp
@@ -422,7 +422,7 @@ private fun ReleaseHeader(
             if (details.thumbs.isNotEmpty()) {
                 Artwork(details.thumbs,
                     Modifier.size(240.dp).shadow(32.dp, Shapes.card, ambientColor = tint, spotColor = tint),
-                    shape = Shapes.card)
+                    shape = Shapes.card, px = org.ytm.app.core.Covers.HUGE)
             }
             Text(details.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center,
                 color = glass.ink, modifier = Modifier.padding(top = 22.dp))
@@ -474,7 +474,7 @@ private fun ArtistHeader(details: Details, page: Color, playlist: String?, subsc
     val glass = LocalGlass.current
     val playable = details.tracks.filterIndexed { i, _ -> i in details.tracks.visibleSongIndices(hideExplicit) }
     Box(Modifier.fillMaxWidth().aspectRatio(0.95f)) {
-        if (details.thumbs.isNotEmpty()) Artwork(details.thumbs, Modifier.matchParentSize(), shape = RectangleShape)
+        if (details.thumbs.isNotEmpty()) Artwork(details.thumbs, Modifier.matchParentSize(), shape = RectangleShape, px = org.ytm.app.core.Covers.HUGE)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
             0f to Color.Black.copy(alpha = 0.25f), 0.45f to Color.Transparent, 1f to page,
         )))
