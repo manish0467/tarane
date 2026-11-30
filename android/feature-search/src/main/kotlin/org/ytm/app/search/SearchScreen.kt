@@ -16,6 +16,11 @@ import org.ytm.app.core.Artwork
 import org.ytm.app.core.GlassChip
 import org.ytm.app.core.GlowButton
 import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.GlassButton
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.ytm.app.core.PillSegmentedControl
 import org.ytm.app.core.LocalSongActions
 import org.ytm.app.core.SectionHeader
@@ -204,10 +209,12 @@ fun SearchScreen(
         result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             ?.takeIf { it.isNotBlank() }?.let { spoken -> model.edit(spoken); submit(spoken) }
     }
-    // Back from results returns to the search box rather than leaving the tab.
+    // The page opens on Browse; tapping the search box swaps Browse for recent searches and brings the keyboard up.
+    var focused by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    // Back from results returns to the search box; Back from the box puts Browse back.
     BackHandler(enabled = state.results != null) { model.backToQuery() }
-    // An empty search page is for typing: put the cursor in the box.
-    LaunchedEffect(Unit) { if (state.query.isEmpty()) focus.requestFocus() }
+    BackHandler(enabled = state.results == null && focused) { focusManager.clearFocus(); model.edit("") }
 
     LazyColumn(contentPadding = chromePadding()) {
         item { ScreenHeading("Search") }
@@ -246,10 +253,12 @@ fun SearchScreen(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit(state.query) }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter)
-                    .border(1.dp, glass.hairlineStrong, CircleShape).focusRequester(focus),
+                    .border(1.dp, glass.hairlineStrong, CircleShape).focusRequester(focus)
+                    .onFocusChanged { focused = it.isFocused },
             )
         }
-        item {
+        // Where to search, once you're searching.
+        if (focused || state.query.isNotBlank() || state.results != null) item {
             val scopes = listOf(SearchScope.EVERYWHERE to "All", SearchScope.LIBRARY to "Library", SearchScope.UPLOADS to "Uploads")
             PillSegmentedControl(scopes.map { it.second }, scopes.indexOfFirst { it.first == state.scope },
                 Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, top = 12.dp)) { model.scope(scopes[it].first) }
@@ -276,7 +285,10 @@ fun SearchScreen(
                     }
                 }
                 null -> if (state.query.isBlank()) {
-                    if (recent.isNotEmpty()) {
+                    if (!focused) browse(moods, openBrowse) { model.loadMoods() }
+                    else if (recent.isEmpty()) item {
+                        MessageRow("Search songs, artists, albums, playlists and podcasts. Your searches will show up here.")
+                    } else {
                         item {
                             Row(Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gap, top = 18.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
@@ -293,7 +305,6 @@ fun SearchScreen(
                             }
                         }
                     }
-                    browse(moods, openBrowse) { model.loadMoods() }
                 }
             }
         }
@@ -313,6 +324,7 @@ private fun QueryRow(text: String, icon: androidx.compose.ui.graphics.vector.Ima
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.results(
     found: SearchResults,
     filter: Filter,
@@ -326,14 +338,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
         Filter.ALBUMS to found.albums, Filter.ARTISTS to found.artists, Filter.PLAYLISTS to found.playlists,
         Filter.COMMUNITY to found.community, Filter.PODCASTS to found.podcasts,
     )
-    item {
-        // Only kinds that have results get a chip.
+    stickyHeader(key = "filters") {
+        // Only kinds that have results get a pill; they stay under the search box while results scroll.
         val hideExplicit = LocalHideExplicit.current
         val available = Filter.entries.filter { kind ->
             kind == Filter.ALL || tracks[kind]?.visibleSongIndices(hideExplicit)?.isNotEmpty() == true || cards[kind]?.isNotEmpty() == true
         }
         if (available.size > 2) LazyRow(
-            contentPadding = PaddingValues(horizontal = Dimens.gutter, vertical = Dimens.gapSmall),
+            Modifier.fillMaxWidth().background(LocalGlass.current.page.copy(alpha = 0.94f)),
+            contentPadding = PaddingValues(horizontal = Dimens.gutter, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(available) { kind ->
@@ -341,11 +354,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
             }
         }
     }
-    // Shown in this order under ALL: songs first, then what people usually look for next.
-    val order = listOf(Filter.SONGS, Filter.ARTISTS, Filter.ALBUMS, Filter.VIDEOS, Filter.PLAYLISTS,
+    // Under All, the kinds come in order of how well their best result matches what was typed,
+    // so a search for a podcast's name leads with podcasts; ties keep the usual order.
+    val usual = listOf(Filter.SONGS, Filter.ARTISTS, Filter.ALBUMS, Filter.VIDEOS, Filter.PLAYLISTS,
         Filter.COMMUNITY, Filter.PODCASTS, Filter.EPISODES)
+    val best = usual.associateWith { kind ->
+        val songScores = tracks[kind]?.take(3)?.map { relevance(found.query, it.title, it.artists.joinToString { a -> a.name }) }.orEmpty()
+        val cardScores = cards[kind]?.take(3)?.map { relevance(found.query, it.title, it.subtitle) }.orEmpty()
+        (songScores + cardScores).maxOrNull() ?: -1.0
+    }
+    val order = usual.sortedByDescending { best[it] ?: -1.0 }
     var any = false
-    if (filter == Filter.ALL) topResult(found, onTarget)?.let { any = true }
+    if (filter == Filter.ALL) topResult(found, tracks, cards, order.firstOrNull { (best[it] ?: -1.0) >= 0 }, onTarget)?.let { any = true }
     for (kind in order) {
         if (filter != Filter.ALL && filter != kind) continue
         tracks[kind]?.let { list ->
@@ -397,21 +417,53 @@ private fun GridCard(card: Card, modifier: Modifier, open: () -> Unit) {
 }
 
 /**
- * The best match, shown large above everything else: the first song if there is one,
- * else the first artist or album. Returns null when nothing was found.
+ * How well a result matches what was typed, 0..1: the share of the query's words in its
+ * title (and, counting less, its subtitle), with exact and prefix matches on top.
  */
-private fun androidx.compose.foundation.lazy.LazyListScope.topResult(found: SearchResults, onTarget: (Target) -> Unit): Unit? {
-    val song = found.tracks.firstOrNull()
-    val card = found.artists.firstOrNull() ?: found.albums.firstOrNull()
+internal fun relevance(query: String, title: String, subtitle: String = ""): Double {
+    fun words(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().split(" ").filter { it.isNotEmpty() }
+    val q = words(query)
+    if (q.isEmpty()) return 0.0
+    val t = words(title)
+    val joinedQ = q.joinToString(" ")
+    val joinedT = t.joinToString(" ")
+    if (joinedT == joinedQ) return 1.0
+    if (joinedT.startsWith(joinedQ) || joinedQ.startsWith(joinedT) && t.isNotEmpty()) return 0.92
+    val inTitle = q.count { it in t }.toDouble() / q.size
+    val inSubtitle = q.count { it in words(subtitle) }.toDouble() / q.size
+    return 0.8 * inTitle + 0.15 * inSubtitle
+}
+
+/**
+ * The best match, shown large above everything else: the best-matching result of the
+ * best-matching kind (a song, an artist, a podcast…). Returns null when nothing was found.
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.topResult(
+    found: SearchResults,
+    tracks: Map<Filter, List<Track>>,
+    cards: Map<Filter, List<Card>>,
+    kind: Filter?,
+    onTarget: (Target) -> Unit,
+): Unit? {
+    kind ?: return null
+    val song = tracks[kind]?.take(3)?.maxByOrNull { relevance(found.query, it.title, it.artists.joinToString { a -> a.name }) }
+    val card = cards[kind]?.take(3)?.maxByOrNull { relevance(found.query, it.title, it.subtitle) }
     if (song == null && card == null) return null
-    item {
+    item(key = "top-result") {
         val glass = LocalGlass.current
         val actions = LocalSongActions.current
         val shown = song?.takeUnless { LocalHideExplicit.current && it.explicit }
+        if (shown == null && card == null) return@item
         val round = shown == null && card?.round == true
-        val thumbs = shown?.thumbs ?: card?.thumbs ?: return@item
+        val thumbs = shown?.thumbs ?: card?.thumbs.orEmpty()
         val title = shown?.title ?: card?.title.orEmpty()
-        val subtitle = if (shown != null) "Song · " + shown.artists.joinToString { it.name } else card?.subtitle.orEmpty()
+        val label = when (kind) {
+            Filter.SONGS -> "Song"
+            Filter.VIDEOS -> "Video"
+            Filter.EPISODES -> "Episode"
+            else -> ""
+        }
+        val subtitle = if (shown != null) "$label · " + shown.artists.joinToString { it.name } else card?.subtitle.orEmpty()
         val open = { if (shown != null) actions.play(listOf(shown), 0) else card?.let { onTarget(it.target) } }
         Column(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp)) {
             SectionHeaderInline("Top result")
@@ -427,6 +479,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.topResult(found: Sear
                     Text(title, style = MaterialTheme.typography.titleLarge, color = glass.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = glass.inkDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (shown != null) GlowButton("Play", Icons.Filled.PlayArrow, Modifier.padding(top = 10.dp)) { open() }
+                    else GlassButton("Open", Icons.AutoMirrored.Filled.ArrowForward, Modifier.padding(top = 10.dp)) { open() }
                 }
             }
         }
