@@ -283,6 +283,7 @@ private fun App(
                                     BrowseDestination.Charts -> "browse/charts"
                                     BrowseDestination.NewReleases -> "browse/new"
                                     is BrowseDestination.Category -> "browse/mood/${Uri.encode(destination.params)}/${Uri.encode(destination.title)}"
+                                    is BrowseDestination.Curated -> "browse/curated/${destination.id}"
                                 })
                             }
                         }
@@ -291,6 +292,9 @@ private fun App(
                             TrackListScreen(music, list) { nav.popBackStack() }
                         }
                         composable("browse/charts") { BrowseScreen(music, BrowseDestination.Charts, ::target) { nav.popBackStack() } }
+                        composable("browse/curated/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                            BrowseScreen(music, BrowseDestination.Curated(requireNotNull(entry.arguments?.getString("id"))), ::target) { nav.popBackStack() }
+                        }
                         composable("browse/new") { BrowseScreen(music, BrowseDestination.NewReleases, ::target) { nav.popBackStack() } }
                         composable(
                             "browse/mood/{params}/{title}",

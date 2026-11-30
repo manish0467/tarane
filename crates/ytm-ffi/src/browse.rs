@@ -82,6 +82,29 @@ impl YtmClient {
     pub async fn new_releases(self: Arc<Self>) -> Result<Vec<Card>, YtmError> {
         run(async move { self.finish(ytm::new_albums(&self.api, self.auth()).await.map(convert)) }).await
     }
+
+    /// Playlists for a query, YouTube Music's own first and then its listeners', without
+    /// the songs, albums and artists a full search also fetches: for curated collections
+    /// (charts, award winners, soundtracks).
+    pub async fn find_playlists(self: Arc<Self>, query: String) -> Result<Vec<Card>, YtmError> {
+        run(async move {
+            require_text(&query)?;
+            let (official, community) = tokio::join!(
+                ytm::search_cards(&self.api, &query, ytm::Filter::Playlists, self.auth()),
+                ytm::search_cards(&self.api, &query, ytm::Filter::Community, self.auth()),
+            );
+            let mut cards = official?;
+            let mut seen: std::collections::HashSet<String> = cards.iter().map(|c| c.title.clone()).collect();
+            cards.extend(
+                community
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|c| matches!(c.target, ytm_core::model::Target::Playlist(_)) && seen.insert(c.title.clone())),
+            );
+            Ok(convert(cards))
+        })
+        .await
+    }
 }
 
 #[cfg(test)]
