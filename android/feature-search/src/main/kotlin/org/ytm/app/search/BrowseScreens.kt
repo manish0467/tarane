@@ -20,6 +20,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.MilitaryTech
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Whatshot
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -71,7 +77,68 @@ sealed interface BrowseDestination {
     data object Charts : BrowseDestination
     data object NewReleases : BrowseDestination
     data class Category(val params: String, val title: String) : BrowseDestination
+    /** One of [CURATED]'s collections, by its id. */
+    data class Curated(val id: String) : BrowseDestination
 }
+
+/**
+ * A collection built from YouTube Music playlists: charts and award lists published as
+ * playlists (by YouTube Music, labels or listeners), found by search. Each shelf is one
+ * search; the page says the playlists are YouTube Music's, not the charts' own data.
+ */
+internal data class CuratedCollection(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val hue: Float,
+    val icon: ImageVector,
+    /** Shelf title to the search that fills it. */
+    val shelves: List<Pair<String, String>>,
+)
+
+private val year = java.time.Year.now().value
+
+internal val CURATED = listOf(
+    CuratedCollection("billboard", "Billboard charts", "Hot 100, Billboard 200, Global 200", 4f, Icons.AutoMirrored.Filled.TrendingUp, listOf(
+        "Billboard Hot 100" to "Billboard Hot 100 this week",
+        "Billboard 200" to "Billboard 200 top albums",
+        "Billboard Global 200" to "Billboard Global 200",
+        "Hot R&B / Hip-Hop" to "Billboard Hot R&B Hip-Hop Songs",
+        "Hot Country" to "Billboard Hot Country Songs",
+        "Year-end Hot 100" to "Billboard year end Hot 100 ${year - 1}",
+    )),
+    CuratedCollection("grammys", "Grammy Awards", "Winners and nominees", 44f, Icons.Filled.EmojiEvents, listOf(
+        "Nominees · $year" to "Grammy nominees $year",
+        "Winners · ${year - 1}" to "Grammy winners ${year - 1}",
+        "Record of the Year" to "Grammy Record of the Year winners",
+        "Album of the Year" to "Grammy Album of the Year winners",
+        "Best New Artist" to "Grammy Best New Artist winners",
+    )),
+    CuratedCollection("awards", "More awards", "Oscars, BRITs, VMAs, Billboard Music Awards", 280f, Icons.Filled.MilitaryTech, listOf(
+        "Oscar · Best Original Song" to "Oscar best original song winners",
+        "BRIT Awards" to "BRIT Awards winners",
+        "MTV Video Music Awards" to "MTV VMA winners",
+        "Billboard Music Awards" to "Billboard Music Awards winners",
+        "American Music Awards" to "American Music Awards winners",
+    )),
+    CuratedCollection("most", "Most played ever", "The most-streamed songs and most-viewed videos", 200f, Icons.Filled.Whatshot, listOf(
+        "Most streamed songs" to "most streamed songs of all time",
+        "Most viewed music videos" to "most viewed music videos of all time",
+        "Biggest songs of $year" to "biggest songs of $year",
+        "Biggest songs of ${year - 1}" to "biggest songs of ${year - 1}",
+    )),
+    CuratedCollection("soundtracks", "TV & film soundtracks", "Official playlists for shows, films and musicals", 330f, Icons.Filled.Movie, listOf(
+        "TV series" to "official soundtrack TV series",
+        "Streaming originals" to "original series soundtrack official playlist",
+        "Films" to "official movie soundtrack",
+        "Musicals" to "original cast recording musical",
+        "Anime" to "anime opening theme songs",
+        "Video games" to "video game soundtrack official",
+    )),
+)
+
+/** What a curated page holds: each shelf's title and the playlists its search found. */
+internal data class CuratedPage(val shelves: List<Pair<String, List<Card>>>)
 
 /** A colour for a category: YouTube Music's stripe colour, or a hue from its name when it gives none. */
 private fun moodColor(mood: Mood): Color =
@@ -93,6 +160,13 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.browse(
             FeatureTile("New releases", "Albums and singles", Icons.Filled.NewReleases, 265f, Modifier.weight(1f)) {
                 open(BrowseDestination.NewReleases)
             }
+        }
+    }
+    item { SectionHeader("Charts & awards") }
+    items(CURATED.chunked(2), key = { "curated-" + it.first().id }) { pair ->
+        Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            pair.forEach { c -> FeatureTile(c.title, c.subtitle, c.icon, c.hue, Modifier.weight(1f)) { open(BrowseDestination.Curated(c.id)) } }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
         }
     }
     when (groups) {
@@ -167,6 +241,15 @@ private class BrowseViewModel(private val music: MusicRepository, private val de
                     BrowseDestination.Charts -> client.charts()
                     BrowseDestination.NewReleases -> client.newReleases()
                     is BrowseDestination.Category -> client.mood(destination.params)
+                    is BrowseDestination.Curated -> {
+                        val collection = CURATED.first { it.id == destination.id }
+                        // Every shelf at once; one that fails or finds nothing is left out.
+                        CuratedPage(kotlinx.coroutines.coroutineScope {
+                            collection.shelves.map { (title, query) ->
+                                async { title to (runCatching { client.findPlaylists(query) }.getOrNull().orEmpty().take(12)) }
+                            }.awaitAll()
+                        }.filter { it.second.isNotEmpty() })
+                    }
                 }
             }
         }
@@ -182,6 +265,7 @@ fun BrowseScreen(music: MusicRepository, destination: BrowseDestination, onTarge
         BrowseDestination.Charts -> "Charts"
         BrowseDestination.NewReleases -> "New releases"
         is BrowseDestination.Category -> destination.title
+        is BrowseDestination.Curated -> CURATED.firstOrNull { it.id == destination.id }?.title.orEmpty()
     }
     Box(Modifier.fillMaxSize()) {
         androidx.compose.foundation.lazy.LazyColumn(contentPadding = chromePadding()) {
@@ -203,6 +287,16 @@ fun BrowseScreen(music: MusicRepository, destination: BrowseDestination, onTarge
                             items(value.top.indices.toList()) { index -> TrackRow(value.top, index, number = index + 1) }
                         }
                         if (value.playlists.isNotEmpty()) item { CardShelf("Chart playlists", value.playlists, onTarget) }
+                    }
+                    is CuratedPage -> {
+                        item {
+                            Text("Playlists on YouTube Music, published by YouTube Music, labels and listeners. " +
+                                "They're matched by name, so check a playlist's owner and date.",
+                                Modifier.padding(horizontal = Dimens.gutter, vertical = 4.dp),
+                                style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkDim)
+                        }
+                        if (value.shelves.isEmpty()) item { MessageRow("Couldn't find these playlists right now.", model::refresh) }
+                        value.shelves.forEach { (title, cards) -> item(key = title) { CardShelf(title, cards, onTarget) } }
                     }
                     is uniffi.ytm_ffi.MoodPage -> value.shelves.forEach { shelf ->
                         when (val kind = shelf.kind) {

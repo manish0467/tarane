@@ -50,6 +50,8 @@ data class PlaybackPreferences(
     val smartMode: SmartMode = SmartMode.BALANCED,
     /** The most downloads may take, in MB (2 GB unless changed). */
     val storageLimitMb: Int = 2048,
+    /** Keep playing similar songs when the queue runs out. */
+    val autoplay: Boolean = true,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -83,6 +85,7 @@ private val smartOffline = booleanPreferencesKey("smart_offline")
 private val smartSize = intPreferencesKey("smart_offline_size")
 private val smartMode = stringPreferencesKey("smart_offline_mode")
 private val storageLimit = intPreferencesKey("storage_limit_mb")
+private val autoplay = booleanPreferencesKey("autoplay")
 
 /** How many songs Smart Offline can keep. */
 val SMART_SIZES = listOf(25, 50, 100, 200)
@@ -123,6 +126,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             smartSize = prefs[smartSize]?.takeIf { it in SMART_SIZES } ?: 50,
             smartMode = SmartMode.entries.firstOrNull { it.name == prefs[smartMode] } ?: SmartMode.BALANCED,
             storageLimitMb = prefs[storageLimit]?.takeIf { it >= 100 } ?: 2048,
+            autoplay = prefs[autoplay] ?: true,
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -160,6 +164,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun smartOffline(enabled: Boolean) { store.edit { it[smartOffline] = enabled } }
     suspend fun smartSize(size: Int) { store.edit { it[smartSize] = size } }
     suspend fun smartMode(mode: SmartMode) { store.edit { it[smartMode] = mode.name } }
+    suspend fun autoplay(enabled: Boolean) { store.edit { it[autoplay] = enabled } }
     suspend fun storageLimitMb(mb: Int) { store.edit { it[storageLimit] = mb.coerceAtLeast(100) } }
     suspend fun bandLevel(frequencyHz: Int, value: Int) {
         store.edit { it[intPreferencesKey("$BAND_PREFIX$frequencyHz")] = value }

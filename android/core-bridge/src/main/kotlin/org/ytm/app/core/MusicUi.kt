@@ -131,14 +131,26 @@ fun SectionTitle(title: String) {
 
 /** A cover, with smooth corners (or round, for artists), fading in over a glass placeholder. */
 @Composable
-fun Artwork(thumbs: List<Thumb>, modifier: Modifier, round: Boolean = false, shape: androidx.compose.ui.graphics.Shape? = null) {
+fun Artwork(
+    thumbs: List<Thumb>,
+    modifier: Modifier,
+    round: Boolean = false,
+    shape: androidx.compose.ui.graphics.Shape? = null,
+    px: Int = Covers.LARGE,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val url = thumbs.maxByOrNull { it.width }?.url
-    val request = remember(url) { coil.request.ImageRequest.Builder(context).data(url).crossfade(250).build() }
+    val sized = remember(thumbs, px) { Covers.url(thumbs, px) }
+    // If the resized image fails, fall back to the thumbnail as YouTube Music gave it.
+    var url by remember(sized) { mutableStateOf(sized) }
+    val original = remember(thumbs) { thumbs.maxByOrNull { it.width }?.url }
+    val request = remember(url) {
+        coil.request.ImageRequest.Builder(context).data(url).crossfade(250).transformations(SquareCrop).build()
+    }
     AsyncImage(
         model = request,
         contentDescription = null,
         contentScale = ContentScale.Crop,
+        onError = { if (url != original && original != null) url = original },
         modifier = modifier
             .clip(shape ?: if (round) CircleShape else Shapes.art)
             .background(LocalGlass.current.fillStrong),

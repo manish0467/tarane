@@ -45,7 +45,7 @@ data class DownloadRow(
     companion object {
         fun from(track: Track, shared: Boolean, smart: Boolean = false) = DownloadRow(
             track.id, track.title, JSONArray(track.artists.map { it.name }).toString(),
-            track.album?.name, track.thumbs.maxByOrNull { it.width }?.url, track.duration?.toLong(),
+            track.album?.name, Covers.url(track.thumbs, Covers.LARGE), track.duration?.toLong(),
             track.trackNr?.toInt(), track.explicit, shared, smart = smart,
         )
     }
