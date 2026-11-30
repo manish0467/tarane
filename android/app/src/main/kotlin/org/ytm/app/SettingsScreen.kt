@@ -102,7 +102,12 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                     Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { change { music.settings.skipForward(SKIP_CHOICES[it]) } }
             }
             SettingsGroup("Playback") {
-                SettingSwitch("High stream quality", settings.quality == StreamQuality.HIGH) { change { music.settings.quality(it) } }
+                SettingSwitch("High quality on Wi-Fi", settings.quality == StreamQuality.HIGH) { change { music.settings.quality(it) } }
+                SettingSwitch("High quality on mobile data", settings.mobileQuality == StreamQuality.HIGH,
+                    subtitle = "Uses more data; standard is lighter on your plan") { change { music.settings.mobileQuality(it) } }
+                SettingSwitch("Skip silence", settings.skipSilence, subtitle = "Trim quiet gaps, handy for podcasts") {
+                    change { music.settings.skipSilence(it) }
+                }
                 SettingSwitch("Volume normalization", settings.normalize) { change { music.settings.normalize(it) } }
                 SettingSwitch("Skip SponsorBlock segments", settings.sponsorBlock) { change { music.settings.sponsorBlock(it) } }
             }

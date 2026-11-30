@@ -97,6 +97,8 @@ class PlaybackService : MediaLibraryService() {
         jam = JamSession(engine, queue, music, scope, ::roomChanged)
         JamControls.session = jam
         engine.addListener(jam)
+        SleepTimer.player = engine
+        engine.addListener(SleepTimer.listener)
         equalizer = SessionEqualizer(music)
         equalizer.bind(engine.audioSessionId)
         engine.addListener(ListeningSession(engine, music, scope))
@@ -229,6 +231,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         JamControls.session = null
+        SleepTimer.set(null)
+        SleepTimer.player = null
         jam.leave(end = false)
         scope.cancel()
         session.release()

@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.semantics
 import org.ytm.app.core.LocalGlass
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.OpenInFull
@@ -258,6 +259,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
     var mode by rememberSaveable { mutableStateOf(PlayerMode.COVER) }
     var fullLyrics by rememberSaveable { mutableStateOf(false) }
     var sleepPicker by remember { mutableStateOf(false) }
+    var nerd by rememberSaveable { mutableStateOf(false) }
     val sleepUntil by model.sleepTimer.collectAsStateWithLifecycle()
     var options by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf<AudioControls?>(null) }
@@ -353,6 +355,8 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                     DropdownMenuItem(text = { Text(if (sleepUntil != null) "Sleep timer · on" else "Sleep timer") },
                         leadingIcon = { Icon(Icons.Filled.Bedtime, null) },
                         onClick = { options = false; sleepPicker = true })
+                    DropdownMenuItem(text = { Text(if (nerd) "Hide stats for nerds" else "Stats for nerds") },
+                        leadingIcon = { Icon(Icons.Filled.Info, null) }, onClick = { options = false; nerd = !nerd })
                     DropdownMenuItem(text = { Text("Share song") }, leadingIcon = { Icon(Icons.Filled.Share, null) },
                         onClick = { options = false; share(context, song.mediaMetadata.title?.toString().orEmpty(), Links.song(id)) })
                     val extras = song.mediaMetadata.extras
@@ -466,6 +470,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
             }
         }
         BackHandler(enabled = mode != PlayerMode.COVER) { mode = PlayerMode.COVER }
+        if (nerd) NerdStats(id) { nerd = false }
         Spacer(Modifier.height(12.dp))
         val duration = state.duration
         ThinSlider(
@@ -634,4 +639,43 @@ private fun SkipButton(label: String, description: String, onClick: () -> Unit) 
             .pressable(onClick = onClick).semantics { contentDescription = description }.padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) { Text(label, style = MaterialTheme.typography.labelMedium, color = glass.ink) }
+}
+
+/** How the song is actually playing: format, quality, network and whether it's a local file. */
+@Composable
+private fun NerdStats(videoId: String, close: () -> Unit) {
+    val glass = LocalGlass.current
+    val music = (LocalContext.current.applicationContext as org.ytm.app.core.YtmApplication).music
+    val details by music.streamDetails.collectAsStateWithLifecycle()
+    val rows by music.downloads.rows.collectAsStateWithLifecycle(initialValue = emptyList())
+    val local = rows.firstOrNull { it.videoId == videoId && it.status == org.ytm.app.core.DownloadStatus.DONE }
+    val stream = details[videoId]
+    val prefs by music.settings.values.collectAsStateWithLifecycle()
+    val lines = buildList {
+        add("Video ID" to videoId)
+        if (local != null) {
+            add("Source" to "Downloaded file (offline)")
+            local.loudness?.let { add("Loudness" to "%.1f dB".format(it)) }
+        } else if (stream != null) {
+            add("Source" to if (stream.hls) "HLS stream" else "Progressive stream")
+            add("Format" to (stream.mime ?: "unknown"))
+            stream.itag?.let { add("itag" to "$it") }
+            add("Quality" to stream.quality.name.lowercase() + if (stream.metered) " (mobile data)" else " (Wi-Fi)")
+            stream.loudnessDb?.let { add("Loudness" to "%.1f dB".format(it)) }
+            add("Resolved in" to "${stream.resolveMs} ms")
+        } else add("Source" to "Not resolved yet")
+        add("Normalization" to if (prefs?.normalize == true) "on" else "off")
+        prefs?.let { if (it.speed != 1f || it.pitch != 1f) add("Speed / pitch" to "%.2f× / %.2f×".format(it.speed, it.pitch)) }
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp).glassFill(Shapes.small, strong = true).clickable(onClick = close)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        lines.forEach { (label, value) ->
+            Row {
+                Text(label, Modifier.width(110.dp), style = MaterialTheme.typography.labelSmall, color = glass.inkDim)
+                Text(value, style = MaterialTheme.typography.labelSmall, color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
 }

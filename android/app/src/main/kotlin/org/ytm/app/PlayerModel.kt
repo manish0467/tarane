@@ -198,37 +198,11 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     /** Jump back (negative) or forward within the song, as the notification's skip buttons do. */
     fun skip(seconds: Int) = command { org.ytm.app.playback.skipBy(it, seconds * 1000L) }
 
-    /** When the sleep timer stops playback: an elapsed-realtime deadline, [SLEEP_END_OF_SONG], or null when off. */
-    private val sleep = MutableStateFlow<Long?>(null)
-    val sleepTimer = sleep.asStateFlow()
-    private var sleepJob: Job? = null
+    /** The service's sleep timer: an elapsed-realtime deadline, [SLEEP_END_OF_SONG], or null when off. */
+    val sleepTimer = org.ytm.app.playback.SleepTimer.until
 
     /** Pause after [minutes], at the end of this song ([SLEEP_END_OF_SONG]), or never (null). */
-    fun sleepIn(minutes: Int?) {
-        sleepJob?.cancel()
-        sleep.value = null
-        when {
-            minutes == null -> Unit
-            minutes == SLEEP_END_OF_SONG.toInt() -> {
-                val playing = state.value.current?.mediaId ?: return
-                sleep.value = SLEEP_END_OF_SONG
-                // Pause as the next song starts, which is as close to the end as a controller can tell.
-                sleepJob = viewModelScope.launch {
-                    state.first { it.current?.mediaId != playing }
-                    command { it.pause() }
-                    sleep.value = null
-                }
-            }
-            else -> {
-                sleep.value = android.os.SystemClock.elapsedRealtime() + minutes * 60_000L
-                sleepJob = viewModelScope.launch {
-                    delay(minutes * 60_000L)
-                    command { it.pause() }
-                    sleep.value = null
-                }
-            }
-        }
-    }
+    fun sleepIn(minutes: Int?) = org.ytm.app.playback.SleepTimer.set(minutes)
 
     override fun playShuffled(songs: List<Track>, playlist: String?) {
         if (songs.isEmpty()) return
