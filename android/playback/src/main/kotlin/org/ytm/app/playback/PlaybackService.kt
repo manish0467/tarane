@@ -128,19 +128,21 @@ class PlaybackService : MediaLibraryService() {
             engine.volume = 10.0.pow(-(loudness ?: 0f) / 20.0).toFloat().coerceIn(0f, 1f)
         }
         scope.launch {
-            var previous = music.settings.read().quality
+            music.settings.read()
+            var previous = music.streamQuality()
             music.settings.values.filterNotNull().collect { preferences ->
                 updateVolume()
                 val parameters = PlaybackParameters(if (JamControls.status.value.code == null) preferences.speed else 1f, preferences.pitch)
                 if (engine.playbackParameters != parameters) engine.playbackParameters = parameters
                 equalizer.apply(preferences)
+                if (engine.skipSilenceEnabled != preferences.skipSilence) engine.skipSilenceEnabled = preferences.skipSilence
                 if (preferences.hideExplicit) queue.removeHidden()
-                if (previous != preferences.quality && engine.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING)) {
+                if (previous != music.streamQuality() && engine.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING)) {
                     // Recreate the source at the same position with the new format.
                     engine.stop()
                     engine.prepare()
                 }
-                previous = preferences.quality
+                previous = music.streamQuality()
             }
         }
         engine.addListener(object : Player.Listener {

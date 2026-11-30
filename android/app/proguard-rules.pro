@@ -14,6 +14,9 @@
 -keep class org.ytm.app.core.DownloadWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
+-keep class org.ytm.app.core.SmartOfflineWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
 -keep class org.ytm.app.core.SpotifyTransferWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }

@@ -42,6 +42,12 @@ data class PlaybackPreferences(
     /** How far the skip back and skip forward buttons jump, in seconds. */
     val skipBackSeconds: Int = 10,
     val skipForwardSeconds: Int = 10,
+    /** Quality on mobile data; [quality] is the one for Wi-Fi and other unmetered networks. */
+    val mobileQuality: StreamQuality = StreamQuality.STANDARD,
+    val skipSilence: Boolean = false,
+    val smartOffline: Boolean = false,
+    val smartSize: Int = 50,
+    val smartMode: SmartMode = SmartMode.BALANCED,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -69,6 +75,14 @@ private val theme = stringPreferencesKey("theme")
 private val reduceMotion = booleanPreferencesKey("reduce_motion")
 private val coverColors = booleanPreferencesKey("cover_colors")
 private val skipBack = intPreferencesKey("skip_back_seconds")
+private val mobileHigh = booleanPreferencesKey("mobile_high_quality")
+private val skipSilence = booleanPreferencesKey("skip_silence")
+private val smartOffline = booleanPreferencesKey("smart_offline")
+private val smartSize = intPreferencesKey("smart_offline_size")
+private val smartMode = stringPreferencesKey("smart_offline_mode")
+
+/** How many songs Smart Offline can keep. */
+val SMART_SIZES = listOf(25, 50, 100, 200)
 private val skipForward = intPreferencesKey("skip_forward_seconds")
 
 /** The jumps the skip buttons offer; Android has an icon for each. */
@@ -100,6 +114,11 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             coverColors = prefs[coverColors] ?: true,
             skipBackSeconds = prefs[skipBack]?.takeIf { it in SKIP_CHOICES } ?: 10,
             skipForwardSeconds = prefs[skipForward]?.takeIf { it in SKIP_CHOICES } ?: 10,
+            mobileQuality = if (prefs[mobileHigh] == true) StreamQuality.HIGH else StreamQuality.STANDARD,
+            skipSilence = prefs[skipSilence] ?: false,
+            smartOffline = prefs[smartOffline] ?: false,
+            smartSize = prefs[smartSize]?.takeIf { it in SMART_SIZES } ?: 50,
+            smartMode = SmartMode.entries.firstOrNull { it.name == prefs[smartMode] } ?: SmartMode.BALANCED,
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -132,6 +151,11 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun coverColors(enabled: Boolean) { store.edit { it[coverColors] = enabled } }
     suspend fun skipBack(seconds: Int) { store.edit { it[skipBack] = seconds } }
     suspend fun skipForward(seconds: Int) { store.edit { it[skipForward] = seconds } }
+    suspend fun mobileQuality(high: Boolean) { store.edit { it[mobileHigh] = high } }
+    suspend fun skipSilence(enabled: Boolean) { store.edit { it[skipSilence] = enabled } }
+    suspend fun smartOffline(enabled: Boolean) { store.edit { it[smartOffline] = enabled } }
+    suspend fun smartSize(size: Int) { store.edit { it[smartSize] = size } }
+    suspend fun smartMode(mode: SmartMode) { store.edit { it[smartMode] = mode.name } }
     suspend fun bandLevel(frequencyHz: Int, value: Int) {
         store.edit { it[intPreferencesKey("$BAND_PREFIX$frequencyHz")] = value }
     }

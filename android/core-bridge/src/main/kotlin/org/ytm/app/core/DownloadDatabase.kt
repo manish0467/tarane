@@ -29,6 +29,8 @@ data class DownloadRow(
     val uri: String? = null,
     val loudness: Float? = null,
     val error: String? = null,
+    /** Kept by Smart Offline, which may remove it again; false once you download it yourself. */
+    val smart: Boolean = false,
 ) {
     fun track(): Track {
         val names = JSONArray(artistsJson)
@@ -41,10 +43,10 @@ data class DownloadRow(
     }
 
     companion object {
-        fun from(track: Track, shared: Boolean) = DownloadRow(
+        fun from(track: Track, shared: Boolean, smart: Boolean = false) = DownloadRow(
             track.id, track.title, JSONArray(track.artists.map { it.name }).toString(),
             track.album?.name, track.thumbs.maxByOrNull { it.width }?.url, track.duration?.toLong(),
-            track.trackNr?.toInt(), track.explicit, shared,
+            track.trackNr?.toInt(), track.explicit, shared, smart = smart,
         )
     }
 }
@@ -68,9 +70,22 @@ internal interface DownloadDao {
 
     @Delete
     suspend fun delete(row: DownloadRow)
+
+    @Query("UPDATE downloads SET smart = 0 WHERE videoId IN (:ids)")
+    suspend fun keep(ids: List<String>)
+
+    @Query("SELECT * FROM downloads WHERE smart = 1")
+    suspend fun smart(): List<DownloadRow>
 }
 
-@Database(entities = [DownloadRow::class], version = 1, exportSchema = false)
+/** Version 2 adds the Smart Offline mark; every existing download was the user's own. */
+internal val DOWNLOADS_1_2 = object : androidx.room.migration.Migration(1, 2) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE downloads ADD COLUMN smart INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [DownloadRow::class], version = 2, exportSchema = false)
 internal abstract class DownloadDatabase : RoomDatabase() {
     abstract fun downloads(): DownloadDao
 }

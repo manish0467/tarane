@@ -41,7 +41,7 @@ internal class Streams(private val music: MusicRepository) {
 
     private fun current(id: String): StreamInfo? = entries.get(id)?.takeIf {
         it.network == music.networkRevision.value && it.account == music.accountRevision.value &&
-            it.quality == music.settings.current.quality &&
+            it.quality == music.streamQuality() &&
             (it.info.expiresAtMs?.toLong() ?: Long.MAX_VALUE) > System.currentTimeMillis() + 60_000
     }?.info
 
@@ -55,7 +55,8 @@ internal class Streams(private val music: MusicRepository) {
         current(id) ?: run {
             val network = music.networkRevision.value
             val account = music.accountRevision.value
-            val quality = music.settings.read().quality
+            music.settings.read()
+            val quality = music.streamQuality()
             music.resolve(id, quality).also { entries.put(id, Entry(network, account, quality, it)) }
         }
     }

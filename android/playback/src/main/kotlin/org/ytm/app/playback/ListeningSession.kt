@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.ytm.app.core.MusicRepository
+import org.ytm.app.core.PlayRow
 import uniffi.ytm_ffi.ScrobbleAccounts
 import uniffi.ytm_ffi.ScrobbleService
 import uniffi.ytm_ffi.ScrobbleTrack
@@ -30,6 +31,8 @@ internal class ListeningSession(
         val skipped = mutableSetOf<SponsorSegment>()
         val announced = mutableSetOf<ScrobbleService>()
         val submitted = mutableSetOf<ScrobbleService>()
+        /** Written to the phone's play log (once per play). */
+        var logged = false
     }
 
     private data class Sample(val position: Long, val at: Long, val speed: Float)
@@ -82,6 +85,24 @@ internal class ListeningSession(
         if (preferences.sponsorBlock && !JamControls.status.value.guest) skip(current, position, duration)
 
         val metadata = current.item.mediaMetadata
+        // The phone's own play log, for Smart Offline and Replay: the scrobbling rule, no account needed.
+        if (!current.logged && duration >= 30_000 && current.playedMs >= minOf(duration / 2, 240_000)) {
+            current.logged = true
+            val extras = metadata.extras
+            val row = PlayRow(
+                videoId = current.item.videoId,
+                title = metadata.title?.toString().orEmpty(),
+                artist = extras?.getString("artist") ?: metadata.artist?.toString().orEmpty(),
+                artistId = extras?.getStringArray("artistIds")?.firstOrNull { !it.isNullOrBlank() },
+                album = metadata.albumTitle?.toString(),
+                albumId = extras?.getString("albumId"),
+                cover = metadata.artworkUri?.toString(),
+                durationMs = duration,
+                playedAt = (current.startedAt ?: System.currentTimeMillis() / 1000) * 1000,
+                listenedMs = current.playedMs,
+            )
+            scope.launch { quietly("Play log") { music.plays.record(row) } }
+        }
         val artist = metadata.extras?.getString("artist")?.takeIf(String::isNotBlank) ?: return
         val title = metadata.title?.toString()?.takeIf(String::isNotBlank) ?: return
         val accounts = music.scrobbleAccounts.value ?: return

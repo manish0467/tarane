@@ -31,6 +31,7 @@ import uniffi.ytm_ffi.StreamSource
 import uniffi.ytm_ffi.StreamInfo
 import uniffi.ytm_ffi.YtmClient
 import java.io.File
+import kotlinx.coroutines.flow.drop
 
 class YtmApplication : Application() {
     lateinit var music: MusicRepository
@@ -42,7 +43,16 @@ class YtmApplication : Application() {
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) = music.networkChanged()
-                override fun onLost(network: Network) = music.networkChanged()
+                override fun onLost(network: Network) {
+                    music.connection(online = false, metered = false)
+                    music.networkChanged()
+                }
+                override fun onCapabilitiesChanged(network: Network, caps: android.net.NetworkCapabilities) {
+                    music.connection(
+                        online = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                        metered = !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+                    )
+                }
             },
         )
     }
@@ -53,11 +63,40 @@ class MusicRepository internal constructor(private val application: Application)
     val settings = PlaybackSettings(application, applicationScope)
     val downloads by lazy { DownloadRepository(application, settings) }
     val spotifyTransfers by lazy { SpotifyTransfers(application) }
+    val plays by lazy { PlayLog(application) }
+
+    /** Whether there's a working connection, and whether it costs data (mobile, hotspots). */
+    private val online = MutableStateFlow(true)
+    val isOnline = online.asStateFlow()
+    @Volatile var metered = false
+        private set
+
+    internal fun connection(online: Boolean, metered: Boolean) {
+        this.online.value = online
+        this.metered = metered
+    }
+
+    /** The quality to stream at on the network in use: Settings' Wi-Fi or mobile-data choice. */
+    fun streamQuality(): StreamQuality = settings.current.let { if (metered) it.mobileQuality else it.quality }
+
+    /** What the last resolve of each song chose, for Stats for nerds. */
+    val streamDetails = MutableStateFlow<Map<String, StreamDetails>>(emptyMap())
     init {
         applicationScope.launch(Dispatchers.IO) {
             try { downloads.recover() }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { Log.w("YtmApp", "Could not resume downloads: ${e.javaClass.simpleName}") }
+        }
+        // Keep Smart Offline's schedule in step with its settings, and refresh the mix when they change.
+        applicationScope.launch {
+            settings.values.filterNotNull().map { Triple(it.smartOffline, it.smartSize, it.smartMode) }.distinctUntilChanged()
+                .drop(1).collect { (enabled, _, _) ->
+                    SmartOffline.schedule(application, enabled)
+                    SmartOffline.runNow(application)
+                }
+        }
+        applicationScope.launch {
+            SmartOffline.schedule(application, settings.read().smartOffline)
         }
     }
     val equalizerBands = MutableStateFlow<List<EqualizerBand>>(emptyList())
@@ -136,6 +175,9 @@ class MusicRepository internal constructor(private val application: Application)
             val elapsed = SystemClock.elapsedRealtime() - start
             val hls = result.source is StreamSource.Hls
             Log.i("YtmApp", "resolve mime=${result.mime} itag=${result.itag} hls=$hls latencyMs=$elapsed")
+            streamDetails.value = (streamDetails.value + (videoId to StreamDetails(
+                result.mime, result.itag?.toInt(), hls, result.loudnessDb, quality, metered, elapsed,
+            ))).entries.toList().takeLast(32).associate { it.toPair() }
             return result
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
@@ -145,3 +187,14 @@ class MusicRepository internal constructor(private val application: Application)
         }
     }
 }
+
+/** How a song is being streamed, as Stats for nerds shows it. */
+data class StreamDetails(
+    val mime: String?,
+    val itag: Int?,
+    val hls: Boolean,
+    val loudnessDb: Float?,
+    val quality: StreamQuality,
+    val metered: Boolean,
+    val resolveMs: Long,
+)

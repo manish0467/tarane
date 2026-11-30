@@ -20,7 +20,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class DownloadRepository internal constructor(private val app: Application, private val settings: PlaybackSettings) {
-    private val dao = Room.databaseBuilder(app, DownloadDatabase::class.java, "downloads.db").build().downloads()
+    private val dao = Room.databaseBuilder(app, DownloadDatabase::class.java, "downloads.db").addMigrations(DOWNLOADS_1_2).build().downloads()
     private val state = Mutex()
     internal val worker = Mutex()
     private val storage = File(app.filesDir, "downloads")
@@ -34,8 +34,28 @@ class DownloadRepository internal constructor(private val app: Application, priv
         val shared = settings.read().sharedDownloads
         val rows = tracks.filter { VIDEO_ID.matches(it.id) }.distinctBy { it.id }.map { DownloadRow.from(it, shared) }
         if (rows.isEmpty()) return
+        state.withLock {
+            dao.insert(rows)
+            // Downloading a song Smart Offline already keeps makes it yours: it stays.
+            dao.keep(rows.map { it.videoId })
+        }
+        schedule()
+    }
+
+    /** Smart Offline's downloads: queue [tracks] as its own, leaving yours untouched. */
+    suspend fun enqueueSmart(tracks: List<Track>) {
+        val shared = settings.read().sharedDownloads
+        val rows = tracks.filter { VIDEO_ID.matches(it.id) }.distinctBy { it.id }.map { DownloadRow.from(it, shared, smart = true) }
+        if (rows.isEmpty()) return
         state.withLock { dao.insert(rows) }
         schedule()
+    }
+
+    /** Removes Smart Offline downloads that are no longer in [keep]. Returns how many went. */
+    suspend fun pruneSmart(keep: Set<String>): Int {
+        val gone = withContext(Dispatchers.IO) { dao.smart() }.filter { it.videoId !in keep }
+        gone.forEach { remove(it.videoId) }
+        return gone.size
     }
 
     suspend fun retry(id: String) {
