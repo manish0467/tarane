@@ -2,6 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The self-updater hands new releases to Android's installer, which asks before installing. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application android:name="org.ytm.app.core.YtmApplication" android:label="@string/app_name" android:icon="@mipmap/tarane_icon" android:roundIcon="@mipmap/tarane_icon_round"
         android:allowBackup="false" android:theme="@style/Theme.Ytm">
@@ -25,5 +27,6 @@
                 <data android:scheme="https" android:host="tarane.gettarane.workers.dev" android:pathPrefix="/jam" />
             </intent-filter>
         </activity>
+        <receiver android:name=".update.UpdateReceiver" android:exported="false" />
     </application>
 </manifest>

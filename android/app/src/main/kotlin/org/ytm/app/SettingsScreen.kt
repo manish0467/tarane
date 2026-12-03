@@ -3,6 +3,7 @@ package org.ytm.app
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import org.ytm.app.update.summary
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -147,6 +148,17 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
                 }
                 SettingAction("Tarane", "Version $version · GPL-3.0") {}
+                val update by org.ytm.app.update.Updater.state.collectAsStateWithLifecycle()
+                SettingAction("Check for updates", update.summary()) {
+                    if (update.update != null) org.ytm.app.update.Updater.showDialog()
+                    else org.ytm.app.update.Updater.check(context, manual = true)
+                }
+                var automatic by remember { mutableStateOf(org.ytm.app.update.Updater.automatic(context)) }
+                SettingSwitch("Check for updates automatically", automatic,
+                    subtitle = "Once a day, asks GitHub whether a newer Tarane is out") {
+                    automatic = it
+                    org.ytm.app.update.Updater.setAutomatic(context, it)
+                }
                 SettingSwitch("Count me in \"listening now\"", settings.listeningCount,
                     subtitle = "While music plays, adds one to the live count on the Tarane website. " +
                         "Sends only a random number that changes each time the app starts") {

@@ -178,6 +178,9 @@ private fun App(
         invitation?.let { model.showJam(it); consumed() }
     }
     jamSheet?.let { JamSheet(model, it) }
+    val appContext = LocalContext.current
+    LaunchedEffect(Unit) { org.ytm.app.update.Updater.checkIfDue(appContext) }
+    org.ytm.app.update.UpdateDialog()
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
