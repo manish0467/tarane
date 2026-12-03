@@ -19,12 +19,13 @@ pub fn parse(text: &str) -> Option<Link> {
 }
 
 /// The room code in a launch argument, if it is a jam link:
-/// `ytm-rs://jam/CODE[/]` (any case) or the https share link with `?c=CODE`.
+/// `tarane://jam/CODE[/]` or `ytm-rs://jam/CODE[/]` (any case), or an https share link
+/// with `?c=CODE`: the Tarane site's, or the original ytm-rs site's from before.
 pub fn jam_code(arg: &str) -> Option<String> {
     let arg = arg.trim().trim_matches('"');
     let (scheme, rest) = arg.split_once("://")?;
     let rest = rest.split('#').next().unwrap_or("");
-    if scheme.eq_ignore_ascii_case("ytm-rs") {
+    if scheme.eq_ignore_ascii_case("tarane") || scheme.eq_ignore_ascii_case("ytm-rs") {
         // `jam/CODE`, `jam/CODE/`, or `jam/?c=CODE`.
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         let path = path.trim_end_matches('/');
@@ -41,7 +42,8 @@ pub fn jam_code(arg: &str) -> Option<String> {
         let (path, query) = rest.split_once('?')?;
         let lower = path.to_ascii_lowercase();
         let path = lower.trim_end_matches('/').trim_end_matches("/index.html");
-        if path != "grapedjuice.github.io/ytm-rs/jam" {
+        let tarane = format!("{}/jam", crate::jam::SITE_HOST);
+        if path != tarane && path != "grapedjuice.github.io/ytm-rs/jam" {
             return None;
         }
         return query_param(query, "c").and_then(crate::jam::normalize_code);
@@ -173,7 +175,13 @@ mod tests {
     #[test]
     fn jams() {
         assert_eq!(parse("ytm-rs://jam/ABC234"), Some(Link::Jam("ABC234".into())));
+        assert_eq!(parse("tarane://jam/abc234"), Some(Link::Jam("ABC234".into())));
         assert_eq!(parse("https://grapedjuice.github.io/ytm-rs/jam/?c=abc234"), Some(Link::Jam("ABC234".into())));
+        assert_eq!(parse(&crate::jam::share_link("ABC234")), Some(Link::Jam("ABC234".into())));
+        assert_eq!(parse("https://tarane.gettarane.workers.dev/jam?c=abc234#x"), Some(Link::Jam("ABC234".into())));
+        // Another page of the site, or another host, is not a room.
+        assert_ne!(parse("https://tarane.gettarane.workers.dev/?c=ABC234"), Some(Link::Jam("ABC234".into())));
+        assert_ne!(parse("https://evil.example/jam/?c=ABC234"), Some(Link::Jam("ABC234".into())));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Jam deep links: `ytm-rs://jam/CODE` and `https://grapedjuice.github.io/ytm-rs/jam/?c=CODE`.
+//! Jam deep links: `ytm-rs://jam/CODE` and the https share links (the Tarane site's, or `https://grapedjuice.github.io/ytm-rs/jam/?c=CODE`).
 //!
 //! Clicking a link launches a new process with the URL as its argument. If another
 //! instance is already running, the new one hands the code over a named pipe (a Unix

@@ -154,3 +154,14 @@ section h2 { margin: 0 0 1.5rem; font-weight: 800; font-size: clamp(1.75rem, 3.6
   .sung span { animation: none; background-size: 100% 100%, auto; }
   .melody svg { animation: none; clip-path: none; }
 }
+
+/* The /jam/ invite page: the room code is the thing to read. */
+.invite { padding: clamp(3rem, 10vw, 7rem) var(--gutter) 4rem; max-width: 48rem; }
+.invite h1 { margin: 0; font-weight: 800; font-size: clamp(2.25rem, 6vw, 3.75rem); line-height: 1.02; letter-spacing: -0.04em; }
+.invite .code {
+  margin: 1.75rem 0 0;
+  font-weight: 800; font-size: clamp(2rem, 7vw, 3.25rem); letter-spacing: 0.06em;
+  background: var(--sing); background-clip: text; -webkit-background-clip: text; color: transparent;
+}
+.invite .lede { margin-top: 1rem; }
+.invite .actions[hidden], .invite .lede[hidden] { display: none; }

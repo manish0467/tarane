@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Listen together in Tarane</title>
+  <meta name="description" content="You've been invited to a Tarane room: everyone in it hears the same song at the same moment.">
+  <meta name="theme-color" content="#1E1030">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <meta property="og:title" content="Listen together in Tarane">
+  <meta property="og:description" content="You've been invited to a room. Open it in Tarane to hear the same song at the same moment.">
+  <meta property="og:image" content="/og.png">
+  <link rel="preload" href="/fonts/inter_extrabold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/" aria-label="Tarane home">
+      <img src="/icon.svg" alt="" width="36" height="36">
+      <span>Tarane</span>
+    </a>
+  </header>
+
+  <main class="invite">
+    <h1>You're invited to listen together</h1>
+    <p class="code" id="code" aria-live="polite"></p>
+    <p class="lede" id="what">Everyone in the room hears the same song at the same moment.</p>
+    <div class="actions" id="actions" hidden>
+      <a class="button" id="open" href="/">Open in Tarane</a>
+      <a class="bar-link" href="/#install">Don't have Tarane? Install it</a>
+    </div>
+    <p class="lede" id="after" hidden>After installing, open this link again and you'll go straight into the room.</p>
+  </main>
+
+  <script>
+    (function () {
+      var ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+      var raw = (new URLSearchParams(location.search).get('c') || '').trim().toUpperCase();
+      var ok = raw.length === 6 && raw.split('').every(function (ch) { return ALPHABET.indexOf(ch) >= 0; });
+      if (!ok) {
+        document.getElementById('code').textContent = '';
+        document.getElementById('what').textContent = 'This link is missing its room code. Ask whoever sent it for the link again.';
+        return;
+      }
+      document.getElementById('code').textContent = 'Room ' + raw;
+      document.getElementById('open').href = 'tarane://jam/' + raw;
+      document.getElementById('actions').hidden = false;
+      document.getElementById('after').hidden = false;
+    })();
+  </script>
+</body>
+</html>

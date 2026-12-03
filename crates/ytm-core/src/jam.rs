@@ -30,9 +30,12 @@ const SERVER: &str = "wss://jam.gettarane.workers.dev";
 pub const ALPHABET: &str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 pub const CODE_LEN: usize = 6;
 
+/// The Tarane website, whose `/jam/` page hands a share link to the app.
+pub const SITE_HOST: &str = "tarane.gettarane.workers.dev";
+
 /// Link that opens the app (through the website) and joins the room.
 pub fn share_link(code: &str) -> String {
-    format!("https://grapedjuice.github.io/ytm-rs/jam/?c={code}")
+    format!("https://{SITE_HOST}/jam/?c={code}")
 }
 
 /// A fresh random room code.
