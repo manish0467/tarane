@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy · Tarane</title>
+  <meta name="description" content="What Tarane sends, to whom, and when. It has no account of its own, no ads and no analytics.">
+  <meta name="theme-color" content="#1E1030">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/inter_extrabold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/" aria-label="Tarane home">
+      <img src="/icon.svg" alt="" width="36" height="36">
+      <span>Tarane</span>
+    </a>
+    <a class="bar-link" href="/#install">Download</a>
+  </header>
+
+  <main class="doc">
+    <h1>Privacy</h1>
+    <p>Tarane has no account of its own, no ads and no analytics, and it collects nothing about you. The app talks
+      only to the services below, and only for the features that need them.</p>
+
+    <h2>Always</h2>
+    <ul>
+      <li><strong>YouTube Music and Google</strong> (<code>music.youtube.com</code>, <code>youtube.com</code>,
+        <code>youtubei.googleapis.com</code>, <code>googlevideo.com</code>, <code>googleusercontent.com</code>,
+        <code>accounts.google.com</code>): browsing, search, playback, downloads, and your library, likes and
+        playlists. If you sign in, the sign-in stays on your phone.</li>
+      <li><strong>Lyrics</strong> (<code>lyrics.api.dacubeking.com</code>, <code>unison.betterlyrics.org</code>,
+        <code>lrclib.net</code>): the song's YouTube ID, title, artist, album and length, to find its lyrics.</li>
+      <li><strong>SponsorBlock</strong> (<code>sponsor.ajay.app</code>): the first four characters of a hash of the
+        video's ID, to find non-music parts of music videos to skip. It never learns which video is playing.</li>
+    </ul>
+
+    <h2>Only when you use them</h2>
+    <ul>
+      <li><strong>Last.fm</strong> (<code>ws.audioscrobbler.com</code>) and <strong>ListenBrainz</strong>
+        (<code>api.listenbrainz.org</code>), after you connect an account: the songs you play (title, artist, album,
+        length and when you played them).</li>
+      <li><strong>Spotify</strong> (<code>spotify.com</code>), when you bring playlists over, to read the ones you
+        pick. The transfer also downloads a public file it needs from <code>code.thetadev.de</code>.</li>
+      <li><strong>Shazam</strong> (<code>amp.shazam.com</code>, run by Apple), when you use Recognize song: a
+        fingerprint of up to 12 seconds of what your microphone hears (the peaks of the sound, which can't be
+        played back), with a random ID. The recording itself never leaves your phone.</li>
+      <li><strong>Listen together</strong> (<code>jam.gettarane.workers.dev</code>, on Cloudflare), while you're in
+        a room: the room code, the name you show in the room, the queue and the play state. No audio and no
+        account details. A room's data is deleted when it ends; only counts of rooms and people are kept.</li>
+    </ul>
+
+    <h2>On by default, with a switch</h2>
+    <ul>
+      <li><strong>Listening now</strong> (Settings › About): while music plays, the app tells the same relay about
+        every two minutes, under a random ID made up each time playback starts, and says when it stops. Nothing
+        else is sent. The relay forgets an ID five minutes after it last heard it and keeps only the count, which
+        this website shows.</li>
+      <li><strong>Updates</strong> (Settings › About): once a day, the app asks GitHub (<code>api.github.com</code>)
+        for Tarane's latest release, and downloads it from <code>github.com</code> when you choose to update.</li>
+    </ul>
+
+    <h2>This website</h2>
+    <p>It's static and sets no cookies. Your browser asks the relay for the live counts and GitHub for the latest
+      release.</p>
+  </main>
+
+  <footer class="foot">
+    <p><a href="/">Tarane</a> is free software under the GNU GPL v3.0.</p>
+  </footer>
+</body>
+</html>

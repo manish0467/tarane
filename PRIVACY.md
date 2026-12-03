@@ -24,7 +24,9 @@ app talks only to the services below, and only for the features that need them.
   app tells the same relay about every two minutes, under a random ID made up each time playback
   starts, and says when it stops. Nothing else is sent. The relay forgets an ID five minutes after it
   last heard it and keeps only the count, which the Tarane website shows.
-- **GitHub** (`github.com`, `api.github.com`), to check for and download Tarane updates.
+- **Updates** (on by default; Settings, "Check for updates automatically"): once a day the app asks
+  GitHub (`api.github.com`) for Tarane's latest release, and downloads it from `github.com` when you
+  choose to update.
 
 The Tarane website (`tarane.gettarane.workers.dev`) is static. It asks the relay for the live counts
 and GitHub for the latest release, and sets no cookies.

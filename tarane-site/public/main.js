@@ -39,7 +39,9 @@
         ['download', 'download-2'].forEach(function (id) { document.getElementById(id).href = apk.browser_download_url; });
         var mb = Math.round(apk.size / 1048576);
         var version = String(list[i].tag_name || '').replace(/^v/, '');
-        document.getElementById('file').textContent = 'Version ' + version + ', ' + mb + ' MB, Android 8.0 or newer';
+        document.getElementById('file').textContent = 'Version ' + version + ', ' + mb + ' MB, Android 8.0 or newer.';
+        var notes = document.getElementById('notes');
+        if (list[i].html_url) { notes.href = list[i].html_url; notes.hidden = false; }
         return;
       }
     })

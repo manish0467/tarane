@@ -165,3 +165,17 @@ section h2 { margin: 0 0 1.5rem; font-weight: 800; font-size: clamp(1.75rem, 3.6
 }
 .invite .lede { margin-top: 1rem; }
 .invite .actions[hidden], .invite .lede[hidden] { display: none; }
+
+/* "What's new" beside the version under the download button. */
+.file a { color: var(--cream); margin-left: 0.5rem; text-underline-offset: 0.2em; }
+.file a[hidden] { display: none; }
+
+/* /privacy/: a readable column of text. */
+.doc { padding: clamp(3rem, 8vw, 5.5rem) var(--gutter) 4rem; max-width: 44rem; }
+.doc h1 { margin: 0 0 1rem; font-weight: 800; font-size: clamp(2.25rem, 6vw, 3.5rem); line-height: 1.02; letter-spacing: -0.04em; }
+.doc h2 { margin: 2.25rem 0 0.5rem; font-size: 1.1875rem; letter-spacing: -0.015em; }
+.doc p, .doc li { color: var(--lilac); }
+.doc ul { padding-left: 1.1rem; }
+.doc li { margin: 0.55rem 0; }
+.doc strong { color: var(--cream); }
+.doc code { font-size: 0.875em; color: var(--cream); overflow-wrap: anywhere; }
