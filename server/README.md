@@ -17,7 +17,7 @@ npx wrangler login
 npx wrangler deploy
 ```
 
-The worker comes up at `https://ytm-rs-jam.<your-subdomain>.workers.dev`.
+The worker comes up at `https://jam.<your-subdomain>.workers.dev` (ours: `jam.gettarane.workers.dev`).
 
 ## Develop and test
 
