@@ -179,3 +179,14 @@ section h2 { margin: 0 0 1.5rem; font-weight: 800; font-size: clamp(1.75rem, 3.6
 .doc li { margin: 0.55rem 0; }
 .doc strong { color: var(--cream); }
 .doc code { font-size: 0.875em; color: var(--cream); overflow-wrap: anywhere; }
+
+/* What's new and Questions share the feature list's rhythm. */
+.new, .faq { padding: clamp(3.5rem, 8vw, 6.5rem) var(--gutter) 0; }
+.new[hidden] { display: none; }
+.new ul { margin: 0; padding-left: 1.1rem; max-width: 44rem; color: var(--lilac); }
+.new li { margin: 0.45rem 0; }
+.faq dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 0 clamp(2rem, 5vw, 4rem); max-width: 72rem; }
+.faq dl > div { padding: 1.25rem 0 1.5rem; border-top: 1px solid var(--line); }
+.faq dt { font-weight: 800; font-size: 1.1875rem; letter-spacing: -0.015em; }
+.faq dd { margin: 0.4rem 0 0; color: var(--lilac); max-width: 34rem; }
+.faq a { color: var(--cream); text-underline-offset: 0.2em; }

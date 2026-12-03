@@ -1,8 +1,7 @@
-// Tarane site: the live listener count and the APK download link.
+// Tarane site: the live listener count and the latest release.
 (function () {
   'use strict';
   var STATS = 'https://jam.gettarane.workers.dev/stats';
-  var RELEASES = 'https://api.github.com/repos/manish0467/tarane/releases?per_page=15';
 
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
@@ -27,25 +26,26 @@
       document.getElementById('live').textContent = 'The room count isn’t available right now.';
     });
 
-  // Point both download buttons at the newest release that has an Android APK.
-  fetch(RELEASES, { headers: { Accept: 'application/vnd.github+json' } })
+  // The newest release, from this site's own server: version and size by the button, notes below.
+  fetch('/api/latest', { cache: 'no-store' })
     .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then(function (list) {
-      for (var i = 0; i < list.length; i++) {
-        var assets = list[i].assets || [];
-        var apk = assets.filter(function (a) { return /android-universal\.apk$/.test(a.name); })[0] ||
-                  assets.filter(function (a) { return /\.apk$/.test(a.name); })[0];
-        if (!apk) continue;
-        ['download', 'download-2'].forEach(function (id) { document.getElementById(id).href = apk.browser_download_url; });
-        var mb = Math.round(apk.size / 1048576);
-        var version = String(list[i].tag_name || '').replace(/^v/, '');
-        document.getElementById('file').textContent = 'Version ' + version + ', ' + mb + ' MB, Android 8.0 or newer.';
-        var notes = document.getElementById('notes');
-        if (list[i].html_url) { notes.href = list[i].html_url; notes.hidden = false; }
-        return;
-      }
+    .then(function (release) {
+      if (!release || !release.version) return;
+      var size = release.size ? ', ' + Math.round(release.size / 1048576) + ' MB' : '';
+      document.getElementById('file').textContent = 'Version ' + release.version + size + ', Android 8.0 or newer.';
+      var notes = (release.notes || []).filter(function (line) { return line.length > 2; });
+      if (!notes.length) return;
+      var list = document.getElementById('new-list');
+      notes.forEach(function (line) {
+        var item = document.createElement('li');
+        item.textContent = line.replace(/^[-*•]\s*/, '');
+        list.appendChild(item);
+      });
+      document.getElementById('new-title').textContent = "What's new in " + release.version;
+      document.getElementById('new').hidden = false;
+      document.getElementById('notes').hidden = false;
     })
-    .catch(function () { /* the buttons keep pointing at the releases page */ });
+    .catch(function () { /* the buttons still download the latest APK */ });
 
   // Copy the signing fingerprint.
   Array.prototype.forEach.call(document.querySelectorAll('.copy'), function (button) {

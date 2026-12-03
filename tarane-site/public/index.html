@@ -34,9 +34,9 @@
       <p class="lede">A free music player for Android. It plays YouTube Music's catalogue with lyrics that keep time,
         downloads for when you're offline, and rooms where friends hear the same song at once.</p>
       <div class="actions">
-        <a class="button" id="download" href="https://github.com/manish0467/tarane/releases">Download APK</a>
+        <a class="button" id="download" href="/download">Download APK</a>
         <span class="file"><span id="file">Android 8.0 or newer</span>
-          <a id="notes" href="https://github.com/manish0467/tarane/releases" hidden>What's new</a></span>
+          <a id="notes" href="#new" hidden>What's new</a></span>
       </div>
 
       <div class="melody" aria-hidden="false">
@@ -105,13 +105,43 @@
       <p class="live" id="live">Checking who's listening…</p>
     </section>
 
+    <section class="new" id="new" aria-labelledby="new-title" hidden>
+      <h2 id="new-title">What's new</h2>
+      <ul id="new-list"></ul>
+    </section>
+
+    <section class="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">Questions</h2>
+      <dl>
+        <div>
+          <dt>Why isn't it on the Play Store?</dt>
+          <dd>The Play Store doesn't take apps that play YouTube Music outside Google's own apps, so Tarane comes from here
+            instead. It's signed with the same key every time, and it updates itself.</dd>
+        </div>
+        <div>
+          <dt>Do I need a Google account?</dt>
+          <dd>No. Everything plays without one. Signing in only brings in your own library, likes and playlists.</dd>
+        </div>
+        <div>
+          <dt>Are there ads?</dt>
+          <dd>No ads, no analytics and no account of its own. <a href="/privacy/">What it sends, and to whom.</a></dd>
+        </div>
+        <div>
+          <dt>Which APK should I pick?</dt>
+          <dd>The button gives the one that works on every phone. If you know your phone's chip, there are
+            smaller ones: <a href="/download/arm64-v8a">64-bit ARM</a> (most phones),
+            <a href="/download/armeabi-v7a">32-bit ARM</a> and <a href="/download/x86_64">x86-64</a>.</dd>
+        </div>
+      </dl>
+    </section>
+
     <section class="install" id="install" aria-labelledby="install-title">
       <h2 id="install-title">Install</h2>
       <ol>
         <li>
           <h3>Download the APK</h3>
           <p>Use the button below on your phone. It works on Android 8.0 or newer.</p>
-          <a class="button" id="download-2" href="https://github.com/manish0467/tarane/releases">Download APK</a>
+          <a class="button" id="download-2" href="/download">Download APK</a>
         </li>
         <li>
           <h3>Open it</h3>
@@ -134,7 +164,7 @@
     <p>Tarane is free software under the GNU GPL v3.0. It's built on
       <a href="https://github.com/grapedjuice/ytm-rs">ytm-rs</a> by grapedjuice.</p>
     <p>
-      <a href="https://github.com/manish0467/tarane">Source code</a>
+      <a href="/source">Source code</a>
       <a href="/privacy/">Privacy</a>
     </p>
     <p class="fine">Tarane isn't affiliated with YouTube or Google.</p>
