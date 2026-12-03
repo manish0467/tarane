@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use crate::locale::ENGLISH;
 
 pub const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+pub const IOS_PRODUCER_UA: &str = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
 
 pub struct Stream {
     pub mime: Option<String>,
@@ -103,7 +104,18 @@ pub async fn audio_stream(http: &reqwest::Client, video_id: &str, visitor_data: 
     select_audio(&resp, video_id, opus)
 }
 
+/// [`audio_stream`] as iOS Producer, for a Made for Kids song (see [`IOS_PRODUCER`]).
+/// (Ported from upstream ytm-rs 5e54952.)
+pub async fn ios_producer_audio_stream(http: &reqwest::Client, video_id: &str, visitor_data: &str) -> anyhow::Result<Stream> {
+    let resp = player_with(http, video_id, visitor_data, &IOS_PRODUCER).await?;
+    pick_audio(&resp, video_id, false, "iOS Producer")
+}
+
 pub(crate) fn select_audio(resp: &Value, video_id: &str, opus: bool) -> anyhow::Result<Stream> {
+    pick_audio(resp, video_id, opus, "visionOS")
+}
+
+fn pick_audio(resp: &Value, video_id: &str, opus: bool, client_label: &str) -> anyhow::Result<Stream> {
     // Opus in WebM (251) when asked for; AAC-LC in MP4 (140), HE-AAC (139) as fallbacks.
     let formats = resp["streamingData"]["adaptiveFormats"].as_array().map(Vec::as_slice).unwrap_or_default();
     let itags: &[u64] = if opus { &[251, 140, 139] } else { &[140, 139] };
@@ -111,7 +123,7 @@ pub(crate) fn select_audio(resp: &Value, video_id: &str, opus: bool) -> anyhow::
         .iter()
         .find_map(|itag| {
             let f = audio_format(formats, *itag)?;
-            log::info!("visionOS: {video_id} itag {itag} ({} kbps)", f["averageBitrate"].as_u64().or(f["bitrate"].as_u64()).unwrap_or(0) / 1000);
+            log::info!("{client_label}: {video_id} itag {itag} ({} kbps)", f["averageBitrate"].as_u64().or(f["bitrate"].as_u64()).unwrap_or(0) / 1000);
             Some(Stream {
                 mime: f["mimeType"].as_str().map(str::to_owned),
                 itag: Some(*itag as u32),
@@ -122,7 +134,7 @@ pub(crate) fn select_audio(resp: &Value, video_id: &str, opus: bool) -> anyhow::
                 opus: *itag == 251,
             })
         })
-        .ok_or_else(|| anyhow::anyhow!("no audio stream in visionOS player response"))
+        .ok_or_else(|| anyhow::anyhow!("no audio stream in {client_label} player response"))
 }
 
 /// The AAC stream as HLS segments: what plays where YouTube cuts the visionOS player's
@@ -229,16 +241,39 @@ pub async fn video_stream(http: &reqwest::Client, video_id: &str, visitor_data: 
     pick_video(formats, max_height).ok_or_else(|| anyhow::anyhow!("no H.264 video in visionOS player response"))
 }
 
+/// A client the player is asked as, with the profile yt-dlp uses for it
+/// (`yt_dlp/extractor/youtube/_base.py`).
+struct Client {
+    name: &'static str,
+    /// `X-YouTube-Client-Name`.
+    id: &'static str,
+    version: &'static str,
+    ua: &'static str,
+    model: &'static str,
+    os: &'static str,
+    os_version: &'static str,
+}
+
+const VISIONOS: Client = Client { name: "VISIONOS", id: "101", version: "1.02", ua: UA, model: "RealityDevice17,1", os: "visionOS", os_version: "26.5.23O471" };
+
+/// What plays Made for Kids songs, which visionOS says aren't available: direct AAC
+/// files, with no PO token or cipher.
+const IOS_PRODUCER: Client = Client { name: "IOS_PRODUCER", id: "92", version: "0.147.945", ua: IOS_PRODUCER_UA, model: "iPhone16,2", os: "iPhone", os_version: "18.3.2.22D82" };
+
 async fn player(http: &reqwest::Client, video_id: &str, visitor_data: &str) -> anyhow::Result<Value> {
+    player_with(http, video_id, visitor_data, &VISIONOS).await
+}
+
+async fn player_with(http: &reqwest::Client, video_id: &str, visitor_data: &str, client: &Client) -> anyhow::Result<Value> {
     let body = json!({
         "context": {"client": {
-            "clientName": "VISIONOS",
-            "clientVersion": "1.02",
+            "clientName": client.name,
+            "clientVersion": client.version,
             "deviceMake": "Apple",
-            "deviceModel": "RealityDevice17,1",
-            "userAgent": UA,
-            "osName": "visionOS",
-            "osVersion": "26.5.23O471",
+            "deviceModel": client.model,
+            "userAgent": client.ua,
+            "osName": client.os,
+            "osVersion": client.os_version,
             // English: why a song can't play is matched as English text (`ui::responses`).
             "hl": ENGLISH.hl,
             "gl": ENGLISH.gl,
@@ -250,9 +285,9 @@ async fn player(http: &reqwest::Client, video_id: &str, visitor_data: &str) -> a
     });
     let resp: Value = http
         .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-        .header("User-Agent", UA)
-        .header("X-YouTube-Client-Name", "101")
-        .header("X-YouTube-Client-Version", "1.02")
+        .header("User-Agent", client.ua)
+        .header("X-YouTube-Client-Name", client.id)
+        .header("X-YouTube-Client-Version", client.version)
         .header("X-Goog-Visitor-Id", visitor_data)
         .header("Origin", "https://www.youtube.com")
         .timeout(std::time::Duration::from_secs(8))
@@ -348,6 +383,31 @@ mod tests {
         let song = [json!({"itag": 140, "url": "https://a/140"})];
         assert_eq!(audio_format(&song, 140).unwrap()["url"], "https://a/140");
         assert_eq!(audio_format(&song, 251), None);
+    }
+
+    #[test]
+    fn pick_audio_prefers_opus_then_aac() {
+        let resp = json!({
+            "streamingData": {
+                "adaptiveFormats": [
+                    {"itag": 139, "url": "https://a/139", "contentLength": "1126625", "approxDurationMs": "182000"},
+                    {"itag": 251, "url": "https://a/251", "contentLength": "2200000", "approxDurationMs": "182000"}
+                ]
+            }
+        });
+        let opus = pick_audio(&resp, "seTbuUPzwFw", true, "visionOS").unwrap();
+        assert_eq!((opus.url.as_str(), opus.size, opus.opus), ("https://a/251", 2_200_000, true));
+        let aac = pick_audio(&resp, "seTbuUPzwFw", false, "iOS Producer").unwrap();
+        assert_eq!((aac.url.as_str(), aac.size, aac.opus), ("https://a/139", 1_126_625, false));
+        let Err(none) = pick_audio(&json!({}), "x", false, "iOS Producer") else { panic!("no formats, no stream") };
+        assert!(none.to_string().contains("iOS Producer"), "{none}");
+    }
+
+    #[test]
+    fn ios_producer_asks_as_itself() {
+        assert_eq!((IOS_PRODUCER.name, IOS_PRODUCER.id, IOS_PRODUCER.ua), ("IOS_PRODUCER", "92", IOS_PRODUCER_UA));
+        assert!(IOS_PRODUCER_UA.contains(IOS_PRODUCER.version) && IOS_PRODUCER_UA.contains(IOS_PRODUCER.model));
+        assert_eq!((VISIONOS.name, VISIONOS.id, VISIONOS.ua), ("VISIONOS", "101", UA));
     }
 
     #[test]

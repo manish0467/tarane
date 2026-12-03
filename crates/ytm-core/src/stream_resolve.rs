@@ -11,6 +11,8 @@ pub enum Source {
     VisionOs,
     /// The visionOS player's HLS segments: where its file URLs are cut off at 1 MiB.
     VisionOsHls,
+    /// iOS Producer's file, for a Made for Kids song visionOS refuses.
+    IosProducer,
     WebMusic,
     /// An RSS podcast episode's file, which the web player finds without Premium.
     Feed,
@@ -132,23 +134,30 @@ pub trait ResolverHost: Sync {
                     self.account_fallback(&session, video_id, best, e).await
                 }
                 // visionOS answers the same for a video that's gone, one blocked where the
-                // user is (#373), and an episode of a podcast added by RSS. The signed-in web
-                // player gets one try: it may play the first two, and has the episode's feed.
+                // user is (#373), a Made for Kids song, and an episode of a podcast added by
+                // RSS. The signed-in web player gets one try: it may play the first two, and
+                // has the episode's feed. Then iOS Producer, which plays Made for Kids songs:
+                // last, so the others don't wait for it. (Upstream ytm-rs 5e54952.)
                 Err(e) if not_available(&e) => {
-                    let Some(session) = self.api().account().filter(|_| !web_refused) else {
-                        return Err(e);
-                    };
-                    match self.unavailable_fallback(&session, video_id, best).await {
-                        Ok(found) => {
-                            log::info!("{video_id}: visionOS said {e}; {:?} plays it", found.0);
-                            Ok(found)
+                    if let Some(session) = self.api().account().filter(|_| !web_refused) {
+                        match self.unavailable_fallback(&session, video_id, best).await {
+                            Ok(found) => {
+                                log::info!("{video_id}: visionOS said {e}; {:?} plays it", found.0);
+                                return Ok(found);
+                            }
+                            Err(web) if web.downcast_ref::<innertube::Refused>().is_some() => {
+                                log::info!("{video_id}: the signed-in web player says {web} too");
+                            }
+                            Err(web) => log::warn!("{video_id}: signed-in retry failed: {web:#}"),
                         }
-                        Err(web) if web.downcast_ref::<innertube::Refused>().is_some() => {
-                            log::info!("{video_id}: the signed-in web player says {web} too");
-                            Err(e)
+                    }
+                    match self.resolve_from(Source::IosProducer, video_id, false).await {
+                        Ok(s) => {
+                            log::info!("{video_id}: visionOS said {e}; iOS Producer plays it");
+                            Ok((Source::IosProducer, s))
                         }
-                        Err(web) => {
-                            log::warn!("{video_id}: signed-in retry failed: {web:#}");
+                        Err(ios) => {
+                            log::info!("{video_id}: iOS Producer can't play it either ({ios:#})");
                             Err(e)
                         }
                     }
@@ -305,6 +314,13 @@ impl Player<'_> {
                 user_agent: innertube::UA,
             }),
             Source::VisionOsHls => Ok(AudioSource::Hls(self.visionos_hls(video_id).await?)),
+            Source::IosProducer => {
+                let vd = self.api.visitor_data(false).await?;
+                Ok(AudioSource::Progressive {
+                    stream: innertube::ios_producer_audio_stream(&self.http(), video_id, &vd).await?,
+                    user_agent: innertube::IOS_PRODUCER_UA,
+                })
+            }
             Source::WebMusic => {
                 let session = self.api.account().ok_or(ytmapi::NotSignedIn)?;
                 Ok(match self.web_stream(&session, video_id, opus).await? {

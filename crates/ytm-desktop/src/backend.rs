@@ -2387,7 +2387,7 @@ impl Backend {
             opus: s.opus,
         };
         Ok(match source {
-            Source::VisionOs | Source::VisionOsHls | Source::WebMusic => {
+            Source::VisionOs | Source::VisionOsHls | Source::IosProducer | Source::WebMusic => {
                 use stream_resolve::AudioSource;
                 let player = stream_resolve::Player::new(&self.api, &self.jsc, self.proxy.routed());
                 match player.source(source, video_id, opus).await? {
