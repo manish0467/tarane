@@ -247,7 +247,7 @@ mod tests {
         }
         let mut out = Vec::new();
         walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut out);
-        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ytm-desktop/src"), &mut out);
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ytm-ffi/src"), &mut out);
         // The Song info pickers construct their IDs from the offered service codes.
         out.extend(crate::locale::LANGUAGES.iter().map(|l| (format!("content-language-{}", l.0.to_ascii_lowercase()), "src/locale.rs".to_owned())));
         out.extend(crate::locale::COUNTRIES.iter().map(|c| (format!("content-country-{}", c.0.to_ascii_lowercase()), "src/locale.rs".to_owned())));
@@ -297,7 +297,7 @@ mod tests {
             }
         }
         // And loaded: a message with no variables, in English.
-        assert_eq!(LOCALES.lookup(&english(), "settings-language"), "Language");
+        assert_eq!(LOCALES.lookup(&english(), "transfer-error-none-found"), "None of the songs were found on YouTube Music");
     }
 
     #[test]
@@ -348,17 +348,17 @@ mod tests {
 
     #[test]
     fn variables_and_plurals_fill_in() {
-        assert_eq!(format("likes-removed", &[("count", arg(1))]), "Removed 1 like");
-        assert_eq!(format("likes-removed", &[("count", arg(3))]), "Removed 3 likes");
+        assert_eq!(format("status-songs", &[("count", arg(1))]), "1 song");
+        assert_eq!(format("status-songs", &[("count", arg(3))]), "3 songs");
 
         let polish = fluent_templates::langid!("pl-PL");
         for (count, expected) in [
-            (1, "Cofnięto 1 polubienie"),
-            (2, "Cofnięto 2 polubienia"),
-            (5, "Cofnięto 5 polubień"),
+            (1, "1 utwór"),
+            (2, "2 utwory"),
+            (5, "5 utworów"),
         ] {
             let args = HashMap::from([(Cow::Borrowed("count"), arg(count))]);
-            assert_eq!(LOCALES.lookup_with_args(&polish, "likes-removed", &args), expected);
+            assert_eq!(LOCALES.lookup_with_args(&polish, "status-songs", &args), expected);
         }
     }
 

@@ -1,6 +1,5 @@
 /target
 
-installer/Output/
 .claude/
 
 server/target/
@@ -9,8 +8,6 @@ server/build/
 server/.wrangler/
 server/node_modules/
 .playwright-cli/
-target-bisect/
-result
 *.jks
 *.keystore
 *.p12

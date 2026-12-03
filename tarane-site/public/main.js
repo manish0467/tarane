@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STATS = 'https://jam.gettarane.workers.dev/stats';
-  var RELEASES = 'https://api.github.com/repos/manish0467/ytm-rs/releases?per_page=15';
+  var RELEASES = 'https://api.github.com/repos/manish0467/tarane/releases?per_page=15';
 
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 

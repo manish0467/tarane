@@ -1,19 +1,30 @@
 # Privacy
 
-ytm-rs has no accounts of its own and collects nothing about you. It only talks to the services below, and only for the features that need them:
+Tarane has no account of its own, no ads and no analytics, and it collects nothing about you. The
+app talks only to the services below, and only for the features that need them.
 
-- **YouTube Music and Google** (`music.youtube.com`, `youtube.com`, `youtubei.googleapis.com`, `googlevideo.com`, `googleusercontent.com`, `accounts.google.com`) for browsing, playback, likes, playlists, uploads and sign-in. Your sign-in cookie stays on your PC, in Credential Manager, Keychain or your keyring.
-- **Better Lyrics** (`lyrics.api.dacubeking.com`, `unison.betterlyrics.org`) receives the song's YouTube ID, title, artist, album and length to find synced lyrics, and the lyric lines when you turn on translation or romanization.
-- **Google Translate** (`translate.googleapis.com`, `clients5.google.com`) receives lyric lines that Better Lyrics couldn't translate or romanize.
-- **SponsorBlock** (`sponsor.ajay.app`) receives the first four characters of a hash of the video's ID, to find non-music parts of music videos to skip. It never sees which video is playing.
-- **Last.fm** (`ws.audioscrobbler.com`), only after you connect your Last.fm account, receives the songs you play (title, artist, album and when you played them).
-- **ListenBrainz** (`api.listenbrainz.org`), only after you connect your ListenBrainz account, receives the songs you play (title, artist, album, length, YouTube Music link and when you played them).
-- **Spotify** (`spotify.com`), only when you use **Transfer from Spotify**, to read the playlists you pick. Your Spotify sign-in stays on your PC. The transfer also downloads a public file from `code.thetadev.de` that it needs to read from Spotify.
-- **Listen together** relay (`jam.gettarane.workers.dev`, run on Cloudflare), only while you're in a room, receives the room code, the name you show in the room, the queue and the play state. No audio and no account details go through it. Room data is deleted when the room ends. The relay counts rooms and how many people are in each, with no names.
-- **Listening now** (Android, on by default, Settings › About): while music plays, the app tells the same relay (`jam.gettarane.workers.dev`) so about every two minutes, under a random ID it makes up each time it starts, and says when it stops. Nothing else is sent. The relay forgets an ID five minutes after it last heard it and keeps only the count, which the Tarane website shows.
-- **Shazam** (`amp.shazam.com`, run by Apple), only when you use **Recognize song** (experimental), receives a fingerprint of up to 12 seconds of what your computer is playing (the peaks of its sound, which can't be played back), with a random ID and a fixed placeholder location, not yours. The recording itself never leaves your computer. What Shazam names is then looked up on YouTube Music in a signed-out search, and opened as a search in the app, which is signed in like any other search you make.
-- **GitHub** (`github.com`, `api.github.com`) to check for and download app updates (you can turn this off in **Settings › About › Updates**), and to download `yt-dlp` when an age-restricted song is played on an account without Premium.
-- **Discord**, through the Discord app on your PC, when **Show what I'm playing on Discord** is on.
-- **AirPlay speakers on your local network**, only when **Settings › Playback › Find speakers on your network** is on: the app looks for them (mDNS), and the one you pick in Play on receives the music you play, the app's name and your PC's network address. Nothing leaves your local network.
+- **YouTube Music and Google** (`music.youtube.com`, `youtube.com`, `youtubei.googleapis.com`,
+  `googlevideo.com`, `googleusercontent.com`, `accounts.google.com`): browsing, search, playback,
+  downloads, and your library, likes and playlists. If you sign in, the sign-in stays on your phone.
+- **Lyrics** (`lyrics.api.dacubeking.com`, `unison.betterlyrics.org`, `lrclib.net`): the song's
+  YouTube ID, title, artist, album and length, to find its lyrics.
+- **SponsorBlock** (`sponsor.ajay.app`): the first four characters of a hash of the video's ID, to
+  find non-music parts of music videos to skip. It never learns which video is playing.
+- **Last.fm** (`ws.audioscrobbler.com`) and **ListenBrainz** (`api.listenbrainz.org`), only after you
+  connect an account: the songs you play (title, artist, album, length and when you played them).
+- **Spotify** (`spotify.com`), only when you bring playlists over from Spotify, to read the ones you
+  pick. The transfer also downloads a public file it needs from `code.thetadev.de`.
+- **Shazam** (`amp.shazam.com`, run by Apple), only when you use Recognize song: a fingerprint of up
+  to 12 seconds of what your microphone hears (the peaks of the sound, which can't be played back),
+  with a random ID. The recording itself never leaves your phone.
+- **Listen together** (`jam.gettarane.workers.dev`, on Cloudflare), only while you're in a room: the
+  room code, the name you show in the room, the queue and the play state. No audio and no account
+  details. A room's data is deleted when it ends; the relay keeps only counts of rooms and people.
+- **Listening now** (on by default; Settings, "Count me in listening now"): while music plays, the
+  app tells the same relay about every two minutes, under a random ID made up each time playback
+  starts, and says when it stops. Nothing else is sent. The relay forgets an ID five minutes after it
+  last heard it and keeps only the count, which the Tarane website shows.
+- **GitHub** (`github.com`, `api.github.com`), to check for and download Tarane updates.
 
-The app itself sends no analytics, telemetry or crash reports.
+The Tarane website (`tarane.gettarane.workers.dev`) is static. It asks the relay for the live counts
+and GitHub for the latest release, and sets no cookies.
