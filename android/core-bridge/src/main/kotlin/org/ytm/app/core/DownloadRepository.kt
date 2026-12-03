@@ -192,7 +192,7 @@ class DownloadRepository internal constructor(private val app: Application, priv
                 val values = ContentValues().apply {
                     put(MediaStore.Audio.Media.DISPLAY_NAME, publicName(row))
                     put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
-                    put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/YTM/")
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Tarane/")
                     put(MediaStore.Audio.Media.IS_PENDING, 1)
                     put(MediaStore.Audio.Media.IS_MUSIC, 1)
                     put(MediaStore.Audio.Media.TITLE, row.title)
@@ -230,7 +230,7 @@ class DownloadRepository internal constructor(private val app: Application, priv
 
     @Suppress("DEPRECATION")
     private fun legacyFile(row: DownloadRow): File {
-        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "YTM")
+        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Tarane")
         return File(directory, publicName(row).removeSuffix(".m4a") + " ${row.attempt.take(8)}.m4a")
     }
 

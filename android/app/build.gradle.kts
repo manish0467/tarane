@@ -32,7 +32,7 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     ndkVersion = "27.2.12479018"
     defaultConfig {
-        applicationId = "org.ytm.app"
+        applicationId = "app.tarane"
         minSdk = 26
         targetSdk = 35
         versionCode = releaseCode.toInt()

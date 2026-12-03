@@ -146,7 +146,7 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 val version = remember(context) {
                     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
                 }
-                SettingAction("ytm-rs for Android", "Version $version · GPL-3.0") {}
+                SettingAction("Tarane", "Version $version · GPL-3.0") {}
                 SettingAction("Licences", "Inter typeface: SIL Open Font License 1.1") { licences = true }
             }
         }
@@ -160,7 +160,8 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
             title = { Text("Licences") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("ytm-rs is free software under the GNU General Public License v3.0. " +
+                    Text("Tarane is free software under the GNU General Public License v3.0. " +
+                        "It is built on ytm-rs by grapedjuice (GPL-3.0). " +
                         "Parts of the player's design follow BitChord (GPL-3.0).\n\nInter", style = MaterialTheme.typography.bodyMedium)
                     Text(text, style = MaterialTheme.typography.bodySmall)
                 }
