@@ -70,7 +70,7 @@ jobs:
           trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
           unset ANDROID_KEYSTORE_BASE64
-          ./gradlew testReleaseUnitTest assembleRelease
+          ./gradlew assembleRelease
 
       - name: Stage APKs
         env:

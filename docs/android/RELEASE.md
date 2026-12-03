@@ -24,7 +24,7 @@ The release workflow needs the same four as repository secrets, with the keystor
 
 1. Raise `version` in `Cargo.toml` (and run `cargo metadata` so `Cargo.lock` follows), commit, merge to `main`.
 2. Tag that commit `vX.Y.Z`, the same version, and push the tag.
-3. The Release workflow checks the tag matches, runs the tests, builds the four signed APKs
+3. The Release workflow checks the tag matches, builds the four signed APKs
    (`tarane-X.Y.Z-android-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`) and publishes them, with
    `SHA256SUMS.txt`, as a GitHub release. The website's download buttons pick up the universal APK.
 
