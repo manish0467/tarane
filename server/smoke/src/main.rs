@@ -108,6 +108,20 @@ async fn http_get(path: &str) -> R<String> {
     Ok(out)
 }
 
+async fn http_post(path: &str, body: &str) -> R<String> {
+    let host = base().trim_start_matches("ws://").to_string();
+    let mut s = TcpStream::connect(&host).await?;
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    s.write_all(head.as_bytes()).await?;
+    s.write_all(body.as_bytes()).await?;
+    let mut out = String::new();
+    s.read_to_string(&mut out).await?;
+    Ok(out)
+}
+
 async fn stats() -> R<Value> {
     let r = http_get("/stats").await?;
     check(r.starts_with("HTTP/1.1 200"), &r)?;
@@ -376,6 +390,25 @@ async fn main() -> R {
             check(d(&after, "rooms_ended") == d(&before, "rooms_ended") + 1, &after.to_string())?;
             check(d(&after, "sessions") == d(&before, "sessions") + 1, &after.to_string())?;
             check(after["live"]["listeners"].as_i64() <= Some(mid["live"]["listeners"].as_i64().unwrap_or(0) - 2), &after.to_string())
+        }.await);
+        step!("listening pings count once per app, stop removes them, bad ones are refused", async {
+            let listening = |s: &Value| s["live"]["listening"].as_i64().unwrap_or(-1);
+            let before = listening(&stats().await?);
+            let id = format!("smoke-{}", new_code().to_lowercase()) + "-0123456789";
+            let ping = json!({ "id": id }).to_string();
+            check(http_post("/listening", &ping).await?.starts_with("HTTP/1.1 200"), "ping accepted")?;
+            check(http_post("/listening", &ping).await?.starts_with("HTTP/1.1 200"), "repeat accepted")?;
+            let mid = stats().await?;
+            check(listening(&mid) == before + 1, &mid.to_string())?;
+            check(mid["peaks"]["listening"].as_i64() >= Some(1), "peak listening")?;
+            check(!http_get("/stats").await?.contains(&id), "stats must not leak listener IDs")?;
+            for bad in [r#"{"id":"short"}"#, r#"{"id":"has spaces in it, quite long"}"#, "not json"] {
+                check(http_post("/listening", bad).await?.starts_with("HTTP/1.1 400"), bad)?;
+            }
+            check(http_get("/listening").await?.starts_with("HTTP/1.1 405"), "GET refused")?;
+            http_post("/listening", &json!({ "id": id, "stop": true }).to_string()).await?;
+            let after = stats().await?;
+            check(listening(&after) == before, &after.to_string())
         }.await);
     } else {
         println!("skip stats (TLS)");

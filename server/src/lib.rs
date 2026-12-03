@@ -25,6 +25,9 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     if url.path() == "/stats" {
         return stats_stub(&env)?.fetch_with_str("https://stats/stats").await;
     }
+    if url.path() == "/listening" {
+        return listening(req, &env).await;
+    }
     let Some(raw) = url.path().strip_prefix("/jam/") else {
         return Response::error("not found", 404);
     };
@@ -469,6 +472,31 @@ fn youtube_image(url: &str) -> bool {
     host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') && (ours("ytimg.com") || ours("googleusercontent.com") || ours("ggpht.com"))
 }
 
+/// `POST /listening` with `{"id": "...", "stop": false}`: an app playing music says so about every
+/// two minutes, under a random ID it makes up each time it starts. Only the count is kept.
+async fn listening(mut req: Request, env: &Env) -> Result<Response> {
+    if req.method() != Method::Post {
+        return Response::error("expected POST", 405);
+    }
+    let body = req.text().await?;
+    if body.len() > 256 {
+        return Response::error("too long", 413);
+    }
+    let Ok(ping) = serde_json::from_str::<Value>(&body) else {
+        return Response::error("bad json", 400);
+    };
+    let id = ping.get("id").and_then(Value::as_str).unwrap_or_default();
+    if !(16..=64).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return Response::error("bad id", 400);
+    }
+    let stop = ping.get("stop").and_then(Value::as_bool).unwrap_or(false);
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post)
+        .with_body(Some(json!({ "id": id, "stop": stop }).to_string().into()));
+    let inner = Request::new_with_init("https://stats/listening", &init)?;
+    stats_stub(env)?.fetch_with_request(inner).await
+}
+
 fn stats_stub(env: &Env) -> Result<Stub> {
     env.durable_object("STATS")?.id_from_name("global")?.get_stub()
 }
@@ -476,6 +504,13 @@ fn stats_stub(env: &Env) -> Result<Stub> {
 /// A room that hasn't reported in this long is presumed gone (rooms with
 /// people in them report every BEAT_MS).
 const STALE_MS: i64 = 25 * 60 * 1000;
+
+/// An app that hasn't said it's playing for this long no longer counts as listening
+/// (apps say so about every two minutes).
+const LISTEN_MS: i64 = 5 * 60 * 1000;
+
+/// The most listeners counted at once, so made-up IDs can't fill the table.
+const LISTEN_CAP: i64 = 20_000;
 
 /// One object for the whole service: rooms report joins and leaves here, and
 /// `GET /stats` reads it. Holds counts only, never room codes or names.
@@ -492,6 +527,12 @@ struct Report {
 }
 
 #[derive(Deserialize)]
+struct Ping {
+    id: String,
+    stop: bool,
+}
+
+#[derive(Deserialize)]
 struct Num {
     v: Option<f64>,
 }
@@ -502,6 +543,7 @@ struct Day {
     rooms: f64,
     joins: f64,
     peak_listeners: f64,
+    peak_listening: f64,
 }
 
 impl DurableObject for Stats {
@@ -511,21 +553,30 @@ impl DurableObject for Stats {
             "CREATE TABLE IF NOT EXISTS live (code TEXT PRIMARY KEY, members INTEGER NOT NULL, started INTEGER NOT NULL, seen INTEGER NOT NULL)",
             "CREATE TABLE IF NOT EXISTS counters (k TEXT PRIMARY KEY, v INTEGER NOT NULL)",
             "CREATE TABLE IF NOT EXISTS daily (day TEXT PRIMARY KEY, rooms INTEGER NOT NULL DEFAULT 0, joins INTEGER NOT NULL DEFAULT 0, peak_listeners INTEGER NOT NULL DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS listening (id TEXT PRIMARY KEY, seen INTEGER NOT NULL)",
         ] {
             if let Err(e) = sql.exec(q, None) {
                 console_error!("stats schema: {e}");
             }
         }
+        // Added after `daily` existed; fails harmlessly once the column is there.
+        let _ = sql.exec("ALTER TABLE daily ADD COLUMN peak_listening INTEGER NOT NULL DEFAULT 0", None);
         Self { sql }
     }
 
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         let now = now() as i64;
         self.sql.exec("DELETE FROM live WHERE seen < ?", vec![(now - STALE_MS).into()])?;
+        self.sql.exec("DELETE FROM listening WHERE seen < ?", vec![(now - LISTEN_MS).into()])?;
         match req.path().as_str() {
             "/report" => {
                 let r: Report = req.json().await?;
                 self.record(&r, now)?;
+                Response::ok("ok")
+            }
+            "/listening" => {
+                let p: Ping = req.json().await?;
+                self.listen(&p, now)?;
                 Response::ok("ok")
             }
             "/stats" => {
@@ -540,6 +591,35 @@ impl DurableObject for Stats {
 }
 
 impl Stats {
+    fn listen(&self, p: &Ping, now: i64) -> Result<()> {
+        if p.stop {
+            self.sql.exec("DELETE FROM listening WHERE id = ?", vec![p.id.as_str().into()])?;
+            return Ok(());
+        }
+        let known = self.num("SELECT 1 AS v FROM listening WHERE id = ?", vec![p.id.as_str().into()])?.is_some();
+        if !known && self.listening()? >= LISTEN_CAP {
+            return Ok(());
+        }
+        self.sql.exec(
+            "INSERT INTO listening (id, seen) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET seen = excluded.seen",
+            vec![p.id.as_str().into(), now.into()],
+        )?;
+        let count = self.listening()?;
+        let day = day_of(now);
+        self.peak("peak_listening", count)?;
+        self.sql.exec("INSERT OR IGNORE INTO daily (day) VALUES (?)", vec![day.as_str().into()])?;
+        self.sql.exec(
+            "UPDATE daily SET peak_listening = max(peak_listening, ?) WHERE day = ?",
+            vec![count.into(), day.as_str().into()],
+        )?;
+        Ok(())
+    }
+
+    /// Apps playing music right now.
+    fn listening(&self) -> Result<i64> {
+        Ok(self.num("SELECT count(*) AS v FROM listening", None)?.unwrap_or(0.0) as i64)
+    }
+
     fn record(&self, r: &Report, now: i64) -> Result<()> {
         let day = day_of(now);
         let code = r.code.as_str();
@@ -592,11 +672,11 @@ impl Stats {
         let avg_min = if sessions > 0 { (session_ms as f64 / sessions as f64 / 60_000.0 * 10.0).round() / 10.0 } else { 0.0 };
         let daily: Vec<Day> = self
             .sql
-            .exec("SELECT day, rooms, joins, peak_listeners FROM daily ORDER BY day DESC LIMIT 30", None)?
+            .exec("SELECT day, rooms, joins, peak_listeners, peak_listening FROM daily ORDER BY day DESC LIMIT 30", None)?
             .to_array()?;
         let since = c("since")?;
         Ok(json!({
-            "live": { "rooms": rooms, "listeners": listeners, "largest_room": largest },
+            "live": { "rooms": rooms, "listeners": listeners, "largest_room": largest, "listening": self.listening()? },
             "totals": {
                 "rooms_created": c("rooms_created")?,
                 "joins": c("joins")?,
@@ -605,9 +685,10 @@ impl Stats {
                 "sessions": sessions,
                 "avg_session_min": avg_min,
             },
-            "peaks": { "rooms": c("peak_rooms")?, "listeners": c("peak_listeners")? },
+            "peaks": { "rooms": c("peak_rooms")?, "listeners": c("peak_listeners")?, "listening": c("peak_listening")? },
             "daily": daily.iter().map(|d| json!({
                 "day": d.day, "rooms": d.rooms as i64, "joins": d.joins as i64, "peak_listeners": d.peak_listeners as i64,
+                "peak_listening": d.peak_listening as i64,
             })).collect::<Vec<_>>(),
             "since": (since > 0).then_some(since),
             "now": now,

@@ -43,6 +43,7 @@ for (variant in listOf("debug", "release")) {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.room:room-runtime:2.7.0")
     ksp("androidx.room:room-compiler:2.7.0")
     api("androidx.work:work-runtime:2.12.0")

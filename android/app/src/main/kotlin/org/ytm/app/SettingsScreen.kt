@@ -147,6 +147,11 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
                 }
                 SettingAction("Tarane", "Version $version · GPL-3.0") {}
+                SettingSwitch("Count me in \"listening now\"", settings.listeningCount,
+                    subtitle = "While music plays, adds one to the live count on the Tarane website. " +
+                        "Sends only a random number that changes each time the app starts") {
+                    change { music.settings.listeningCount(it) }
+                }
                 SettingAction("Licences", "Inter typeface: SIL Open Font License 1.1") { licences = true }
             }
         }

@@ -102,6 +102,7 @@ class PlaybackService : MediaLibraryService() {
         equalizer = SessionEqualizer(music)
         equalizer.bind(engine.audioSessionId)
         engine.addListener(ListeningSession(engine, music, scope))
+        engine.addListener(ListeningPing(engine, music, scope))
 
         scope.launch {
             val preferences = music.settings.values.filterNotNull()
