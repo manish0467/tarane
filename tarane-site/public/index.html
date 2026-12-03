@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tarane: a free music player for Android</title>
+  <meta name="description" content="Tarane is a free, open-source music player for Android with synced lyrics, offline downloads and rooms where friends hear the same song at once.">
+  <meta name="theme-color" content="#1E1030">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <meta property="og:title" content="Tarane">
+  <meta property="og:description" content="A free music player for Android. Play it, sing along, pass it on.">
+  <meta property="og:image" content="/og.png">
+  <meta property="og:type" content="website">
+  <link rel="preload" href="/fonts/inter_extrabold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="bar">
+    <a class="brand" href="/" aria-label="Tarane home">
+      <img src="/icon.svg" alt="" width="36" height="36">
+      <span>Tarane</span>
+    </a>
+    <a class="bar-link" href="#install">Download</a>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <h1 id="hero-title" class="sung">
+        <span>Play it,</span> <span>sing along,</span> <span>pass it on.</span>
+      </h1>
+      <p class="lede">A free music player for Android. It plays YouTube Music's catalogue with lyrics that keep time,
+        downloads for when you're offline, and rooms where friends hear the same song at once.</p>
+      <div class="actions">
+        <a class="button" id="download" href="https://github.com/manish0467/ytm-rs/releases">Download APK</a>
+        <span class="file" id="file">Android 8.0 or newer</span>
+      </div>
+
+      <div class="melody" aria-hidden="false">
+        <svg viewBox="0 0 1200 160" preserveAspectRatio="none" role="presentation" focusable="false">
+          <defs>
+            <linearGradient id="line" x1="0" x2="1">
+              <stop offset="0" stop-color="#FFB347"/>
+              <stop offset="1" stop-color="#FF5C8A"/>
+            </linearGradient>
+          </defs>
+          <path class="wave" d="M0 92 C 100 40, 200 40, 300 92 S 500 144, 600 92 S 800 40, 900 92 S 1100 144, 1200 92"/>
+        </svg>
+        <p class="now" id="now" hidden>
+          <span class="dot" aria-hidden="true"></span>
+          <span id="now-text"></span>
+        </p>
+      </div>
+    </section>
+
+    <section class="does" aria-labelledby="does-title">
+      <h2 id="does-title">What it does</h2>
+      <dl>
+        <div>
+          <dt>Lyrics that keep time</dt>
+          <dd>Synced lyrics from several sources scroll with the song, with translations when there are some.</dd>
+        </div>
+        <div>
+          <dt>Offline</dt>
+          <dd>Download songs and whole mixes, on Wi-Fi only if you like, and play them with no connection.</dd>
+        </div>
+        <div>
+          <dt>Listen together</dt>
+          <dd>Open a room, share its code, and everyone in it hears the same song at the same moment.</dd>
+        </div>
+        <div>
+          <dt>Sound</dt>
+          <dd>An equalizer, volume levelling, skip silence and a sleep timer.</dd>
+        </div>
+        <div>
+          <dt>Just the music</dt>
+          <dd>SponsorBlock skips the talking and intros in music videos. Explicit songs can be hidden.</dd>
+        </div>
+        <div>
+          <dt>Your history</dt>
+          <dd>Scrobble to Last.fm or ListenBrainz, and bring your playlists over from Spotify.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="together" aria-labelledby="together-title">
+      <h2 id="together-title">Listen together</h2>
+      <p>Start a room from the player and send the six-letter code to a friend. The room only carries what's playing
+        and the queue; the music itself comes straight to each phone.</p>
+      <p class="live" id="live">Checking who's listening…</p>
+    </section>
+
+    <section class="install" id="install" aria-labelledby="install-title">
+      <h2 id="install-title">Install</h2>
+      <ol>
+        <li>
+          <h3>Download the APK</h3>
+          <p>Use the button below on your phone. It works on Android 8.0 or newer.</p>
+          <a class="button" id="download-2" href="https://github.com/manish0467/ytm-rs/releases">Download APK</a>
+        </li>
+        <li>
+          <h3>Open it</h3>
+          <p>Android asks once whether your browser may install apps. Allow it, then tap Install.</p>
+        </li>
+        <li>
+          <h3>Check it's really Tarane (optional)</h3>
+          <p>Every release is signed with the same key. Its SHA-256 certificate fingerprint is:</p>
+          <p class="print"><code id="print">c3:f1:1e:13:70:0b:02:91:96:a3:88:d5:3d:c4:cc:ce:15:69:6b:95:34:7c:f3:e1:60:1e:f6:43:53:e9:98:71</code>
+            <button type="button" class="copy" data-copy="print">Copy</button></p>
+          <p class="hint">An app like App Manager shows the fingerprint of an installed app. If it differs, the APK didn't come from here.</p>
+        </li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Tarane is free software under the GNU GPL v3.0. It's built on
+      <a href="https://github.com/grapedjuice/ytm-rs">ytm-rs</a> by grapedjuice.</p>
+    <p>
+      <a href="https://github.com/manish0467/ytm-rs">Source code</a>
+      <a href="https://github.com/manish0467/ytm-rs/blob/main/PRIVACY.md">Privacy</a>
+    </p>
+    <p class="fine">Tarane isn't affiliated with YouTube or Google.</p>
+  </footer>
+
+  <script src="/main.js" defer></script>
+</body>
+</html>

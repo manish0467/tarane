@@ -1,0 +1,9 @@
+{
+  // The Tarane website: static files only, served by Cloudflare at tarane.gettarane.workers.dev.
+  // Deploy from this folder with `npx wrangler deploy`.
+  "name": "tarane",
+  "compatibility_date": "2026-09-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public", "not_found_handling": "404-page" }
+}

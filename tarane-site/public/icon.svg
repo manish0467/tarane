@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <!-- Tarane: a T whose bar is a melody line and whose stem ends in a note. 108x108 adaptive-icon grid. -->
+  <defs>
+    <radialGradient id="bg" cx="0.3" cy="0.25" r="0.95">
+      <stop offset="0" stop-color="#2E1515"/>
+      <stop offset="1" stop-color="#0B0707"/>
+    </radialGradient>
+    <linearGradient id="ink" x1="28" y1="32" x2="78" y2="82" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFB347"/>
+      <stop offset="1" stop-color="#FF5C8A"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" rx="24" fill="url(#bg)"/>
+  <g fill="none" stroke="url(#ink)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M28 41 C35 32 45 32 54 41 S73 50 80 41"/>
+    <path d="M54 41 V72"/>
+  </g>
+  <ellipse cx="46.2" cy="74" rx="9" ry="6.8" transform="rotate(-22 46.2 74)" fill="url(#ink)"/>
+</svg>
