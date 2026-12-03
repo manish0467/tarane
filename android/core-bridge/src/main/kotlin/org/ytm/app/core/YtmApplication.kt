@@ -116,8 +116,9 @@ class MusicRepository internal constructor(private val application: Application)
     val events = nativeEvents.asSharedFlow()
     private val revisions = MutableStateFlow(0L)
     val accountRevision = revisions.asStateFlow()
+    // Pages reload when the account, podcasts or the country they're picked for change.
     val browseRevision = combine(accountRevision, settings.values.filterNotNull()
-        .map { it.podcasts }.distinctUntilChanged()) { account, podcasts -> account to podcasts }
+        .map { it.podcasts to it.country }.distinctUntilChanged()) { account, content -> account to content }
 
     private val playlistRevisions = MutableStateFlow(0L)
     val libraryRevision = combine(browseRevision, playlistRevisions) { browse, playlists -> browse to playlists }
@@ -126,7 +127,9 @@ class MusicRepository internal constructor(private val application: Application)
 
     suspend fun client(): YtmClient {
         val client = opened ?: openMutex.withLock { open() }
-        client.setPodcasts(settings.read().podcasts)
+        val prefs = settings.read()
+        client.setPodcasts(prefs.podcasts)
+        client.setCountry(prefs.country)
         return client
     }
 

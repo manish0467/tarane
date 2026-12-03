@@ -35,6 +35,7 @@ class PlaybackService : MediaLibraryService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var jam: JamSession
+    private lateinit var liveLyrics: LiveLyrics
     private var roomLock: PowerManager.WakeLock? = null
     private var roomActive = false
     private var emptyRoomNotification = false
@@ -103,6 +104,7 @@ class PlaybackService : MediaLibraryService() {
         equalizer.bind(engine.audioSessionId)
         engine.addListener(ListeningSession(engine, music, scope))
         engine.addListener(ListeningPing(engine, music, scope))
+        liveLyrics = LiveLyrics(this, engine, queue, music, scope).also { it.start() }
 
         scope.launch {
             val preferences = music.settings.values.filterNotNull()
@@ -231,6 +233,7 @@ class PlaybackService : MediaLibraryService() {
         session.takeIf { controllerInfo.uid == applicationInfo.uid || controllerInfo.isTrusted }
 
     override fun onDestroy() {
+        liveLyrics.stop()
         JamControls.session = null
         SleepTimer.set(null)
         SleepTimer.player = null

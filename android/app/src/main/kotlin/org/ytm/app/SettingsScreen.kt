@@ -115,9 +115,11 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 SettingSwitch("Volume normalization", settings.normalize) { change { music.settings.normalize(it) } }
                 SettingSwitch("Skip SponsorBlock segments", settings.sponsorBlock) { change { music.settings.sponsorBlock(it) } }
             }
+            SettingsGroup("Live lyrics") { LiveLyricsSetting(music, settings.liveLyrics) }
             SettingsGroup("Browsing") {
                 SettingSwitch("Hide explicit songs", settings.hideExplicit) { change { music.settings.explicit(it) } }
                 SettingSwitch("Show podcasts", settings.podcasts) { change { music.settings.podcasts(it) } }
+                CountrySetting(music, settings.country)
             }
             SettingsGroup("Downloads") {
                 StorageLimitSetting(music, settings.storageLimitMb)

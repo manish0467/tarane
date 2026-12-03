@@ -270,6 +270,8 @@ fun ThinSlider(
     onScrub: (Boolean) -> Unit = {},
     onSeek: (Float) -> Unit = {},
     onSeekEnd: (Float) -> Unit,
+    /** The played part's colour; the ink colour when null. */
+    color: Color? = null,
 ) {
     val glass = LocalGlass.current
     // The gesture handlers are set up once; read the latest callbacks through these.
@@ -319,8 +321,10 @@ fun ThinSlider(
                 val h = thickness.toPx()
                 val top = (size.height - h) / 2f
                 val radius = CornerRadius(h / 2f)
-                drawRoundRect(glass.ink.copy(alpha = 0.18f), Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, h), radius)
-                drawRoundRect(glass.ink.copy(alpha = if (dragging != null) 1f else 0.9f), Offset(0f, top),
+                val played = color ?: glass.ink
+                drawRoundRect((color ?: glass.ink).copy(alpha = if (color != null) 0.24f else 0.18f), Offset(0f, top),
+                    androidx.compose.ui.geometry.Size(size.width, h), radius)
+                drawRoundRect(played.copy(alpha = if (dragging != null) 1f else 0.9f), Offset(0f, top),
                     androidx.compose.ui.geometry.Size(size.width * shown, h), radius)
             },
     )

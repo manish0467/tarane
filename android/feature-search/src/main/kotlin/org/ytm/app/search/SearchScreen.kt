@@ -274,8 +274,9 @@ fun SearchScreen(
                 is LoadState.Ready -> {
                     items(suggestions.value.terms) { term ->
                         QueryRow(term.text, Icons.Filled.Search, { submit(term.text) }) {
-                            IconButton(onClick = { model.edit(term.text) }) {
-                                Icon(Icons.AutoMirrored.Filled.CallMade, contentDescription = "Use “${term.text}”",
+                            // Searches for the suggestion, like the row, so the suggestions give way to results.
+                            IconButton(onClick = { submit(term.text) }) {
+                                Icon(Icons.AutoMirrored.Filled.CallMade, contentDescription = "Search “${term.text}”",
                                     Modifier.rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }

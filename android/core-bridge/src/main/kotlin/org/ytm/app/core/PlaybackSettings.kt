@@ -54,6 +54,10 @@ data class PlaybackPreferences(
     val autoplay: Boolean = true,
     /** Count this phone in the website's "listening now" while music plays (see [ListeningCount]). */
     val listeningCount: Boolean = true,
+    /** The country home, charts and new releases are picked for, by code; null follows the device. */
+    val country: String? = null,
+    /** Where the line being sung shows while the app is in the background. */
+    val liveLyrics: LiveLyricsMode = LiveLyricsMode.OFF,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -89,6 +93,8 @@ private val smartMode = stringPreferencesKey("smart_offline_mode")
 private val storageLimit = intPreferencesKey("storage_limit_mb")
 private val autoplay = booleanPreferencesKey("autoplay")
 private val listeningCount = booleanPreferencesKey("listening_count")
+private val country = stringPreferencesKey("content_country")
+private val liveLyrics = stringPreferencesKey("live_lyrics")
 
 /** How many songs Smart Offline can keep. */
 val SMART_SIZES = listOf(25, 50, 100, 200)
@@ -131,6 +137,8 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             storageLimitMb = prefs[storageLimit]?.takeIf { it >= 100 } ?: 2048,
             autoplay = prefs[autoplay] ?: true,
             listeningCount = prefs[listeningCount] ?: true,
+            country = prefs[country]?.takeIf { it.isNotBlank() },
+            liveLyrics = LiveLyricsMode.entries.firstOrNull { it.name == prefs[liveLyrics] } ?: LiveLyricsMode.OFF,
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -170,8 +178,18 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun smartMode(mode: SmartMode) { store.edit { it[smartMode] = mode.name } }
     suspend fun autoplay(enabled: Boolean) { store.edit { it[autoplay] = enabled } }
     suspend fun listeningCount(enabled: Boolean) { store.edit { it[listeningCount] = enabled } }
+    suspend fun liveLyrics(mode: LiveLyricsMode) { store.edit { it[liveLyrics] = mode.name } }
+    /** Null goes back to the device's country. */
+    suspend fun country(code: String?) { store.edit { if (code == null) it.remove(country) else it[country] = code } }
     suspend fun storageLimitMb(mb: Int) { store.edit { it[storageLimit] = mb.coerceAtLeast(100) } }
     suspend fun bandLevel(frequencyHz: Int, value: Int) {
         store.edit { it[intPreferencesKey("$BAND_PREFIX$frequencyHz")] = value }
     }
 }
+
+/**
+ * Where live lyrics show outside the app: the system's island (Android 16 Live Updates,
+ * shown by phones with a dynamic island), a floating pill over other apps, or the island
+ * where the phone has one and the pill where it doesn't.
+ */
+enum class LiveLyricsMode { OFF, AUTO, ISLAND, FLOATING }

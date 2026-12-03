@@ -150,6 +150,16 @@ pub struct YtmClient {
     account_changes: tokio::sync::RwLock<()>,
     events: Box<dyn ClientEvents>,
     identity: Arc<()>,
+    /// The country from the device's locale, for going back to it after a pick.
+    device_gl: &'static str,
+}
+
+/// A country YouTube Music can answer for.
+#[derive(Debug, uniffi::Record)]
+pub struct Country {
+    /// ISO code, as YouTube takes it ("IN").
+    pub code: String,
+    pub name: String,
 }
 
 /// A continuation belongs to the client and session that produced it.
@@ -305,7 +315,8 @@ impl YtmClient {
                 .find(|part| part.len() == 2 && part.bytes().all(|b| b.is_ascii_alphabetic()))
                 .map(str::to_ascii_uppercase);
             let hl = locale::language(&locale).map_or(language.as_str(), |entry| entry.0);
-            api.set_locale(locale::Locale::from_codes(Some(hl), region.as_deref()));
+            let device_locale = locale::Locale::from_codes(Some(hl), region.as_deref());
+            api.set_locale(device_locale);
             let solver = jsc::Solver::new(dirs.cache());
             let lyrics = ytm_core::lyrics::Client::without_challenge(api.http(), &dirs);
             let client = Arc::new(Self {
@@ -327,6 +338,7 @@ impl YtmClient {
                 account_changes: Default::default(),
                 events,
                 identity: Arc::new(()),
+                device_gl: device_locale.gl,
             });
             client.warm_signed_in();
             Ok(client)
@@ -461,6 +473,29 @@ impl YtmClient {
 
     pub fn set_podcasts(&self, enabled: bool) {
         ytm::set_podcasts(enabled);
+    }
+
+    /// The countries YouTube Music answers for, by name in the app's language.
+    pub fn countries(&self) -> Vec<Country> {
+        let mut all: Vec<Country> = locale::COUNTRIES
+            .iter()
+            .map(|c| Country { code: c.0.to_owned(), name: ytm_core::i18n::country_name(c.0) })
+            .collect();
+        all.sort_by_key(|c| c.name.to_lowercase());
+        all
+    }
+
+    /// The country home, charts and new releases are picked for, by code ("IN", "US").
+    /// None goes back to the device's region. Pages already loaded keep their country.
+    pub fn set_country(&self, code: Option<String>) {
+        let current = self.api.locale();
+        let gl = code.as_deref().and_then(locale::country).map(|c| c.0).unwrap_or(self.device_gl);
+        self.api.set_locale(locale::Locale { hl: current.hl, gl });
+    }
+
+    /// The country now in use, by code.
+    pub fn country(&self) -> String {
+        self.api.locale().gl.to_owned()
     }
 
     /// Forget the range decision when the host reports a network change.

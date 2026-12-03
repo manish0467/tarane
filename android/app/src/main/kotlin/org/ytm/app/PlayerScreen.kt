@@ -55,6 +55,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import org.ytm.app.core.Corners
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.Crossfade
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.shape.CircleShape
@@ -64,7 +72,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import org.ytm.app.core.LocalGlass
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Bedtime
@@ -77,9 +84,6 @@ import androidx.compose.ui.platform.LocalContext
 import org.ytm.app.core.Links
 import org.ytm.app.core.share
 import org.ytm.app.playback.toTrack
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.selected
 import org.ytm.app.core.LocalOpenTarget
@@ -91,14 +95,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.runtime.staticCompositionLocalOf
 import org.ytm.app.core.EqualizerBars
 import org.ytm.app.core.GlassButton
 import org.ytm.app.core.GlassIconButton
@@ -163,7 +163,7 @@ private fun rememberPosition(model: PlayerModel, state: Playing, mediaId: String
 }
 
 @Composable
-internal fun MiniPlayer(model: PlayerModel, open: () -> Unit) {
+internal fun MiniPlayer(model: PlayerModel, sheet: PlayerSheet, layer: CoverLayer, open: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val jam by model.jam.collectAsStateWithLifecycle()
     val glass = LocalGlass.current
@@ -184,13 +184,21 @@ internal fun MiniPlayer(model: PlayerModel, open: () -> Unit) {
     val tick = rememberTick()
     val density = LocalDensity.current
     var drag by remember(song.mediaId) { mutableFloatStateOf(0f) }
-    val shift by animateFloatAsState(drag, tween(Motion.QUICK), label = "swipe")
+    val shiftState = animateFloatAsState(drag, tween(Motion.QUICK), label = "swipe")
+    val shift by shiftState
+    // The cover is drawn by the shared cover layer, so it follows the swipe from there.
+    DisposableEffect(layer, shiftState) {
+        layer.miniSwipe = { shiftState.value }
+        onDispose { layer.miniSwipe = { 0f } }
+    }
     Box(
         Modifier.fillMaxWidth().height(60.dp)
             .glassSurface(CircleShape, tint = glass.glow, strong = true)
+            // Drag up to open Now Playing with the finger.
+            .sheetDrag(sheet)
             // Swipe sideways to skip, as on the cover in Now Playing.
             .pointerInput(song.mediaId) {
-                val threshold = with(density) { 56.dp.toPx() }
+                val threshold = with(density) { PlayerMotion.MINI_SKIP_DISTANCE.toPx() }
                 detectHorizontalDragGestures(
                     onDragEnd = {
                         if (drag < -threshold) { tick(); model.next() }
@@ -203,12 +211,17 @@ internal fun MiniPlayer(model: PlayerModel, open: () -> Unit) {
             .pressable(onClick = open)
             .semantics { contentDescription = "Now playing: ${song.mediaMetadata.title}. Open player" },
     ) {
+        // The cover's slot sits outside the swiping row: the cover layer adds the swipe itself.
+        Box(Modifier.align(Alignment.CenterStart).padding(start = 10.dp).size(42.dp).coverSlot(layer, CoverSlot.MINI))
         Row(
             Modifier.fillMaxSize().padding(start = 10.dp, end = 6.dp)
-                .graphicsLayer { translationX = shift * 0.35f; alpha = 1f - (kotlin.math.abs(shift) / 600f).coerceAtMost(0.5f) },
+                .graphicsLayer {
+                    translationX = shift * PlayerMotion.MINI_SWIPE_FOLLOW
+                    alpha = 1f - (kotlin.math.abs(shift) / 600f).coerceAtMost(0.5f)
+                },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Cover(song, Modifier.size(42.dp).sharedCover(song.mediaId), Shapes.art)
+            Spacer(Modifier.size(42.dp))
             Column(Modifier.weight(1f)) {
                 Text(song.mediaMetadata.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall, color = glass.ink)
@@ -228,22 +241,6 @@ internal fun MiniPlayer(model: PlayerModel, open: () -> Unit) {
     }
 }
 
-/** The Now Playing route's and the bars' animation scopes, for the cover's shared movement. */
-internal val LocalSharedTransition = staticCompositionLocalOf<SharedTransitionScope?> { null }
-internal val LocalCoverAnimation = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
-
-/**
- * The cover travels between the mini player and Now Playing as the player opens and
- * closes (BitChord's `PlayerDock`): one shared element, keyed by the song.
- */
-@OptIn(ExperimentalSharedTransitionApi::class)
-@Composable
-internal fun Modifier.sharedCover(key: String): Modifier {
-    val shared = LocalSharedTransition.current ?: return this
-    val animation = LocalCoverAnimation.current ?: return this
-    return with(shared) { this@sharedCover.sharedElement(rememberSharedContentState("cover-$key"), animation) }
-}
-
 private fun time(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 
 /** A control glyph with a small dot under it when its mode is on (shuffle, repeat). */
@@ -258,7 +255,7 @@ private fun ModeButton(image: ImageVector, label: String, on: Boolean, action: (
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingTheme {
+internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLayer, close: () -> Unit) = NowPlayingTheme {
     val state by model.state.collectAsStateWithLifecycle()
     val glass = LocalGlass.current
     val song = state.current
@@ -274,7 +271,10 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
     val openTargetMenu = LocalOpenTarget.current
     // Now Playing is always dark, so its status bar icons are light even in the light theme.
     val view = LocalView.current
-    DisposableEffect(view) {
+    // Only while the player covers most of the screen, so a short drag doesn't flip them.
+    val covering by remember { derivedStateOf { sheet.progress > 0.5f } }
+    DisposableEffect(view, covering) {
+        if (!covering) return@DisposableEffect onDispose {}
         val window = (view.context as? android.app.Activity)?.window
         val bars = window?.let { WindowCompat.getInsetsController(it, view) }
         val before = bars?.isAppearanceLightStatusBars
@@ -317,28 +317,89 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
     DisposableEffect(song.mediaId) { onDispose { model.scrub(song.mediaId, false) } }
     val density = LocalDensity.current
     var swipe by remember(song.mediaId) { mutableFloatStateOf(0f) }
-    val swipeShown by animateFloatAsState(swipe, spring(stiffness = Spring.StiffnessMediumLow), label = "swipe")
-    // Apple's cue: the cover sits back a little while paused.
-    val coverScale by animateFloatAsState(if (state.playing) 1f else 0.86f, spring(0.6f, Spring.StiffnessLow), label = "cover")
-    // Pull the player down to close it; lists inside it scroll first.
-    var pull by remember { mutableFloatStateOf(0f) }
-    val pullShown by animateFloatAsState(pull, spring(stiffness = Spring.StiffnessMedium), label = "pull")
+    val swipeShown = animateFloatAsState(swipe, spring(stiffness = Spring.StiffnessMediumLow), label = "swipe")
+    val coverScale = animateFloatAsState(if (state.playing) 1f else PlayerMotion.PAUSED_SCALE, PlayerMotion.pauseSpring, label = "cover")
+    // The cover shrinking into the lyrics or queue header (1) and growing back (0).
+    val panel = remember { Animatable(if (mode == PlayerMode.COVER) 0f else 1f) }
+    LaunchedEffect(mode) { panel.animateTo(if (mode == PlayerMode.COVER) 0f else 1f, PlayerMotion.panelSpring()) }
+    // Lyrics or the queue, kept while the cover grows back over them.
+    var lastPanel by remember { mutableStateOf(if (mode == PlayerMode.COVER) PlayerMode.LYRICS else mode) }
+    LaunchedEffect(mode) { if (mode != PlayerMode.COVER) lastPanel = mode }
+    val panelKind = if (mode != PlayerMode.COVER) mode else lastPanel
+    val coverShown by remember { derivedStateOf { mode == PlayerMode.COVER || panel.value < 1f } }
+    val panelShown by remember { derivedStateOf { mode != PlayerMode.COVER || panel.value > 0f } }
+    // The full-screen lyrics fade over the cover, so the cover layer fades with them.
+    val veil = animateFloatAsState(if (fullLyrics) 1f else 0f,
+        tween(if (fullLyrics) Motion.STANDARD else Motion.QUICK), label = "veil")
+    // The cover is one layer above the sheet (SharedCover); hand it what moves it here.
+    // The states are remembered, so handing them over once is enough.
+    DisposableEffect(layer) {
+        layer.panel = { panel.value }
+        layer.pausedScale = { coverScale.value }
+        layer.swipe = { swipeShown.value }
+        layer.veil = { veil.value }
+        onDispose { layer.reset() }
+    }
+    // Controls fold away while you read ahead in the lyrics, and come back when you scroll
+    // back, pull past either end, press Back, or leave the lyrics.
+    var controlsHidden by remember { mutableStateOf(false) }
+    LaunchedEffect(mode) { if (mode != PlayerMode.LYRICS) controlsHidden = false }
+    val inLyrics by rememberUpdatedState(mode == PlayerMode.LYRICS)
+    val hideAfter = with(density) { PlayerMotion.CONTROLS_HIDE_SCROLL.toPx() }
+    val lyricsScroll = remember(hideAfter) {
+        object : NestedScrollConnection {
+            var ahead = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (!inLyrics || source != NestedScrollSource.UserInput) return Offset.Zero
+                when {
+                    consumed.y < 0f -> {
+                        ahead -= consumed.y
+                        if (ahead > hideAfter) controlsHidden = true
+                    }
+                    consumed.y > 0f -> { ahead = 0f; controlsHidden = false }
+                }
+                // Past the end, or down at the top: show the controls; at the top that pull
+                // stops here rather than closing the player while they're hidden.
+                if (controlsHidden && available.y != 0f) {
+                    ahead = 0f
+                    controlsHidden = false
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+        }
+    }
     Column(
         Modifier.fillMaxSize()
-            .graphicsLayer { translationY = pullShown; alpha = 1f - (pullShown / 2400f).coerceIn(0f, 0.5f) }
-            .pointerInput(Unit) {
-                val threshold = with(density) { 140.dp.toPx() }
-                detectVerticalDragGestures(
-                    onDragEnd = { if (pull > threshold) close() else pull = 0f },
-                    onDragCancel = { pull = 0f },
-                ) { change, delta -> change.consume(); pull = (pull + delta).coerceAtLeast(0f) }
-            }
+            // The controls come in over the last stretch of the open, and leave first on the way down.
+            .graphicsLayer { alpha = fraction(sheet.progress, PlayerMotion.CONTROLS_IN_FROM, 1f) }
+            // Drag down to close, with the finger; lists inside scroll first (see PlayerSheet.nestedScroll).
+            .sheetDrag(sheet)
             .systemBarsPadding().padding(horizontal = Dimens.gutter),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // The album, found by name when the song didn't come with a link to it; closes the player first.
+        var findingAlbum by remember(song.mediaId) { mutableStateOf(false) }
+        val openAlbum: (() -> Unit)? = if (song.mediaMetadata.albumTitle.isNullOrBlank() &&
+            song.mediaMetadata.extras?.getString("albumId").isNullOrBlank()) null else ({
+            if (!findingAlbum) {
+                findingAlbum = true
+                scope.launch {
+                    try {
+                        val album = model.albumOf(song)
+                        if (album == null) model.messages.emit("Couldn't find this song's album.")
+                        else { close(); openTargetMenu(Target.Album(album)) }
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { model.messages.emit(e.readableMessage()) }
+                    finally { findingAlbum = false }
+                }
+            }
+        })
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             GlassIconButton(Icons.Filled.KeyboardArrowDown, "Close", size = 40.dp, onClick = close)
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            // "Playing from" the album: tap it to open the album.
+            Column(Modifier.weight(1f).then(if (openAlbum != null) Modifier.clip(CircleShape).clickable(onClick = openAlbum) else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("PLAYING FROM", style = MaterialTheme.typography.labelSmall, color = glass.inkDim)
                 Text(song.mediaMetadata.albumTitle?.toString() ?: "Your queue", style = MaterialTheme.typography.labelLarge,
                     color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -372,9 +433,9 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                         DropdownMenuItem(text = { Text("Go to $name") }, leadingIcon = { Icon(Icons.Filled.Person, null) },
                             onClick = { options = false; close(); openTargetMenu(Target.Artist(artist)) })
                     }
-                    extras?.getString("albumId")?.takeIf { it.isNotBlank() }?.let { album ->
+                    openAlbum?.let { open ->
                         DropdownMenuItem(text = { Text("Go to album") }, leadingIcon = { Icon(Icons.Filled.Album, null) },
-                            onClick = { options = false; close(); openTargetMenu(Target.Album(album)) })
+                            onClick = { options = false; open() })
                     }
                 }
             }
@@ -382,7 +443,6 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
         val openTarget = LocalOpenTarget.current
         val extras = song.mediaMetadata.extras
         val artistId = extras?.getStringArray("artistIds")?.firstOrNull { !it.isNullOrBlank() }
-        val albumId = extras?.getString("albumId")?.takeIf { it.isNotBlank() }
         val like: () -> Unit = {
             saving = true
             tick()
@@ -397,30 +457,23 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
             }
         }
         // The title opens its album and the artist their page, closing the player first.
-        val openAlbum = albumId?.let { { close(); openTarget(Target.Album(it)) } }
         val openArtist = artistId?.let { { close(); openTarget(Target.Artist(it)) } }
         val response by model.lyrics.collectAsStateWithLifecycle()
-        AnimatedContent(
-            mode,
-            Modifier.weight(1f).fillMaxWidth(),
-            transitionSpec = { (fadeIn(tween(Motion.STANDARD)) + scaleIn(tween(Motion.STANDARD), 0.96f)) togetherWith fadeOut(tween(Motion.QUICK)) },
-            label = "playerMode",
-        ) { shown ->
-            if (shown == PlayerMode.COVER) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // The cover's view and the lyrics or queue panel share this space; [panel] moves
+        // between them while the cover layer shrinks into the panel's header and back.
+        Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(sheet.nestedScroll)) {
+            if (coverShown) Column(
+                Modifier.fillMaxSize().graphicsLayer { alpha = 1f - fraction(panel.value, 0f, PlayerMotion.COVER_CONTENT_GONE_AT) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Spacer(Modifier.weight(1f))
-                Cover(song,
+                // The cover's slot: the shared cover layer draws it here, with the swipe and pause scale.
+                Box(
                     Modifier.widthIn(max = 440.dp).fillMaxWidth().aspectRatio(1f)
-                        .sharedCover(song.mediaId)
-                        .graphicsLayer {
-                            scaleX = coverScale; scaleY = coverScale
-                            translationX = swipeShown
-                            rotationZ = swipeShown / 60f
-                            alpha = 1f - (kotlin.math.abs(swipeShown) / 1400f).coerceAtMost(0.4f)
-                        }
-                        .shadow(36.dp, Shapes.card, ambientColor = Color.Black, spotColor = Color.Black)
+                        .coverSlot(layer, CoverSlot.FULL)
                         // Swipe the cover sideways to skip.
                         .pointerInput(song.mediaId) {
-                            val threshold = with(density) { 96.dp.toPx() }
+                            val threshold = with(density) { PlayerMotion.FULL_SKIP_DISTANCE.toPx() }
                             detectHorizontalDragGestures(
                                 onDragEnd = {
                                     if (swipe < -threshold) { tick(); model.next() }
@@ -430,7 +483,7 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                                 onDragCancel = { swipe = 0f },
                             ) { change, delta -> change.consume(); swipe += delta }
                         },
-                    Shapes.card)
+                )
                 // The line being sung, between the cover and the title; tap for all the lyrics.
                 LyricPreview(id, response, position, Modifier.padding(top = 18.dp)) { mode = PlayerMode.LYRICS }
                 Spacer(Modifier.weight(1f))
@@ -447,11 +500,16 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                         if (liked) "Unlike" else "Like", size = 44.dp, enabled = !saving && !reading,
                         tint = if (liked) glass.glow else null, onClick = like)
                 }
-            } else Column(Modifier.fillMaxSize()) {
+            }
+            if (panelShown) Column(
+                // Lyrics or the queue come in a beat after the cover starts to shrink.
+                Modifier.fillMaxSize().graphicsLayer { alpha = fraction(panel.value, PlayerMotion.PANEL_CONTENT_IN_FROM, 1f) },
+            ) {
                 // The cover shrinks into a header and the lyrics or queue take its place (BitChord's inline panels).
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
-                    Cover(song, Modifier.size(60.dp).pressable { mode = PlayerMode.COVER }, Shapes.art)
+                    // The header's cover slot; tap the cover to grow it back.
+                    Box(Modifier.size(60.dp).coverSlot(layer, CoverSlot.HEADER).pressable { mode = PlayerMode.COVER })
                     Column(Modifier.weight(1f)) {
                         Text(song.mediaMetadata.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium, color = glass.ink,
@@ -460,14 +518,15 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                             style = MaterialTheme.typography.bodyMedium, color = glass.inkDim,
                             modifier = if (openArtist != null) Modifier.clickable(onClick = openArtist) else Modifier)
                     }
-                    if (shown == PlayerMode.LYRICS) GlassIconButton(Icons.Filled.OpenInFull, "Full-screen lyrics", size = 40.dp) {
+                    if (panelKind == PlayerMode.LYRICS) GlassIconButton(Icons.Filled.OpenInFull, "Full-screen lyrics", size = 40.dp) {
                         fullLyrics = true
                     }
                     GlassIconButton(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                         if (liked) "Unlike" else "Like", size = 40.dp, enabled = !saving && !reading,
                         tint = if (liked) glass.glow else null, onClick = like)
                 }
-                Box(Modifier.weight(1f).fillMaxWidth().fadeEdges()) {
+                // Between lyrics and the queue the cover stays put and only the content swaps.
+                Crossfade(panelKind, Modifier.weight(1f).fillMaxWidth().fadeEdges().nestedScroll(lyricsScroll), tween(Motion.STANDARD), label = "panel") { shown ->
                     if (shown == PlayerMode.LYRICS) LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty()) {
                         position = it
                         model.seek(it)
@@ -476,7 +535,16 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
             }
         }
         BackHandler(enabled = mode != PlayerMode.COVER) { mode = PlayerMode.COVER }
+        // Back first brings hidden controls back, then leaves the lyrics.
+        BackHandler(enabled = controlsHidden) { controlsHidden = false }
         if (nerd) NerdStats(id) { nerd = false }
+        // Reading lyrics folds the controls away so the words get the whole sheet.
+        AnimatedVisibility(
+            !controlsHidden,
+            enter = expandVertically(tween(Motion.STANDARD, easing = Motion.easeOut), expandFrom = Alignment.Top) + fadeIn(tween(Motion.STANDARD)),
+            exit = shrinkVertically(tween(Motion.STANDARD, easing = Motion.easeOut), shrinkTowards = Alignment.Top) + fadeOut(tween(Motion.QUICK)),
+        ) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(12.dp))
         val duration = state.duration
         ThinSlider(
@@ -489,6 +557,8 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                 model.seek(position)
                 drag = null
             },
+            // The song's own colour, lifted toward white to stand out on its cover-coloured backdrop.
+            color = androidx.compose.ui.graphics.lerp(glass.glow, Color.White, 0.35f),
         )
         Row(Modifier.fillMaxWidth()) {
             val times = MaterialTheme.typography.labelMedium
@@ -540,6 +610,8 @@ internal fun PlayerScreen(model: PlayerModel, close: () -> Unit) = NowPlayingThe
                 mode = if (mode == PlayerMode.QUEUE) PlayerMode.COVER else PlayerMode.QUEUE
             }
             ToolbarItem(Icons.Filled.Groups, "Jam") { model.showJam() }
+        }
+        }
         }
         Spacer(Modifier.height(12.dp))
     }

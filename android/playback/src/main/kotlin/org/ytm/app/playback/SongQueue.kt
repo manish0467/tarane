@@ -188,8 +188,37 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
             Futures.immediateVoidFuture()
         } else super.handleAddMediaItems(index, mediaItems.filterNot(::hidden))
 
-    override fun getState(): State = super.getState().buildUpon()
-        .setShuffleModeEnabled(original != null).setRepeatMode(if (guest) Player.REPEAT_MODE_OFF else repeat).build()
+    /** Live lyrics' line, shown as the title in the system's media controls; null shows the song. */
+    private var lyric: String? = null
+    /** What shows under it: the lyric that follows, or the song when null. */
+    private var lyricNext: String? = null
+
+    /**
+     * Shows [line] in place of the song's title wherever the system shows what's playing:
+     * the phone's island, the notification, the lock screen. The app's own screens read the
+     * song itself (the item, not this metadata), so they're unaffected.
+     */
+    fun showLyric(line: String?, next: String? = null) {
+        if (line == lyric && next == lyricNext) return
+        lyric = line
+        lyricNext = next
+        invalidateState()
+    }
+
+    override fun getState(): State {
+        val state = super.getState().buildUpon()
+            .setShuffleModeEnabled(original != null).setRepeatMode(if (guest) Player.REPEAT_MODE_OFF else repeat).build()
+        val line = lyric ?: return state
+        val index = state.currentMediaItemIndex
+        if (index !in state.playlist.indices) return state
+        val item = state.playlist[index]
+        val song = item.mediaMetadata ?: item.mediaItem.mediaMetadata
+        val underneath = lyricNext
+            ?: listOfNotNull(song.title, song.artist).map { it.toString() }.filter { it.isNotBlank() }.joinToString(" · ")
+        val shown = song.buildUpon().setTitle(line).setDisplayTitle(line).setArtist(underneath).setSubtitle(underneath).build()
+        val playlist = state.playlist.toMutableList().also { it[index] = item.buildUpon().setMediaMetadata(shown).build() }
+        return state.buildUpon().setPlaylist(playlist).build()
+    }
 
     override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
         if (guest) return Futures.immediateVoidFuture()

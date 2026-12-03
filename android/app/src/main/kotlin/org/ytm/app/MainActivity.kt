@@ -20,14 +20,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import org.ytm.app.core.Motion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
@@ -163,7 +164,6 @@ private enum class Tab(val route: String, val title: String) {
     DOWNLOADS("downloads", "Downloads"),
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun App(
     music: MusicRepository,
@@ -184,9 +184,12 @@ private fun App(
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
+    // The tab whose stack the page on screen belongs to: the last tab root under it, so a
+    // playlist or Settings opened from Home still lights Home.
     var selected by rememberSaveable { mutableStateOf(Tab.HOME.route) }
-    LaunchedEffect(route) {
-        if (Tab.entries.any { it.route == route }) selected = route.orEmpty()
+    LaunchedEffect(entry) {
+        selected = nav.currentBackStack.value.lastOrNull { e -> Tab.entries.any { it.route == e.destination.route } }
+            ?.destination?.route ?: Tab.HOME.route
     }
 
     LaunchedEffect(shortcut) {
@@ -244,7 +247,14 @@ private fun App(
         val density = LocalDensity.current
         var bars by remember { mutableStateOf(0.dp) }
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        val immersive = route == "playing"
+        // Now Playing is a sheet over the app, not a route, so it can follow a drag both ways.
+        val sheetScope = rememberCoroutineScope()
+        val sheet = remember { PlayerSheet(sheetScope) }
+        val cover = remember { CoverLayer() }
+        sheet.flingVelocity = with(density) { PlayerMotion.FLING_VELOCITY.dp.toPx() }
+        val sheetShown by remember { derivedStateOf { sheet.open || sheet.progress > 0f } }
+        val playerState by model.state.collectAsStateWithLifecycle()
+        val immersive = sheet.open
         val tabs = remember {
             listOf(
                 TabItem(Tab.HOME.route, Tab.HOME.title, Icons.Outlined.Home, Icons.Filled.Home),
@@ -253,32 +263,26 @@ private fun App(
                 TabItem(Tab.DOWNLOADS.route, Tab.DOWNLOADS.title, Icons.Outlined.DownloadForOffline, Icons.Filled.DownloadForOffline),
             )
         }
-        SharedTransitionLayout(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Box(
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+                .onSizeChanged { sheet.height = it.height.toFloat().coerceAtLeast(1f) },
+        ) {
             CompositionLocalProvider(
                 // Without a Scaffold nothing sets the page's text colour, so set it here.
                 LocalContentColor provides MaterialTheme.colorScheme.onBackground,
-                LocalSharedTransition provides this,
                 LocalHazeState provides haze,
-                LocalChromePadding provides PaddingValues(top = top, bottom = if (immersive) 0.dp else bars),
+                // Kept while the player is open, so the pages under it don't re-lay out as it moves.
+                LocalChromePadding provides PaddingValues(top = top, bottom = bars),
             ) {
                 // Screens that scroll edge to edge pad their own lists; the rest sit inside the chrome.
                 @Composable fun Inset(content: @Composable () -> Unit) =
                     Box(Modifier.fillMaxSize().padding(LocalChromePadding.current)) { content() }
-                Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                // Not drawn at all while the player covers it.
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (sheet.progress >= 1f) 0f else 1f }.hazeSource(haze)) {
                     NavHost(nav, startDestination = Tab.HOME.route) {
                         composable(Tab.DOWNLOADS.route) { DownloadsScreen(music, downloads, model) { nav.navigate("smart-offline") } }
                         composable("smart-offline") { SmartOfflineScreen(music, model) { nav.popBackStack() } }
                         composable("replay") { ReplayScreen(music, model) { nav.popBackStack() } }
-                        composable(
-                            "playing",
-                            // The player rises from the mini player and sinks back into it.
-                            enterTransition = { slideInVertically(tween(Motion.STANDARD, easing = Motion.easeOut)) { it / 3 } + fadeIn(tween(Motion.QUICK)) },
-                            exitTransition = { fadeOut(tween(Motion.QUICK)) },
-                            popEnterTransition = { fadeIn(tween(Motion.QUICK)) },
-                            popExitTransition = { slideOutVertically(tween(Motion.STANDARD, easing = Motion.easeOut)) { it / 3 } + fadeOut(tween(Motion.STANDARD)) },
-                        ) {
-                            CompositionLocalProvider(LocalCoverAnimation provides this) { PlayerScreen(model) { nav.popBackStack() } }
-                        }
                         composable(Tab.HOME.route) { HomeScreen(music, ::target) { AccountButton(music) { nav.navigate("settings") } } }
                         composable(Tab.SEARCH.route) {
                             SearchScreen(music, ::target, { nav.navigate("recognize") }) { destination ->
@@ -329,9 +333,9 @@ private fun App(
                         }
                     }
                 }
-                AnimatedVisibility(!immersive, Modifier.fillMaxSize(), enter = fadeIn(tween(Motion.STANDARD)), exit = fadeOut(tween(Motion.QUICK))) {
-                  CompositionLocalProvider(LocalCoverAnimation provides this) {
-                  Box(Modifier.fillMaxSize()) {
+                // The bars stay composed under the player so the mini player's cover slot keeps its
+                // place for the cover to return to; they fade as the player opens.
+                  Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - fraction(sheet.progress, 0f, PlayerMotion.BARS_GONE_AT) }) {
                     TopEdgeBlur(Modifier.align(Alignment.TopCenter))
                     BottomScrim(bars + 24.dp, Modifier.align(Alignment.BottomCenter))
                     Column(
@@ -341,7 +345,7 @@ private fun App(
                             .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        SnackbarHost(snackbars)
+                        if (!immersive) SnackbarHost(snackbars)
                         // No connection: say so, and point at what still plays.
                         if (!online) Row(
                             Modifier.height(40.dp).glassSurface(CircleShape, tint = Color(0xFFFFB347))
@@ -352,18 +356,40 @@ private fun App(
                             Icon(Icons.Filled.CloudOff, null, Modifier.size(18.dp), tint = Color(0xFFFFB347))
                             Text("Offline · your downloads still play", style = MaterialTheme.typography.labelLarge)
                         }
-                        MiniPlayer(model) { nav.navigate("playing") { launchSingleTop = true } }
+                        MiniPlayer(model, sheet, cover) { sheet.open() }
                         FloatingTabBar(tabs, selected) { tab ->
-                            if (route != tab.route) nav.navigate(tab.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
+                            when {
+                                route == tab.route -> {}
+                                // The tab you're in: back to its first page (Home from a playlist or Settings).
+                                tab.route == selected -> if (!nav.popBackStack(tab.route, inclusive = false)) nav.navigate(tab.route)
+                                // Another tab: where you left it.
+                                else -> nav.navigate(tab.route) {
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
                             }
                         }
                     }
                   }
-                  }
+                // Before the player's own handlers, so lyrics and the queue go back to the cover first.
+                BackHandler(sheet.open) { sheet.close() }
+                if (sheetShown) Box(
+                    Modifier.fillMaxSize()
+                        .graphicsLayer {
+                            // The sheet rides the finger: at 0 it's below the screen, at 1 it fills it.
+                            translationY = (1f - sheet.progress) * size.height
+                            alpha = fraction(sheet.progress, 0f, PlayerMotion.BACKDROP_IN_AT)
+                        }
+                        // Slots inside are measured from here, under the translation, so they stay put.
+                        .onPlaced { cover.sheetContent = it }
+                        // The app under the sheet takes no touches through it.
+                        .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
+                ) {
+                    PlayerScreen(model, sheet, cover) { sheet.close() }
                 }
+                // The one cover image, above everything it moves between.
+                playerState.current?.let { SharedCover(it, cover, sheet) }
                 if (immersive) Box(Modifier.fillMaxSize()) {
                     SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                 }

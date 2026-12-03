@@ -221,6 +221,20 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     }
     fun move(i: Int, to: Int) = command { if (to in 0 until it.mediaItemCount) it.moveMediaItem(i, to) }
     fun remove(i: Int) = command { if (i != it.currentMediaItemIndex) it.removeMediaItem(i) }
+    /**
+     * The album [song] is on: its own id, or, for songs that came without one (home shelves
+     * often name the album but don't link it), the album search finds by name and artist.
+     */
+    suspend fun albumOf(song: MediaItem): String? {
+        val extras = song.mediaMetadata.extras
+        extras?.getString("albumId")?.takeIf { it.isNotBlank() }?.let { return it }
+        val title = song.mediaMetadata.albumTitle?.toString()?.takeIf { it.isNotBlank() } ?: return null
+        val artist = song.mediaMetadata.artist?.toString().orEmpty()
+        val albums = music.client().search("$title $artist".trim(), uniffi.ytm_ffi.SearchScope.EVERYWHERE).albums
+        val album = albums.firstOrNull { it.title.equals(title, ignoreCase = true) } ?: albums.firstOrNull()
+        return (album?.target as? uniffi.ytm_ffi.Target.Album)?.id
+    }
+
     suspend fun liked(id: String) = music.client().songRating(id) == SongRating.LIKE
     suspend fun like(id: String, value: Boolean) = music.client().like(id, value)
     val accountRevision = music.accountRevision
