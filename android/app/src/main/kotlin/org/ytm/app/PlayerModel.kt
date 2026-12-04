@@ -14,6 +14,7 @@ import org.ytm.app.playback.JamControls
 import uniffi.ytm_ffi.JamAction
 import org.ytm.app.playback.PlaybackService
 import org.ytm.app.playback.asMediaItem
+import uniffi.ytm_ffi.SearchScope
 import uniffi.ytm_ffi.Track
 import uniffi.ytm_ffi.Lyrics
 import uniffi.ytm_ffi.SongRating
@@ -113,6 +114,35 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
             p.setMediaItems(songs.map { it.asMediaItem(playlist) }, index, 0)
             p.prepare()
             p.play()
+        }
+    }
+
+    /**
+     * Plays the songs another app asked for ([SongLink]): each is searched for and the matching recording taken; the
+     * first one found starts at once, the rest are added behind it in order. A song with no matching hit is skipped,
+     * and when none is found that is said.
+     */
+    fun playRequested(request: SongRequest) {
+        viewModelScope.launch {
+            val total = request.songs.size
+            var found = 0
+            for (song in request.songs) {
+                val track = try {
+                    val hits = music.client().search(song.query, SearchScope.EVERYWHERE).tracks
+                    SongLink.best(hits, song, { it.title }, { hit -> hit.artists.map { it.name } })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                } ?: continue
+                if (found == 0) play(listOf(track), 0, null) else enqueue(track, next = false)
+                found++
+            }
+            when {
+                found == 0 && total == 1 -> messages.emit("Couldn't find this song.")
+                found == 0 -> messages.emit("Couldn't find these songs.")
+                found < total -> messages.emit("Playing $found of $total songs; the rest weren't found.")
+            }
         }
     }
 

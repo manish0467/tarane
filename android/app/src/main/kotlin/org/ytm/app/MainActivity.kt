@@ -117,10 +117,17 @@ class MainActivity : ComponentActivity() {
     /** A launcher shortcut's destination (search, library, recognize), until the app has gone there. */
     private var shortcut by mutableStateOf<String?>(null)
 
+    /** Songs another app asked for with a tarane://play or tarane://queue link, until they are being played. */
+    private var songRequest by mutableStateOf<SongRequest?>(null)
+
     private fun readInvitation(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
-        if (intent.data?.scheme == "ytm-app") shortcut = intent.data?.host
-        else invitation = intent.dataString?.let(::jamCode)
+        val songs = intent.dataString?.let(SongLink::parse)
+        when {
+            intent.data?.scheme == "ytm-app" -> shortcut = intent.data?.host
+            songs != null -> songRequest = songs
+            else -> invitation = intent.dataString?.let(::jamCode)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -150,6 +157,10 @@ class MainActivity : ComponentActivity() {
                     LocalNowPlayingId provides state.current?.mediaId?.substringBefore('/'),
                     LocalNowPlayingActive provides state.playing,
                 ) {
+                    val model: PlayerModel = viewModel()
+                    LaunchedEffect(songRequest) {
+                        songRequest?.let { model.playRequested(it); songRequest = null }
+                    }
                     App(music, invitation, shortcut, { shortcut = null }) { invitation = null }
                 }
             }

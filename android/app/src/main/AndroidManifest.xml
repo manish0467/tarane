@@ -19,6 +19,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="tarane" android:host="jam" />
             </intent-filter>
+            <!-- Other apps ask for songs: tarane://play?q=…&t=…&a=… (one) and tarane://queue?… (several). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tarane" android:host="play" />
+                <data android:scheme="tarane" android:host="queue" />
+            </intent-filter>
             <!-- Share links open the app straight away: verified by the site's /.well-known/assetlinks.json. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
