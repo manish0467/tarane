@@ -215,6 +215,67 @@ pub async fn search_cards(api: &Api, query: &str, filter: Filter, auth: bool) ->
     Ok(search_as(api, query, filter, auth).await?.iter().filter_map(|i| list_card(&i["musicResponsiveListItemRenderer"])).collect())
 }
 
+/// What a soundtrack search found for a show or film: its official soundtrack albums, then
+/// playlists of its songs.
+#[derive(Default, Debug)]
+pub struct Soundtracks {
+    pub albums: Vec<Card>,
+    pub playlists: Vec<Card>,
+}
+
+/// A show's or film's soundtracks, by its name. The official soundtrack albums MusicBrainz lists
+/// come first, each found on YouTube Music; then YouTube Music's own soundtrack albums and
+/// playlists that name the show. Without MusicBrainz (offline, or it has none) the second part
+/// is the answer.
+pub async fn soundtracks(api: &Api, name: &str, auth: bool) -> anyhow::Result<Soundtracks> {
+    let wanted = format!("{name} soundtrack");
+    let http = api.http();
+    let (official, albums, playlists) = tokio::join!(
+        crate::musicbrainz::soundtracks(&http, name, 5),
+        search_cards(api, &wanted, Filter::Albums, auth),
+        search_cards(api, &wanted, Filter::Playlists, auth),
+    );
+    let official = official.unwrap_or_else(|e| {
+        log::info!("musicbrainz: {e:#}");
+        Vec::new()
+    });
+    let found = futures_util::future::join_all(official.iter().map(|s| async move {
+        let cards = search_cards(api, &format!("{} {}", s.title, s.artist), Filter::Albums, auth).await.ok()?;
+        cards.into_iter().find(|c| same_album(&c.title, &s.title))
+    }))
+    .await;
+    let mut out = Soundtracks::default();
+    for card in found.into_iter().flatten().chain(albums?.into_iter().filter(|c| names(&c.title, name))) {
+        if !out.albums.iter().any(|a| a.target == card.target) {
+            out.albums.push(card);
+        }
+    }
+    out.playlists = playlists?.into_iter().filter(|c| names(&c.title, name)).collect();
+    Ok(out)
+}
+
+/// Lowercase words, without punctuation: titles compared this way match across "Vol. 1" and "Vol 1".
+fn plain(text: &str) -> String {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether a YouTube Music title names the show or film searched for.
+fn names(title: &str, name: &str) -> bool {
+    let name = plain(name);
+    !name.is_empty() && plain(title).contains(&name)
+}
+
+/// Whether a YouTube Music album is the soundtrack album MusicBrainz named: its title holds the
+/// album's main title (before any bracket, as stores add their own "(Original Soundtrack)").
+fn same_album(found: &str, official: &str) -> bool {
+    let main = plain(official.split(['(', '[']).next().unwrap_or(official));
+    !main.is_empty() && plain(found).contains(&main)
+}
+
 /// Where a search looks, as the tabs over music.youtube.com's results do: all of YouTube
 /// Music, or only the signed-in account's library or its uploads.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -4141,5 +4202,19 @@ mod podcast_tests {
         assert!(show.tracks.iter().all(|t| t.duration.is_some()));
         set_podcasts(false);
         assert!(home(&api, None, false).await.unwrap().chips.iter().all(|c| c.title != "Podcasts"));
+    }
+}
+
+#[cfg(test)]
+mod soundtrack_tests {
+    use super::*;
+
+    #[test]
+    fn soundtrack_titles_match_across_punctuation_and_store_additions() {
+        assert!(same_album("Stranger Things, Vol. 1 (A Netflix Original Series Soundtrack)", "Stranger Things, Vol. 1"));
+        assert!(same_album("Euphoria Season 2 (An HBO Original Series Soundtrack)", "Euphoria Season 2 (Original Score)"));
+        assert!(!same_album("Strange Days", "Stranger Things, Vol. 1"));
+        assert!(names("Stranger Things Soundtrack – Seasons 1–4", "stranger things"));
+        assert!(!names("Best of the 80s", "Stranger Things"));
     }
 }

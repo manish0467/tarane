@@ -103,7 +103,10 @@ import uniffi.ytm_ffi.Track
 
 /** What the results are narrowed to. ALL shows a few of each kind. */
 private enum class Filter(val title: String) {
-    ALL("All"), SONGS("Songs"), VIDEOS("Videos"), ALBUMS("Albums"), ARTISTS("Artists"),
+    ALL("All"),
+    /** A show's or film's soundtracks: asked for separately, when chosen. Next to All, so the pill is in view. */
+    SOUNDTRACKS("Soundtracks"),
+    SONGS("Songs"), VIDEOS("Videos"), ALBUMS("Albums"), ARTISTS("Artists"),
     PLAYLISTS("Playlists"), COMMUNITY("Community"), PODCASTS("Podcasts"), EPISODES("Episodes"),
 }
 
@@ -116,6 +119,8 @@ private data class SearchState(
     val results: LoadState<SearchResults>? = null,
     val filter: Filter = Filter.ALL,
     val scope: SearchScope = SearchScope.EVERYWHERE,
+    /** Search › Soundtracks for this query, once asked for. */
+    val soundtracks: LoadState<uniffi.ytm_ffi.Soundtracks>? = null,
 )
 
 private class SearchViewModel(private val music: MusicRepository, private val history: SearchHistory) : ViewModel() {
@@ -166,7 +171,21 @@ private class SearchViewModel(private val music: MusicRepository, private val hi
         }
     }
 
-    fun filter(filter: Filter) = mutable.update { it.copy(filter = filter) }
+    fun filter(filter: Filter) {
+        mutable.update { it.copy(filter = filter) }
+        if (filter == Filter.SOUNDTRACKS && mutable.value.soundtracks.let { it == null || it is LoadState.Failed }) loadSoundtracks()
+    }
+
+    /** The soundtracks of what was searched: official albums (MusicBrainz, found on YouTube Music) and playlists. */
+    fun loadSoundtracks() {
+        val query = mutable.value.query.trim()
+        if (query.isEmpty()) return
+        mutable.update { it.copy(soundtracks = LoadState.Loading) }
+        viewModelScope.launch {
+            val found = load { music.client().soundtracks(query) }
+            mutable.update { if (it.query.trim() == query) it.copy(soundtracks = found) else it }
+        }
+    }
 
     /** Where to search: all of YouTube Music, or only your library or uploads. Searches again if there are results. */
     fun scope(scope: SearchScope) {
@@ -266,7 +285,7 @@ fun SearchScreen(
         when (val results = state.results) {
             LoadState.Loading -> item { LoadingRow() }
             is LoadState.Failed -> item { MessageRow(results.message) { model.search() } }
-            is LoadState.Ready -> if (results.value.scope == SearchScope.EVERYWHERE) results(results.value, state.filter, model, onTarget)
+            is LoadState.Ready -> if (results.value.scope == SearchScope.EVERYWHERE) results(results.value, state.filter, model, onTarget, state.soundtracks)
                 else scopedResults(results.value, onTarget)
             null -> when (val suggestions = state.suggestions) {
                 LoadState.Loading -> item { LoadingRow() }
@@ -331,6 +350,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
     filter: Filter,
     model: SearchViewModel,
     onTarget: (Target) -> Unit,
+    soundtracks: LoadState<uniffi.ytm_ffi.Soundtracks>?,
 ) {
     val tracks: Map<Filter, List<Track>> = mapOf(
         Filter.SONGS to found.tracks, Filter.VIDEOS to found.videos, Filter.EPISODES to found.episodes,
@@ -343,7 +363,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
         // Only kinds that have results get a pill; they stay under the search box while results scroll.
         val hideExplicit = LocalHideExplicit.current
         val available = Filter.entries.filter { kind ->
-            kind == Filter.ALL || tracks[kind]?.visibleSongIndices(hideExplicit)?.isNotEmpty() == true || cards[kind]?.isNotEmpty() == true
+            kind == Filter.ALL || kind == Filter.SOUNDTRACKS ||
+                tracks[kind]?.visibleSongIndices(hideExplicit)?.isNotEmpty() == true || cards[kind]?.isNotEmpty() == true
         }
         if (available.size > 2) LazyRow(
             Modifier.fillMaxWidth().background(LocalGlass.current.page.copy(alpha = 0.94f)),
@@ -354,6 +375,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
                 GlassChip(kind.title, filter == kind) { model.filter(kind) }
             }
         }
+    }
+    if (filter == Filter.SOUNDTRACKS) {
+        soundtrackResults(found.query, soundtracks, model, onTarget)
+        return
     }
     // Under All, the kinds come in order of how well their best result matches what was typed,
     // so a search for a podcast's name leads with podcasts; ties keep the usual order.
@@ -402,6 +427,36 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
         }
     }
     if (!any) item { MessageRow("No results for “${found.query}”.") }
+}
+
+/** Search › Soundtracks: the official soundtrack albums, then playlists of the show's or film's songs. */
+private fun androidx.compose.foundation.lazy.LazyListScope.soundtrackResults(
+    query: String,
+    state: LoadState<uniffi.ytm_ffi.Soundtracks>?,
+    model: SearchViewModel,
+    onTarget: (Target) -> Unit,
+) {
+    when (state) {
+        null, LoadState.Loading -> item { LoadingRow() }
+        is LoadState.Failed -> item { MessageRow(state.message) { model.loadSoundtracks() } }
+        is LoadState.Ready -> {
+            val found = state.value
+            if (found.albums.isEmpty() && found.playlists.isEmpty()) {
+                item { MessageRow("No soundtracks found for “$query”. Try the show's or film's full name.") }
+                return
+            }
+            listOf("Official soundtracks" to found.albums, "Playlists" to found.playlists).forEach { (title, list) ->
+                if (list.isEmpty()) return@forEach
+                item { SectionTitle(title) }
+                items(list.chunked(2)) { pair ->
+                    Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        pair.forEach { card -> GridCard(card, Modifier.weight(1f)) { onTarget(card.target) } }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** A card in the filtered grid: the cover filling the column, the title under it. */

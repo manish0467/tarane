@@ -10,6 +10,8 @@ below, and only for the features that need them.
   account's email address, name and YouTube handle, and the app's version, so Tarane's developer
   knows who uses it. Nothing about what you play or search is sent. To have your entry deleted,
   email [alenboshdev@gmail.com](mailto:alenboshdev@gmail.com).
+- **MusicBrainz** (`musicbrainz.org`), when you choose Soundtracks in Search: the name you searched
+  for, to find the show's or film's official soundtrack albums.
 - **Lyrics** (`lyrics.api.dacubeking.com`, `unison.betterlyrics.org`, `lrclib.net`): the song's
   YouTube ID, title, artist, album and length, to find its lyrics.
 - **SponsorBlock** (`sponsor.ajay.app`): the first four characters of a hash of the video's ID, to

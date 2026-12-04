@@ -405,6 +405,21 @@ impl YtmClient {
         .await
     }
 
+    /// The soundtracks of the show or film `query` names (Search › Soundtracks).
+    pub async fn soundtracks(self: Arc<Self>, query: String) -> Result<Soundtracks, YtmError> {
+        run(async move {
+            require_text(&query)?;
+            let name = query.trim().to_owned();
+            let found = self.finish(ytm::soundtracks(&self.api, &name, self.auth()).await)?;
+            Ok(Soundtracks {
+                query: name,
+                albums: found.albums.into_iter().map(Into::into).collect(),
+                playlists: found.playlists.into_iter().map(Into::into).collect(),
+            })
+        })
+        .await
+    }
+
     pub async fn album(self: Arc<Self>, id: String) -> Result<Collection, YtmError> {
         run(async move {
             require_text(&id)?;
