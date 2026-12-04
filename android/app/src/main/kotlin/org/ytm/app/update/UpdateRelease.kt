@@ -69,3 +69,28 @@ internal fun parseRelease(json: JSONObject): Release {
 }
 
 internal const val SUMS = "SHA256SUMS.txt"
+
+/** How long a check that got GitHub's answer counts: the app asks again when it opens or comes back after this. */
+internal const val RECHECK_MS = 6 * 60 * 60 * 1000L
+
+/** How long "Later" holds an update back from the automatic check. */
+internal const val SNOOZE_MS = 24 * 60 * 60 * 1000L
+
+/**
+ * Whether the automatic check should ask GitHub: never asked, the last answer is [RECHECK_MS] old, or
+ * the clock went back since (the stored time is in the future, so it can't be trusted). Only answers
+ * count: a check that couldn't reach GitHub doesn't hold off the next one.
+ */
+internal fun checkDue(lastAnswered: Long, now: Long): Boolean =
+    lastAnswered <= 0L || now < lastAnswered || now - lastAnswered >= RECHECK_MS
+
+/**
+ * Whether the automatic check may show the update dialog for [version]: not for the version the user
+ * skipped, and not for one they put off with "Later" under [SNOOZE_MS] ago. A newer version than
+ * either is offered straight away. A check from Settings shows what it found whatever this says.
+ */
+internal fun mayOffer(version: String, skipped: String?, snoozed: String?, snoozedAt: Long, now: Long): Boolean = when {
+    version == skipped -> false
+    version == snoozed -> now < snoozedAt || now - snoozedAt >= SNOOZE_MS
+    else -> true
+}

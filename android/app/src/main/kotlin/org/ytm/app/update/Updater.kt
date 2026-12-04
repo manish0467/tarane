@@ -53,7 +53,6 @@ internal sealed interface UpdateState {
 internal object Updater {
     private const val REPO = "manish0467/tarane"
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
-    private const val DAY_MS = 24 * 60 * 60 * 1000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
@@ -78,11 +77,16 @@ internal object Updater {
     fun supported(context: Context) =
         org.ytm.app.BuildConfig.SELF_UPDATE && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
 
-    /** At start: checks once a day, if automatic checks are on. A version the user put off isn't offered again. */
+    /**
+     * Each time Tarane opens or comes back to the screen, if automatic checks are on: asks GitHub when
+     * its last answer is over [RECHECK_MS] old. Nothing happens while an update is being downloaded or
+     * installed.
+     */
     fun checkIfDue(context: Context) {
         val app = context.applicationContext
-        if (!supported(app) || !automatic(app) || mutableState.value != UpdateState.Idle) return
-        if (System.currentTimeMillis() - prefs(app).getLong("last_check", 0) < DAY_MS) return
+        if (!supported(app) || !automatic(app) || job?.isActive == true) return
+        if (mutableState.value.let { it is UpdateState.Downloading || it is UpdateState.Installing || it is UpdateState.NeedsPermission }) return
+        if (!checkDue(prefs(app).getLong("last_check", 0), System.currentTimeMillis())) return
         check(app, manual = false)
     }
 
@@ -97,18 +101,26 @@ internal object Updater {
         mutableState.value = UpdateState.Checking
         job = scope.launch {
             val result = runCatching { withContext(Dispatchers.IO) { latest() } }
-            prefs(app).edit { putLong("last_check", System.currentTimeMillis()) }
             val release = result.getOrElse { error ->
+                // Offline or refused: the next start or return to the app tries again.
                 mutableState.value = if (manual) UpdateState.Failed(describe(error)) else UpdateState.Idle
                 return@launch
             }
+            prefs(app).edit { putLong("last_check", System.currentTimeMillis()) }
             val update = release?.let { newer(it, installedCode(app), Build.SUPPORTED_ABIS.toList()) }
             if (update == null) {
                 mutableState.value = UpdateState.UpToDate
                 withContext(Dispatchers.IO) { folder(app).deleteRecursively() }
             } else {
                 mutableState.value = UpdateState.Available(update)
-                mutableDialog.value = manual || prefs(app).getString("later", null) != update.version
+                val prefs = prefs(app)
+                mutableDialog.value = manual || mayOffer(
+                    update.version,
+                    skipped = prefs.getString("skipped", null),
+                    snoozed = prefs.getString("snoozed", null),
+                    snoozedAt = prefs.getLong("snoozed_at", 0),
+                    now = System.currentTimeMillis(),
+                )
             }
         }
     }
@@ -118,11 +130,21 @@ internal object Updater {
         if (mutableState.value.update != null) mutableDialog.value = true
     }
 
-    /** "Later": hides the dialog, and the automatic check won't offer this version again. */
+    /** "Later": hides the dialog, and the automatic check offers this version again in a day. */
     fun later(context: Context) {
         val state = mutableState.value
         if (state is UpdateState.Downloading || state is UpdateState.Installing) return
-        state.update?.let { prefs(context).edit { putString("later", it.version) } }
+        state.update?.let {
+            prefs(context).edit { putString("snoozed", it.version); putLong("snoozed_at", System.currentTimeMillis()); remove("later") }
+        }
+        mutableDialog.value = false
+    }
+
+    /** "Skip this version": the automatic check won't offer it again; a newer one is offered as usual. */
+    fun skip(context: Context) {
+        val state = mutableState.value
+        if (state is UpdateState.Downloading || state is UpdateState.Installing) return
+        state.update?.let { prefs(context).edit { putString("skipped", it.version); remove("later") } }
         mutableDialog.value = false
     }
 
