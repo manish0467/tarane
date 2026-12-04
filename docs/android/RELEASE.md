@@ -22,7 +22,10 @@ The release workflow needs the same four as repository secrets, with the keystor
 
 ## Publishing
 
-1. Raise `version` in `Cargo.toml` (and run `cargo metadata` so `Cargo.lock` follows), commit, merge to `main`.
+1. Raise `version` in `Cargo.toml`, and `version-code` under `[workspace.metadata.android]` to
+   match (Gradle refuses a mismatch; F-Droid reads it). Run `cargo metadata` so `Cargo.lock`
+   follows, add `fastlane/metadata/android/en-US/changelogs/<version code>.txt`, commit, merge
+   to `main`.
 2. Tag that commit `vX.Y.Z`, the same version, and push the tag.
 3. The Release workflow checks the tag matches, builds the four signed APKs
    (`tarane-X.Y.Z-android-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`) and publishes them, with

@@ -1,0 +1,1 @@
+Builds for F-Droid. Nothing changes in the app.

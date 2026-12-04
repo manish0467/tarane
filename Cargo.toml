@@ -9,6 +9,11 @@ edition = "2024"
 license = "GPL-3.0-only"
 repository = "https://github.com/manish0467/tarane"
 
+[workspace.metadata.android]
+# The Android version code: major × 1,000,000 + minor × 1,000 + patch of `version` above.
+# Gradle checks the two agree; F-Droid reads this line to find new versions.
+version-code = 1000001
+
 [workspace.dependencies]
 anyhow = "1.0.104"
 base64 = "0.22.1"
