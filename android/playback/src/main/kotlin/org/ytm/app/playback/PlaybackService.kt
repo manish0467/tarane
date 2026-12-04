@@ -118,6 +118,18 @@ class PlaybackService : MediaLibraryService() {
         engine.addListener(ListeningSession(engine, music, scope))
         engine.addListener(ListeningPing(engine, music, scope))
         liveLyrics = LiveLyrics(this, engine, queue, music, scope).also { it.start() }
+        // The home-screen widget follows the song, its cover and play/pause.
+        engine.addListener(object : Player.Listener {
+            private var widget: Job? = null
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_MEDIA_METADATA_CHANGED,
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_TIMELINE_CHANGED)) {
+                    widget?.cancel()
+                    widget = scope.launch { NowPlayingWidget.show(this@PlaybackService, engine) }
+                }
+            }
+        })
 
         scope.launch {
             val preferences = music.settings.values.filterNotNull()
@@ -250,6 +262,7 @@ class PlaybackService : MediaLibraryService() {
         SleepTimer.player = null
         jam.leave(end = false)
         scope.cancel()
+        NowPlayingWidget.clear(this)
         session.release()
         equalizer.release()
         engine.release()
