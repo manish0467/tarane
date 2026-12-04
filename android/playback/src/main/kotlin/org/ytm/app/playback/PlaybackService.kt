@@ -1,4 +1,10 @@
+// Built on Media3's player internals (sources, data sources, the audio sink), which it marks unstable.
+@file:OptIn(UnstableApi::class)
+
 package org.ytm.app.playback
+
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 
 import android.os.SystemClock
 import android.app.PendingIntent
