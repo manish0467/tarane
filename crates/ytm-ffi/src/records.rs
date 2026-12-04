@@ -347,6 +347,14 @@ pub enum SearchScope {
     Uploads,
 }
 
+/// A show's or film's soundtracks: official soundtrack albums first, then playlists of its songs.
+#[derive(Debug, uniffi::Record)]
+pub struct Soundtracks {
+    pub query: String,
+    pub albums: Vec<Card>,
+    pub playlists: Vec<Card>,
+}
+
 #[derive(Debug, uniffi::Record)]
 pub struct SearchResults {
     pub query: String,

@@ -12,6 +12,7 @@ pub mod listenbrainz;
 pub mod locale;
 pub mod lyrics;
 pub mod model;
+pub mod musicbrainz;
 pub mod platform;
 pub mod recognize;
 mod saved_pages;
