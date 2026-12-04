@@ -71,8 +71,12 @@ internal object Updater {
 
     fun setAutomatic(context: Context, on: Boolean) = prefs(context).edit { putBoolean("automatic", on) }
 
-    /** Whether this build can update itself: a debug build is signed with another key. */
-    fun supported(context: Context) = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
+    /**
+     * Whether this build can update itself: a debug build is signed with another key, and
+     * F-Droid's build gets its updates from F-Droid.
+     */
+    fun supported(context: Context) =
+        org.ytm.app.BuildConfig.SELF_UPDATE && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
 
     /** At start: checks once a day, if automatic checks are on. A version the user put off isn't offered again. */
     fun checkIfDue(context: Context) {

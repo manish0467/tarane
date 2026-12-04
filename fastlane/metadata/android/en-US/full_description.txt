@@ -1,0 +1,17 @@
+Tarane plays YouTube Music on Android, with a Kotlin and Jetpack Compose interface over a Rust core. It has no ads and no account of its own.
+
+<b>Features</b>
+<ul>
+<li>Home, search, artists, albums, playlists and charts, from YouTube Music itself.</li>
+<li>Sign in with Google to get your library, likes and playlists.</li>
+<li>Background playback, a queue, downloads for offline listening, and synced lyrics.</li>
+<li>A 10-band equalizer with presets, and a now-playing widget for the home screen.</li>
+<li><b>Listen together:</b> start a room, share the link, and everyone hears the same song at the same moment.</li>
+<li>Recognize the song playing around you, skip the non-music parts of music videos (SponsorBlock), and scrobble to Last.fm or ListenBrainz.</li>
+<li>Bring playlists over from Spotify.</li>
+</ul>
+
+<b>Privacy</b>
+If you sign in with Google, the account's email address, name and YouTube handle are added to Tarane's sign-up list, so its developer knows who uses it. Nothing about what you play or search is sent. The full list of what the app sends, and to whom, is at https://tarane.gettarane.workers.dev/privacy/
+
+Tarane is built on ytm-rs by grapedjuice and its contributors. It isn't made by, or connected with, YouTube or Google.

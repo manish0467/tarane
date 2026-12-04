@@ -26,16 +26,29 @@ import org.ytm.app.core.load
 import kotlin.math.roundToInt
 import androidx.compose.foundation.horizontalScroll
 import org.ytm.app.core.GlassChip
-import kotlin.math.ln
 
-/** Equalizer shapes, as gain in dB for a band's centre frequency. */
-internal enum class EqPreset(val title: String, val gainDb: (Int) -> Float) {
-    FLAT("Flat", { 0f }),
-    BASS("Bass boost", { hz -> if (hz < 150) 6f else if (hz < 600) 2f else 0f }),
-    VOCAL("Vocal", { hz -> if (hz in 600..4_000) 4f else if (hz < 150) -2f else 0f }),
-    TREBLE("Treble", { hz -> if (hz > 6_000) 6f else if (hz > 2_500) 3f else 0f }),
-    // A gentle "smile": lows and highs up, mids left alone, for listening quietly.
-    LOUDNESS("Loudness", { hz -> val octave = ln(hz / 1_000f) / ln(2f); (octave * octave * 0.6f).coerceAtMost(6f) }),
+/** The desktop app's equalizer presets, as gain in dB for each band (31 Hz to 16 kHz). */
+internal enum class EqPreset(val title: String, private val gains: List<Float>) {
+    FLAT("Flat", List(10) { 0f }),
+    BASS("Bass boost", listOf(6f, 5f, 4f, 2f, 0.5f, 0f, 0f, 0f, 0f, 0f)),
+    TREBLE("Treble boost", listOf(0f, 0f, 0f, 0f, 0f, 0.5f, 2f, 4f, 5f, 6f)),
+    VOCAL("Vocal", listOf(-2f, -2f, -1f, 0f, 2f, 3f, 3f, 2f, 0f, -1f)),
+    ROCK("Rock", listOf(4f, 3f, 2f, 0f, -1f, -1f, 1f, 2f, 3f, 4f)),
+    POP("Pop", listOf(-1f, 1f, 2f, 3f, 2f, 0f, -1f, -1f, 1f, 1f)),
+    ELECTRONIC("Electronic", listOf(5f, 4f, 1f, 0f, -2f, 0f, 1f, 2f, 4f, 5f)),
+    ACOUSTIC("Acoustic", listOf(3f, 3f, 2f, 1f, 1f, 1f, 2f, 3f, 2f, 2f)),
+    CLASSICAL("Classical", listOf(3f, 2f, 1f, 0f, 0f, 0f, -1f, 1f, 2f, 3f)),
+    // Ears lose bass and treble first as it gets quieter: this puts them back.
+    LATE_NIGHT("Late night", listOf(5f, 4f, 2f, 0f, 0f, 0f, 0f, 1f, 3f, 4f));
+
+    fun gainDb(hz: Int): Float = BANDS.indexOf(hz).let { if (it < 0) 0f else gains[it] }
+
+    /** Whether the sliders are this preset, in hundredths of a dB by band. */
+    fun matches(levels: Map<Int, Int>): Boolean = BANDS.withIndex().all { (i, hz) -> (levels[hz] ?: 0) == (gains[i] * 100).roundToInt() }
+
+    private companion object {
+        val BANDS = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
+    }
 }
 
 internal enum class AudioControls { SPEED, EQUALIZER }
@@ -63,7 +76,7 @@ internal fun PlaybackControls(model: PlayerModel, controls: AudioControls, close
                     AudioSlider("Speed", preferences.speed, 0.5f..2f, 14, "%.2f×") { save { model.settings.speed(it) } }
                     AudioSlider("Pitch", preferences.pitch, 0.5f..2f, 14, "%.2f×") { save { model.settings.pitch(it) } }
                 } else if (preferences != null) {
-                    if (bands.isEmpty()) Text("Equalizer unavailable for this audio session.")
+                    if (bands.isEmpty()) Text("Equalizer unavailable.")
                     else {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("Enabled", Modifier.weight(1f))
@@ -73,7 +86,7 @@ internal fun PlaybackControls(model: PlayerModel, controls: AudioControls, close
                         // One tap sets every band to a shape; the sliders stay free to adjust after.
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             EqPreset.entries.forEach { preset ->
-                                GlassChip(preset.title, selected = false) {
+                                GlassChip(preset.title, selected = preferences.equalizer && preset.matches(preferences.bandLevels)) {
                                     save {
                                         if (!preferences.equalizer) model.settings.equalizer(true)
                                         bands.forEach { band ->
@@ -86,7 +99,7 @@ internal fun PlaybackControls(model: PlayerModel, controls: AudioControls, close
                         }
                         bands.forEach { band ->
                             key(band.frequencyHz) {
-                                AudioSlider("${band.frequencyHz} Hz",
+                                AudioSlider(if (band.frequencyHz >= 1000) "${band.frequencyHz / 1000} kHz" else "${band.frequencyHz} Hz",
                                     (preferences.bandLevels[band.frequencyHz] ?: 0) / 100f,
                                     band.minLevel / 100f..band.maxLevel / 100f, 0, "%+.1f dB",
                                     enabled = preferences.equalizer) { gain ->

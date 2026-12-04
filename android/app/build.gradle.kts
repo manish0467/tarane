@@ -14,6 +14,9 @@ require(major in 0..2100 && minor in 0..999 && patch in 0..999)
 val releaseCode = major * 1_000_000 + minor * 1_000 + patch
 require(releaseCode in 1..2_100_000_000)
 
+// F-Droid builds the app itself and delivers its updates: `-Pfdroid` leaves out the self-updater.
+val selfUpdate = !providers.gradleProperty("fdroid").isPresent
+
 val localSigning = Properties().apply {
     val file = rootProject.file("keystore.properties")
     if (file.isFile) file.inputStream().use { load(it) }
@@ -37,7 +40,9 @@ android {
         targetSdk = 35
         versionCode = releaseCode.toInt()
         versionName = releaseVersion
+        buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())
     }
+    buildFeatures { buildConfig = true }
     signingConfigs {
         if (hasReleaseKey) create("distribution") {
             storeFile = rootProject.file(checkNotNull(releaseSigning[0]))

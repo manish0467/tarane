@@ -1,0 +1,4 @@
+• Google sign-in no longer gets stuck loading.
+• A 10-band equalizer with ten presets, the same as Tarane on the desktop.
+• A now-playing widget for the home screen.
+• Signing in with Google adds you to Tarane's sign-up list (see Privacy).
