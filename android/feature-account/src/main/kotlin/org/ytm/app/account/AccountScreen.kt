@@ -179,7 +179,7 @@ fun AccountSection(music: MusicRepository) {
                             Icon(Icons.Outlined.AccountCircle, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Column(Modifier.weight(1f)) {
                                 Text("Not signed in", style = MaterialTheme.typography.titleMedium)
-                                Text("Sign in for your library, likes and mixes.", style = MaterialTheme.typography.bodySmall,
+                                Text("Sign in with the Google account you use on YouTube Music to bring your library, likes and mixes.", style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }

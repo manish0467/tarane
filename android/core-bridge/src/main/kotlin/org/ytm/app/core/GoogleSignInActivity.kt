@@ -2,18 +2,22 @@ package org.ytm.app.core
 
 import android.app.Application
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebChromeClient
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -21,7 +25,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.ytm_ffi.ChallengeKind
 import uniffi.ytm_ffi.ChallengeOutcome
 import uniffi.ytm_ffi.SignInSite
@@ -40,6 +46,8 @@ internal class AndroidWebChallenge(
 
     override fun begin(requestId: ULong, kind: ChallengeKind) {
         scope.launch {
+            // A retry right after an attempt waits for that attempt's cookies to be cleared.
+            withTimeoutOrNull(3_000) { while (clearing) delay(50) }
             if (clearing || pending.isNotEmpty() || kind !in listOf(ChallengeKind.GOOGLE, ChallengeKind.SPOTIFY)) {
                 completeNative(requestId, ChallengeOutcome.Failed)
                 return@launch
@@ -144,6 +152,15 @@ class GoogleSignInActivity : ComponentActivity() {
                 textSize = 17f
             })
         }
+        val hint = TextView(this).apply {
+            text = "Use the Google account you listen with on YouTube Music, so your library, likes and mixes come with you."
+            setTextColor(Color.LTGRAY)
+            textSize = 13f
+            val pad = (12 * resources.displayMetrics.density).toInt()
+            setPadding(pad, 0, pad, pad / 2)
+            visibility = if (spotify) View.GONE else View.VISIBLE
+        }
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         val view = WebView(this).apply {
             // The Google sign-in page needs JavaScript and its own DOM storage.
             @Suppress("SetJavaScriptEnabled")
@@ -153,12 +170,26 @@ class GoogleSignInActivity : ComponentActivity() {
             settings.allowContentAccess = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             CookieManager.getInstance().setAcceptCookie(true)
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView, newProgress: Int) {
+                    progress.progress = newProgress
+                    progress.visibility = if (newProgress < 100) View.VISIBLE else View.INVISIBLE
+                }
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     return request.isForMainFrame && !permitted(request.url)
                 }
 
-                override fun onPageFinished(view: WebView, url: String) {
+                // Sign-in is detected as soon as YouTube Music starts loading, not only once its
+                // heavy page finishes, which on a slow connection can take a long time.
+                override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = checkSignedIn(url)
+
+                override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = checkSignedIn(url)
+
+                override fun onPageFinished(view: WebView, url: String) = checkSignedIn(url)
+
+                private fun checkSignedIn(url: String) {
                     val uri = Uri.parse(url)
                     if (!permitted(uri)) return
                     if (spotify) {
@@ -191,6 +222,8 @@ class GoogleSignInActivity : ComponentActivity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(controls, LinearLayout.LayoutParams(-1, -2))
+            addView(hint, LinearLayout.LayoutParams(-1, -2))
+            addView(progress, LinearLayout.LayoutParams(-1, -2))
             addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
             ViewCompat.setOnApplyWindowInsetsListener(this) { root, insets ->
                 val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -228,14 +261,18 @@ class GoogleSignInActivity : ComponentActivity() {
 
     private fun permitted(uri: Uri): Boolean {
         val host = uri.host ?: return false
-        return uri.scheme == "https" && (if (spotify) listOf("spotify.com") else listOf("google.com", "youtube.com")).any {
-            host == it || host.endsWith(".$it")
-        }
+        if (uri.scheme != "https") return false
+        val sites = if (spotify) listOf("spotify.com") else listOf("google.com", "youtube.com")
+        // Google passes sign-in through its country sites (accounts.google.co.in, ...): blocking
+        // one of those stalled the page on a blank, endlessly loading screen.
+        return sites.any { host == it || host.endsWith(".$it") } || (!spotify && GOOGLE_COUNTRY.matches(host))
     }
 }
 
 private const val REQUEST_ID = "challengeRequest"
 private const val YOUTUBE = "https://www.youtube.com"
+/** Google's country sites, such as google.co.in or accounts.google.com.br. */
+private val GOOGLE_COUNTRY = Regex("(?:[a-z0-9-]+\\.)*google\\.(?:co\\.|com\\.)?[a-z]{2,3}")
 private const val GOOGLE_SIGN_IN =
     "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F"
 
