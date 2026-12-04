@@ -6,8 +6,8 @@ and the GitHub APKs can't update each other: someone switching has to uninstall 
 ## What the repository already has
 
 - **Store listing:** `fastlane/metadata/android/en-US/` (title, descriptions, icon, and a
-  changelog per version code). Add `changelogs/<version code>.txt` with each release, and
-  phone screenshots under `images/phoneScreenshots/` (1.png, 2.png, ...) when there are some.
+  changelog per version code, and phone screenshots in `images/phoneScreenshots/`, shown in
+  name order). Add `changelogs/<version code>.txt` with each release.
 - **A build for F-Droid:** `-Pfdroid` (the recipe's `gradleprops: [fdroid]`) sets
   `BuildConfig.SELF_UPDATE` to false, which turns off the GitHub update check and hides its
   settings, and makes the release one unsigned universal APK,
