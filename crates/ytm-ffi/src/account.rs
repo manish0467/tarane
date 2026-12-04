@@ -237,6 +237,16 @@ impl YtmClient {
         .await
     }
 
+    /// The signed-in Google account's email address, when YouTube shows it.
+    pub async fn account_email(self: Arc<Self>) -> Result<Option<String>, YtmError> {
+        run(async move {
+            let _account = self.account_changes.read().await;
+            self.require_account()?;
+            self.finish(ytm::account_email(&self.api).await)
+        })
+        .await
+    }
+
     pub async fn channels(self: Arc<Self>) -> Result<Channels, YtmError> {
         run(async move {
             let _account = self.account_changes.read().await;

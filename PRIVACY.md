@@ -1,11 +1,15 @@
 # Privacy
 
-Tarane has no account of its own, no ads and no analytics, and it collects nothing about you. The
-app talks only to the services below, and only for the features that need them.
+Tarane has no account of its own, no ads and no analytics. The app talks only to the services
+below, and only for the features that need them.
 
 - **YouTube Music and Google** (`music.youtube.com`, `youtube.com`, `youtubei.googleapis.com`,
   `googlevideo.com`, `googleusercontent.com`, `accounts.google.com`): browsing, search, playback,
-  downloads, and your library, likes and playlists. If you sign in, the sign-in stays on your phone.
+  downloads, and your library, likes and playlists. Your sign-in itself stays on your phone.
+- **Tarane's sign-up list** (on Neon, `neon.tech`), each time you sign in with Google: the
+  account's email address, name and YouTube handle, and the app's version, so Tarane's developer
+  knows who uses it. Nothing about what you play or search is sent. To have your entry deleted,
+  open an issue or write to the developer.
 - **Lyrics** (`lyrics.api.dacubeking.com`, `unison.betterlyrics.org`, `lrclib.net`): the song's
   YouTube ID, title, artist, album and length, to find its lyrics.
 - **SponsorBlock** (`sponsor.ajay.app`): the first four characters of a hash of the video's ID, to

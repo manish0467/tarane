@@ -100,7 +100,7 @@ private class AccountViewModel(private val music: MusicRepository) : ViewModel()
     }
 
     fun signIn() = mutate {
-        music.client().signIn(SignInSite.GOOGLE) == SignInResult.SIGNED_IN
+        (music.client().signIn(SignInSite.GOOGLE) == SignInResult.SIGNED_IN).also { if (it) music.signedIn() }
     }
 
     fun signOut() = mutate {
