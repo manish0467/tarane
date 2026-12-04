@@ -9,7 +9,7 @@ below, and only for the features that need them.
 - **Tarane's sign-up list** (on Neon, `neon.tech`), each time you sign in with Google: the
   account's email address, name and YouTube handle, and the app's version, so Tarane's developer
   knows who uses it. Nothing about what you play or search is sent. To have your entry deleted,
-  open an issue or write to the developer.
+  email [alenboshdev@gmail.com](mailto:alenboshdev@gmail.com).
 - **Lyrics** (`lyrics.api.dacubeking.com`, `unison.betterlyrics.org`, `lrclib.net`): the song's
   YouTube ID, title, artist, album and length, to find its lyrics.
 - **SponsorBlock** (`sponsor.ajay.app`): the first four characters of a hash of the video's ID, to
@@ -34,3 +34,8 @@ below, and only for the features that need them.
 
 The Tarane website (`tarane.gettarane.workers.dev`) is static. It asks the relay for the live counts
 and GitHub for the latest release, and sets no cookies.
+
+## Contact
+
+Questions about privacy, or a request to delete your entry from the sign-up list:
+[alenboshdev@gmail.com](mailto:alenboshdev@gmail.com).
