@@ -39,6 +39,7 @@ internal fun LyricsContent(
     response: Pair<String, LoadState<Lyrics?>>?,
     position: Long,
     song: String = "",
+    playing: Boolean = false,
     seek: (Long) -> Unit,
 ) {
     val state = response?.takeIf { it.first == videoId }?.second ?: LoadState.Loading
@@ -48,18 +49,28 @@ internal fun LyricsContent(
         is LoadState.Ready -> {
             val lyrics = state.value
             if (lyrics == null) MessageRow("No lyrics for this song.")
-            else key(videoId) { LyricsLines(lyrics, position, song, seek) }
+            else key(videoId) { LyricsLines(lyrics, position, song, playing, seek) }
         }
     }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun LyricsLines(lyrics: Lyrics, position: Long, song: String, seek: (Long) -> Unit) {
+private fun LyricsLines(lyrics: Lyrics, position: Long, song: String, playing: Boolean, seek: (Long) -> Unit) {
     val glass = LocalGlass.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val list = rememberLazyListState()
     val lines = remember(lyrics) { lyrics.lines.sortedBy { it.startMs } }
+    val placed = remember(lyrics) { lines.map { placeParts(it.text, it.parts) } }
+    // Between the player's position updates (a few a second), time runs on by the frame, so a
+    // word fills smoothly; each update sets it right again.
+    val clock = remember { androidx.compose.runtime.mutableLongStateOf(position) }
+    LaunchedEffect(position, playing) {
+        clock.longValue = position
+        if (!playing) return@LaunchedEffect
+        val start = androidx.compose.runtime.withFrameMillis { it }
+        while (true) androidx.compose.runtime.withFrameMillis { clock.longValue = position + (it - start) }
+    }
     val index = lines.indexOfLast { it.startMs.toLong() <= position }
     val active = index.takeIf {
         it >= 0 && lines[it].endMs?.let { end -> position < end.toLong() } != false
@@ -95,19 +106,22 @@ private fun LyricsLines(lyrics: Lyrics, position: Long, song: String, seek: (Lon
             val scale by animateFloatAsState(if (i == active) 1f else 0.96f, tween(Motion.STANDARD, easing = Motion.easeOut), label = "lyricScale")
             // Lines away from the sung one go slightly soft, so the eye lands on it.
             val soft = glass.blur && glass.motion && distance > 0
-            Text(
-                entry.text,
-                style = style,
-                color = color,
-                modifier = Modifier.fillMaxWidth().semantics { selected = i == active }
+            val words = placed[i]
+            val lineModifier = Modifier.fillMaxWidth().semantics { selected = i == active }
                     .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0.5f) }
                     .then(if (soft) Modifier.blur((distance.coerceAtMost(3) * 0.6f).dp) else Modifier)
                     // Tap to jump there; hold to share the line.
                     .combinedClickable(
                         onClick = { seek(entry.startMs.toLong()) },
                         onLongClick = { share(context, song.ifBlank { "Lyrics" }, "“${entry.text}”" + if (song.isNotBlank()) " — $song" else "") },
-                    ).padding(vertical = 12.dp),
-            )
+                    ).padding(vertical = 12.dp)
+            // Timed word by word: the sung line fills in as it's sung, karaoke style.
+            if (i == active && words.isNotEmpty()) {
+                KaraokeText(entry.text, style, dim = glass.ink.copy(alpha = 0.48f), bright = glass.ink,
+                    sung = { sungChars(words, clock.longValue) }, modifier = lineModifier)
+            } else {
+                Text(entry.text, style = style, color = color, modifier = lineModifier)
+            }
         }
         item { Spacer(Modifier.height(360.dp)) }
     }
