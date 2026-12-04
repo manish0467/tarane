@@ -1,0 +1,5 @@
+• Karaoke lyrics: the line being sung fills in word by word.
+• Songs you play stay on the phone (Settings › Song cache) and play again offline.
+• Pages you've opened open offline too, with songs that aren't on the phone greyed out.
+• Smart Offline counts songs already on the phone, and no artist fills the mix.
+• The update popup now shows when an update is out, with what's new in it.
