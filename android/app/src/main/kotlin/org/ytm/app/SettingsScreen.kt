@@ -150,16 +150,19 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
                 }
                 SettingAction("Tarane", "Version $version · GPL-3.0") {}
-                val update by org.ytm.app.update.Updater.state.collectAsStateWithLifecycle()
-                SettingAction("Check for updates", update.summary()) {
-                    if (update.update != null) org.ytm.app.update.Updater.showDialog()
-                    else org.ytm.app.update.Updater.check(context, manual = true)
-                }
-                var automatic by remember { mutableStateOf(org.ytm.app.update.Updater.automatic(context)) }
-                SettingSwitch("Check for updates automatically", automatic,
-                    subtitle = "Once a day, asks GitHub whether a newer Tarane is out") {
-                    automatic = it
-                    org.ytm.app.update.Updater.setAutomatic(context, it)
+                // F-Droid's build has no updater of its own: F-Droid updates it.
+                if (org.ytm.app.BuildConfig.SELF_UPDATE) {
+                    val update by org.ytm.app.update.Updater.state.collectAsStateWithLifecycle()
+                    SettingAction("Check for updates", update.summary()) {
+                        if (update.update != null) org.ytm.app.update.Updater.showDialog()
+                        else org.ytm.app.update.Updater.check(context, manual = true)
+                    }
+                    var automatic by remember { mutableStateOf(org.ytm.app.update.Updater.automatic(context)) }
+                    SettingSwitch("Check for updates automatically", automatic,
+                        subtitle = "Once a day, asks GitHub whether a newer Tarane is out") {
+                        automatic = it
+                        org.ytm.app.update.Updater.setAutomatic(context, it)
+                    }
                 }
                 SettingSwitch("Count me in \"listening now\"", settings.listeningCount,
                     subtitle = "While music plays, adds one to the live count on the Tarane website. " +

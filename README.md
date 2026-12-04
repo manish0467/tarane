@@ -10,13 +10,16 @@
 </div>
 
 Tarane plays YouTube Music on Android with a Kotlin and Jetpack Compose interface over a
-Rust core. It has no ads, no account of its own and no tracking.
+Rust core. It has no ads and no account of its own. If you sign in with Google, your email,
+name and YouTube handle are added to Tarane's sign-up list ([Privacy](PRIVACY.md)); nothing
+about what you play or search is sent.
 
 ## Features
 
 - Home, search, artists, albums, playlists and charts, from YouTube Music itself.
 - Sign in with Google to get your library, likes and playlists.
 - Background playback, a queue, downloads for offline listening, and synced lyrics.
+- A 10-band equalizer with presets, and a now-playing widget for the home screen.
 - **Listen together:** start a room, share the link, and everyone hears the same song at the same moment.
 - Recognize the song playing around you, skip the non-music parts of music videos (SponsorBlock), and scrobble to Last.fm or ListenBrainz.
 - Bring playlists over from Spotify.
