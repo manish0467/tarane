@@ -1,58 +1,28 @@
 package org.ytm.app.playback
 
-import android.media.audiofx.Equalizer
-import android.util.Log
 import org.ytm.app.core.EqualizerBand
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.PlaybackPreferences
 
+/**
+ * The app's own 10-band equalizer (the desktop app's), in place of Android's system one:
+ * that one differs from phone to phone, has 5 bands on most and none on some.
+ */
 internal class SessionEqualizer(private val music: MusicRepository) {
-    private var effect: Equalizer? = null
-    private var bands = emptyList<EqualizerBand>()
+    val params = EqParams()
 
-    fun bind(sessionId: Int) {
-        release()
-        if (sessionId <= 0) return
-        try {
-            val eq = Equalizer(0, sessionId)
-            effect = eq
-            val range = eq.bandLevelRange
-            bands = List(eq.numberOfBands.toInt()) { index ->
-                EqualizerBand(eq.getCenterFreq(index.toShort()) / 1000, range[0].toInt(), range[1].toInt())
-            }
-            music.equalizerBands.value = bands
-            apply(music.settings.current)
-        } catch (e: RuntimeException) {
-            unavailable(e)
-        }
+    init {
+        // Gains are stored in hundredths of a dB (millibels), as the system equalizer took them.
+        val range = (EQ_MAX_DB * 100).toInt()
+        music.equalizerBands.value = EQ_BAND_HZ.map { EqualizerBand(it, -range, range) }
     }
 
     fun apply(preferences: PlaybackPreferences) {
-        val eq = effect ?: return
-        try {
-            if (preferences.equalizer) {
-                bands.forEachIndexed { index, band ->
-                    val gain = (preferences.bandLevels[band.frequencyHz] ?: 0).coerceIn(band.minLevel, band.maxLevel)
-                    eq.setBandLevel(index.toShort(), gain.toShort())
-                }
-            }
-            if (eq.enabled != preferences.equalizer) {
-                check(eq.setEnabled(preferences.equalizer) == android.media.audiofx.AudioEffect.SUCCESS)
-            }
-        } catch (e: RuntimeException) {
-            unavailable(e)
-        }
-    }
-
-    private fun unavailable(error: RuntimeException) {
-        Log.w("YtmApp", "Equalizer unavailable: ${error.javaClass.simpleName}")
-        release()
+        val gains = FloatArray(EQ_BANDS.size) { (preferences.bandLevels[EQ_BAND_HZ[it]] ?: 0) / 100f }
+        params.set(preferences.equalizer, gains)
     }
 
     fun release() {
-        effect?.release()
-        effect = null
-        bands = emptyList()
-        music.equalizerBands.value = bands
+        music.equalizerBands.value = emptyList()
     }
 }

@@ -5,11 +5,15 @@ import android.app.PendingIntent
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.common.*
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.CommandButton
@@ -87,7 +91,17 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         val music = (application as YtmApplication).music
         val streams = Streams(music)
-        engine = ExoPlayer.Builder(this)
+        equalizer = SessionEqualizer(music)
+        // The equalizer runs in the player's own audio path, ahead of speed and pitch.
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(EqAudioProcessor(equalizer.params)))
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+        }
+        engine = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(SongSources(this, music.downloads, streams))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
@@ -100,8 +114,7 @@ class PlaybackService : MediaLibraryService() {
         engine.addListener(jam)
         SleepTimer.player = engine
         engine.addListener(SleepTimer.listener)
-        equalizer = SessionEqualizer(music)
-        equalizer.bind(engine.audioSessionId)
+        equalizer.apply(music.settings.current)
         engine.addListener(ListeningSession(engine, music, scope))
         engine.addListener(ListeningPing(engine, music, scope))
         liveLyrics = LiveLyrics(this, engine, queue, music, scope).also { it.start() }
@@ -154,8 +167,6 @@ class PlaybackService : MediaLibraryService() {
             private var lastRefreshMs: Long? = null
             private var pending: Job? = null
             private var next: String? = null
-
-            override fun onAudioSessionIdChanged(audioSessionId: Int) = equalizer.bind(audioSessionId)
 
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 lastRefreshMs = null
