@@ -30,12 +30,12 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools platforms;android-37.2 ndk;27.2.12479018
 
@@ -50,7 +50,7 @@ jobs:
             target/bindgen
 
       - run: cargo install cargo-ndk --locked
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
 
       - name: Build signed APKs
         working-directory: android
@@ -82,7 +82,7 @@ jobs:
           done
           (cd out && sha256sum *.apk > SHA256SUMS.txt)
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         with:
           name: tarane-apks
           path: out/*

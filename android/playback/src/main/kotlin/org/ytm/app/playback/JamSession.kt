@@ -3,7 +3,9 @@ package org.ytm.app.playback
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.OptIn
 import androidx.media3.common.*
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,7 +74,7 @@ internal class JamSession(
                 show(JamStatus(handle.code(), handle.shareLink(), host = input == null))
                 if (input != null) queue.followHost()
                 engine.playbackParameters = PlaybackParameters(1f, music.settings.current.pitch)
-                engine.pauseAtEndOfMediaItems = input != null
+                engine.pauseAtEnd(input != null)
                 activeChanged(true)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { leave(); show(JamStatus(message = e.localizedMessage ?: "Could not open room")) }
@@ -93,7 +95,7 @@ internal class JamSession(
         loadAheadMs = 800L
         show(JamStatus(message = message))
         if (active) {
-            engine.pauseAtEndOfMediaItems = false
+            engine.pauseAtEnd(false)
             engine.playbackParameters = PlaybackParameters(music.settings.current.speed, music.settings.current.pitch)
             queue.releaseHost()
             activeChanged(false)
@@ -177,7 +179,7 @@ internal class JamSession(
         last = null
         loadStarted = null
         sentItems = null
-        engine.pauseAtEndOfMediaItems = status.guest
+        engine.pauseAtEnd(status.guest)
         heartbeat?.cancel()
         if (status.host) {
             queue.releaseHost()
@@ -293,4 +295,10 @@ internal class JamSession(
             else -> Unit
         }
     }
+}
+
+/** Whether the player stops after each song, for a guest following the host. Media3 marks it unstable. */
+@OptIn(UnstableApi::class)
+private fun ExoPlayer.pauseAtEnd(on: Boolean) {
+    pauseAtEndOfMediaItems = on
 }
