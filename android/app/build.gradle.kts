@@ -13,9 +13,18 @@ val (major, minor, patch) = releaseVersion.split('.').map(String::toLong)
 require(major in 0..2100 && minor in 0..999 && patch in 0..999)
 val releaseCode = major * 1_000_000 + minor * 1_000 + patch
 require(releaseCode in 1..2_100_000_000)
+val writtenCode = Regex("""(?m)^version-code\s*=\s*([0-9]+)\s*$""").find(
+    providers.fileContents(workspaceManifest).asText.get().substringAfter("[workspace.metadata.android]", ""))
+    ?.groupValues?.get(1)?.toLong()
+require(writtenCode == releaseCode) {
+    "Set version-code = $releaseCode under [workspace.metadata.android] in Cargo.toml, for version $releaseVersion"
+}
 
-// F-Droid builds the app itself and delivers its updates: `-Pfdroid` leaves out the self-updater.
-val selfUpdate = !providers.gradleProperty("fdroid").isPresent
+// F-Droid builds the app itself, signs it with its own key and delivers its updates. With
+// `-Pfdroid` the build leaves out the self-updater, and the release is one unsigned APK for
+// every phone (app-release-unsigned.apk) for F-Droid to sign.
+val fdroid = providers.gradleProperty("fdroid").isPresent
+val selfUpdate = !fdroid
 
 val localSigning = Properties().apply {
     val file = rootProject.file("keystore.properties")
@@ -56,7 +65,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "distribution" else "debug")
+            signingConfig = when {
+                hasReleaseKey -> signingConfigs.getByName("distribution")
+                fdroid -> null
+                else -> signingConfigs.getByName("debug")
+            }
         }
     }
     packaging {
@@ -65,7 +78,7 @@ android {
     }
     splits {
         abi {
-            isEnable = true
+            isEnable = !fdroid
             reset()
             include("arm64-v8a", "armeabi-v7a", "x86_64")
             isUniversalApk = true

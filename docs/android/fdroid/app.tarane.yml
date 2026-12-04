@@ -1,4 +1,4 @@
-# Draft build recipe for F-Droid: it goes in fdroiddata as metadata/app.tarane.yml
+# Build recipe for F-Droid: it goes in fdroiddata as metadata/app.tarane.yml
 # (https://gitlab.com/fdroid/fdroiddata). See ../FDROID.md.
 Categories:
   - Multimedia
@@ -19,30 +19,27 @@ RepoType: git
 Repo: https://github.com/manish0467/tarane.git
 
 Builds:
-  - versionName: 1.0.1
-    versionCode: 1000001
-    commit: v1.0.1
+  - versionName: 1.0.2
+    versionCode: 1000002
+    commit: v1.0.2
     subdir: android/app
     sudo:
       - apt-get update
-      - apt-get install -y build-essential
+      - apt-get install -y gcc libc-dev rustup
     gradle:
       - yes
-    # Leaves out the self-updater: F-Droid delivers the updates.
+    # -Pfdroid: no self-updater, and one unsigned universal APK (app-release-unsigned.apk).
     gradleprops:
       - fdroid
-    srclibs:
-      - rustup@1.28.2
-    prebuild:
-      - bash $$rustup$$/rustup-init.sh -y --profile minimal --default-toolchain stable --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-      - source $HOME/.cargo/env
-      - cargo install cargo-ndk --locked
+    build:
+      - rustup default 1.100.1
+      - rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - cargo install cargo-ndk@4.1.2 --locked
     ndk: 27.2.12479018
 
-# Automatic updates need a way to find each tag's version code, which Gradle computes from
-# Cargo.toml as major × 1,000,000 + minor × 1,000 + patch (docs/android/RELEASE.md). Settle
-# this with F-Droid's reviewers; until then new versions are added by hand.
-AutoUpdateMode: None
+AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
-CurrentVersion: 1.0.1
-CurrentVersionCode: 1000001
+# Cargo.toml carries both: `version` and, under [workspace.metadata.android], `version-code`.
+UpdateCheckData: Cargo.toml|(?m)^version-code = (\d+)|.|(?m)^version = "([\d.]+)"
+CurrentVersion: 1.0.2
+CurrentVersionCode: 1000002
