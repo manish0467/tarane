@@ -119,13 +119,14 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
 
     /**
      * Plays the songs another app asked for ([SongLink]): each is searched for and the matching recording taken; the
-     * first one found starts at once, the rest are added behind it in order. A song with no matching hit is skipped,
-     * and when none is found that is said.
+     * first one found starts at once, the rest follow it in order, ahead of any autoplay radio. A song with no
+     * matching hit is skipped, and when none is found that is said.
      */
     fun playRequested(request: SongRequest) {
         viewModelScope.launch {
             val total = request.songs.size
             var found = 0
+            var previous = ""
             for (song in request.songs) {
                 val track = try {
                     val hits = music.client().search(song.query, SearchScope.EVERYWHERE).tracks
@@ -135,7 +136,8 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
                 } catch (_: Exception) {
                     null
                 } ?: continue
-                if (found == 0) play(listOf(track), 0, null) else enqueue(track, next = false)
+                if (found == 0) play(listOf(track), 0, null) else insertAfter(previous, track)
+                previous = track.id
                 found++
             }
             when {
@@ -143,6 +145,22 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
                 found == 0 -> messages.emit("Couldn't find these songs.")
                 found < total -> messages.emit("Playing $found of $total songs; the rest weren't found.")
             }
+        }
+    }
+
+    /**
+     * Adds [track] right behind the queue's last [previousId]: autoplay may already have added a radio after the first
+     * requested song, and the requested songs go before it, in order. A Jam guest asks the host to add it.
+     */
+    private fun insertAfter(previousId: String, track: Track) {
+        command { p ->
+            if (jam.value.guest) {
+                JamControls.request(JamAction.Add(track))
+                return@command
+            }
+            val at = (0 until p.mediaItemCount).lastOrNull { p.getMediaItemAt(it).mediaId.substringBefore('/') == previousId }
+                ?.plus(1) ?: p.mediaItemCount
+            p.addMediaItem(at, track.asMediaItem())
         }
     }
 
