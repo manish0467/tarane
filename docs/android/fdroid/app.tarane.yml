@@ -3,6 +3,7 @@
 Categories:
   - Multimedia
 License: GPL-3.0-only
+AuthorName: manish0467
 SourceCode: https://github.com/manish0467/tarane
 IssueTracker: https://github.com/manish0467/tarane/issues
 Changelog: https://github.com/manish0467/tarane/releases
@@ -21,7 +22,7 @@ Repo: https://github.com/manish0467/tarane.git
 Builds:
   - versionName: 1.0.2
     versionCode: 1000002
-    commit: v1.0.2
+    commit: ee86e527361bbacc6f67b8f942298b85c4b2df67
     subdir: android/app
     sudo:
       - apt-get update
