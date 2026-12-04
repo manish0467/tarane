@@ -14,6 +14,7 @@ pub mod lyrics;
 pub mod model;
 pub mod platform;
 pub mod recognize;
+mod saved_pages;
 mod scrobble_store;
 pub mod sponsorblock;
 pub mod stream_resolve;

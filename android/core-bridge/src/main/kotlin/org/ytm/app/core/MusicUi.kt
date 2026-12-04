@@ -34,6 +34,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -186,6 +187,9 @@ interface SongActions {
 }
 
 val LocalDownloadedSongs = staticCompositionLocalOf<Set<String>> { emptySet() }
+
+/** Offline, the songs that can play (see [MusicRepository.playableOffline]); null while online. */
+val LocalPlayableOffline = staticCompositionLocalOf<Set<String>?> { null }
 val LocalDownloadNotificationPermission = staticCompositionLocalOf<() -> Unit> { {} }
 
 val LocalHideExplicit = staticCompositionLocalOf { false }
@@ -274,8 +278,17 @@ fun TrackRow(
     val track = songs[index]
     val actions = LocalSongActions.current
     val playing = track.id == LocalNowPlayingId.current
+    // Offline, a song that isn't on the phone is greyed out, like a streaming app's.
+    val unavailable = LocalPlayableOffline.current?.let { track.id !in it } == true
+    val context = androidx.compose.ui.platform.LocalContext.current
     Row(
-        modifier.fillMaxWidth().clickable { actions.play(songs, index, playlist) }
+        modifier.fillMaxWidth()
+            .alpha(if (unavailable) 0.38f else 1f)
+            .clickable {
+                if (unavailable) android.widget.Toast.makeText(context, "Not on this phone. It plays once you're back online.",
+                    android.widget.Toast.LENGTH_SHORT).show()
+                else actions.play(songs, index, playlist)
+            }
             .padding(start = Dimens.gutter, end = 4.dp, top = Dimens.gapSmall, bottom = Dimens.gapSmall),
         horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
         verticalAlignment = Alignment.CenterVertically,

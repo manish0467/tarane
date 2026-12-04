@@ -67,6 +67,8 @@ pub struct Api {
     restricted: std::sync::atomic::AtomicBool,
     /// The language and country titles and names come in (Settings › Song info).
     locale: RwLock<Locale>,
+    /// Pages kept for when YouTube Music can't be reached.
+    saved: crate::saved_pages::SavedPages,
 }
 
 /// music.youtube.com's "not available in your area" page, served to addresses in a
@@ -105,6 +107,7 @@ impl Api {
             rotated_at: Default::default(),
             restricted: Default::default(),
             locale: Default::default(),
+            saved: crate::saved_pages::SavedPages::new(data_dir),
         }
     }
 
@@ -163,6 +166,7 @@ impl Api {
         if saved || !require_save {
             *slot = Some(Arc::new(session));
             self.epoch.fetch_add(1, Relaxed);
+            self.saved.clear();
         }
         saved
     }
@@ -175,6 +179,7 @@ impl Api {
         }
         *slot = None;
         self.epoch.fetch_add(1, Relaxed);
+        self.saved.clear();
     }
 
     /// Whether a signed-in request came back signed out since the last call: Google
@@ -351,11 +356,15 @@ impl Api {
     /// there is one; otherwise anonymously as the visitor.
     pub async fn call(&self, endpoint: &str, body: Value, auth: bool) -> anyhow::Result<Value> {
         let account = if auth { self.account() } else { None };
-        match self.call_once(endpoint, &body, account.as_deref(), false).await {
+        let scope = saved_scope(account.as_deref());
+        let result = match self.call_once(endpoint, &body, account.as_deref(), false).await {
+            // Offline with the page kept: no use trying again for seconds first.
+            Err(e) if is_offline(&e) && self.saved_answer(&scope, endpoint, &body) => Err(e),
             Err(e) if account.is_none() && is_retryable(&e) => self.retry_anonymous(endpoint, &body, e).await,
             Err(e) if account.is_some() && is_refused(&e) => self.retry_signed_in(endpoint, &body, account.as_deref(), e).await,
             r => r,
-        }
+        };
+        self.remembered(&scope, endpoint, &body, result).await
     }
 
     /// Like `call`, in English whatever Settings › Song info says (its country stays).
@@ -378,9 +387,38 @@ impl Api {
     }
 
     async fn call_as(&self, endpoint: &str, body: Value, account: &Session) -> anyhow::Result<Value> {
-        match self.call_once(endpoint, &body, Some(account), false).await {
+        let scope = saved_scope(Some(account));
+        let result = match self.call_once(endpoint, &body, Some(account), false).await {
             Err(e) if is_refused(&e) => self.retry_signed_in(endpoint, &body, Some(account), e).await,
             r => r,
+        };
+        self.remembered(&scope, endpoint, &body, result).await
+    }
+
+    /// Whether a page is kept for this request, so an offline call can answer with it.
+    fn saved_answer(&self, scope: &str, endpoint: &str, body: &Value) -> bool {
+        crate::saved_pages::kept(endpoint) && self.saved.has(scope, endpoint, body)
+    }
+
+    /// Keeps a page that came, or answers with the one kept when YouTube Music can't be
+    /// reached. Anything else, and every other endpoint, passes as it is.
+    async fn remembered(&self, scope: &str, endpoint: &str, body: &Value, result: anyhow::Result<Value>) -> anyhow::Result<Value> {
+        if !crate::saved_pages::kept(endpoint) {
+            return result;
+        }
+        match result {
+            Ok(answer) => {
+                self.saved.keep(scope, endpoint, body, &answer).await;
+                Ok(answer)
+            }
+            Err(e) if is_offline(&e) => match self.saved.get(scope, endpoint, body).await {
+                Some(answer) => {
+                    log::info!("{endpoint}: offline ({e:#}); answering with the page kept");
+                    Ok(answer)
+                }
+                None => Err(e),
+            },
+            Err(e) => Err(e),
         }
     }
 
@@ -615,6 +653,19 @@ impl std::fmt::Display for ApiError {
 }
 
 impl std::error::Error for ApiError {}
+
+/// Whose kept pages a request may see: anonymous, or a signed-in channel (sign-ins clear them).
+fn saved_scope(account: Option<&Session>) -> String {
+    match account {
+        Some(a) => format!("in:{}", a.channel().unwrap_or_default()),
+        None => "anon".to_owned(),
+    }
+}
+
+/// No connection: YouTube Music couldn't be reached at all, or didn't answer in time.
+fn is_offline(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.downcast_ref::<reqwest::Error>().is_some_and(|r| r.is_connect() || r.is_timeout()))
+}
 
 fn is_retryable(e: &anyhow::Error) -> bool {
     match e.downcast_ref::<ApiError>() {

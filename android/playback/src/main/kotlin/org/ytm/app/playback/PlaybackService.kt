@@ -108,7 +108,7 @@ class PlaybackService : MediaLibraryService() {
                     .build()
         }
         engine = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(SongSources(this, music.downloads, streams))
+            .setMediaSourceFactory(SongSources(this, music.downloads, music.songCache, streams))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -202,7 +202,7 @@ class PlaybackService : MediaLibraryService() {
                         pending?.cancel()
                         pending = id?.let {
                             scope.launch {
-                                try { if (music.downloads.local(it) == null) streams.get(it) } catch (e: CancellationException) { throw e }
+                                try { if (music.downloads.local(it) == null && music.songCache.wholeKey(it) == null) streams.get(it) } catch (e: CancellationException) { throw e }
                                 catch (_: Exception) { /* Preparation retries when this item plays. */ }
                             }
                         }

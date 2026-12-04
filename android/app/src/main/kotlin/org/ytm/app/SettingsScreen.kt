@@ -121,6 +121,7 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 SettingSwitch("Show podcasts", settings.podcasts) { change { music.settings.podcasts(it) } }
                 CountrySetting(music, settings.country)
             }
+            SettingsGroup("Song cache") { SongCacheSetting(music, settings.songCacheMb) }
             SettingsGroup("Downloads") {
                 StorageLimitSetting(music, settings.storageLimitMb)
                 SettingSwitch("Wi-Fi only downloads", settings.wifiDownloads) { change { music.settings.wifiDownloads(it) } }
@@ -279,3 +280,36 @@ private fun StorageLimitSetting(music: org.ytm.app.core.MusicRepository, limitMb
             style = MaterialTheme.typography.bodySmall, color = glass.inkFaint, modifier = Modifier.padding(top = 8.dp))
     }
 }
+
+/** Settings › Song cache: how much the songs you play may keep on the phone, and emptying it. */
+@Composable
+private fun SongCacheSetting(music: org.ytm.app.core.MusicRepository, sizeMb: Int) {
+    val glass = LocalGlass.current
+    val scope = rememberCoroutineScope()
+    val kept by music.songCache.songs.collectAsStateWithLifecycle()
+    var used by remember { mutableStateOf(0L) }
+    LaunchedEffect(kept, sizeMb) { used = music.songCache.usedBytes() }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text("Keep played songs", style = MaterialTheme.typography.bodyLarge, color = glass.ink)
+        Text(
+            if (sizeMb == 0) "Off: songs stream every time and don't play offline"
+            else "%d songs ready offline · %.2f GB used of %s".format(kept.size, used / 1073741824.0, size(sizeMb)),
+            style = MaterialTheme.typography.bodySmall, color = glass.inkDim,
+        )
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            org.ytm.app.core.SONG_CACHE_SIZES.forEach { mb ->
+                org.ytm.app.core.GlassChip(if (mb == 0) "Off" else size(mb), sizeMb == mb) {
+                    scope.launch { music.settings.songCacheMb(mb) }
+                }
+            }
+        }
+        Text("Songs you play stay on the phone and play again from it, offline too. When it's full, the ones " +
+            "played longest ago make room. Downloads are kept apart.",
+            style = MaterialTheme.typography.bodySmall, color = glass.inkFaint, modifier = Modifier.padding(top = 8.dp))
+        if (used > 0) TextButton(onClick = { scope.launch { music.songCache.clear(); used = music.songCache.usedBytes() } }) {
+            Text("Clear song cache")
+        }
+    }
+}
+
+private fun size(mb: Int) = if (mb < 1024) "$mb MB" else "${mb / 1024} GB"
