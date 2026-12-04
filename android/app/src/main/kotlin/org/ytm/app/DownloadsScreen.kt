@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -74,6 +75,7 @@ import org.ytm.app.core.ScreenHeading
 import org.ytm.app.core.SectionHeader
 import org.ytm.app.core.Shapes
 import org.ytm.app.core.SmartOffline
+import org.ytm.app.core.TrackRow
 import org.ytm.app.core.chromePadding
 import org.ytm.app.core.glassFill
 import org.ytm.app.core.load
@@ -87,7 +89,7 @@ private enum class DownloadSort(val title: String) { RECENT("Recently added"), T
  * Shuffle, what's still on its way, and what failed.
  */
 @Composable
-internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, model: PlayerModel, openSmart: () -> Unit) {
+internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, model: PlayerModel, openSmart: () -> Unit, openOnPhone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val glass = LocalGlass.current
@@ -117,6 +119,15 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
         }
     }
     val bytes = done.sumOf { it.total ?: it.completed }
+    // The mix counts as kept when its songs are downloaded or held whole by the song cache.
+    val cached by music.songCache.songs.collectAsStateWithLifecycle()
+    var mixIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(settings?.smartMode, settings?.smartSize, cached.size) {
+        mixIds = SmartOffline.current(music).map { it.track.id }
+    }
+    val downloadedIds = remember(done) { done.mapTo(HashSet()) { it.videoId } }
+    val mixKept = mixIds.count { it in downloadedIds || it in cached }
+    val played = cached - downloadedIds
 
     LazyColumn(contentPadding = chromePadding()) {
         item {
@@ -129,9 +140,10 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
                 color = if (bytes > limit * 0.9) Color(0xFFFFB347) else glass.glow,
             )
         }
-        item { SmartOfflineCard(settings?.smartOffline == true, done.count { it.smart }, openSmart) {
+        item { SmartOfflineCard(settings?.smartOffline == true, mixKept, openSmart) {
             change { music.settings.smartOffline(it) }
         } }
+        if (played.isNotEmpty()) item { OnPhoneCard(played.size, openOnPhone) }
         message?.let { item { MessageRow(it) } }
         if (done.isNotEmpty()) item {
             Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -289,6 +301,7 @@ internal fun SmartOfflineScreen(music: MusicRepository, model: PlayerModel, clos
     val settings by music.settings.values.collectAsStateWithLifecycle()
     val downloads by music.downloads.rows.collectAsStateWithLifecycle(initialValue = emptyList())
     val kept = remember(downloads) { downloads.filter { it.status == DownloadStatus.DONE }.mapTo(HashSet()) { it.videoId } }
+    val cached by music.songCache.songs.collectAsStateWithLifecycle()
     var mix by remember { mutableStateOf<List<org.ytm.app.core.RankedSong>?>(null) }
     androidx.compose.runtime.LaunchedEffect(settings?.smartMode, settings?.smartSize) { mix = SmartOffline.current(music) }
     LazyColumn(contentPadding = chromePadding()) {
@@ -351,8 +364,70 @@ internal fun SmartOfflineScreen(music: MusicRepository, model: PlayerModel, clos
                         }
                         if (song.track.id in kept) Icon(Icons.Filled.DownloadDone, "Downloaded",
                             Modifier.size(18.dp), tint = glass.glow)
+                        else if (song.track.id in cached) Icon(Icons.Filled.OfflinePin, "On this phone (song cache)",
+                            Modifier.size(18.dp), tint = glass.inkDim)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Below Smart Offline: the songs the song cache holds whole, which play offline without a download. */
+@Composable
+private fun OnPhoneCard(count: Int, open: () -> Unit) {
+    val glass = LocalGlass.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp).clip(Shapes.card)
+            .glassFill(Shapes.card).pressable(onClick = open).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.OfflinePin, null, Modifier.size(22.dp), tint = glass.glow)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Played on this phone", style = MaterialTheme.typography.titleMedium, color = glass.ink)
+            Text("$count song${if (count == 1) "" else "s"} you've played, ready offline without downloading",
+                style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
+        }
+        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp), tint = glass.ink)
+    }
+}
+
+/**
+ * The songs the song cache holds whole and that aren't downloaded, the latest played first:
+ * they play offline. A song only counts once it was played to the end.
+ */
+@Composable
+internal fun OnPhoneScreen(music: MusicRepository, model: PlayerModel, close: () -> Unit) {
+    val cached by music.songCache.songs.collectAsStateWithLifecycle()
+    val downloads by music.downloads.rows.collectAsStateWithLifecycle(initialValue = emptyList())
+    var songs by remember { mutableStateOf<List<uniffi.ytm_ffi.Track>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(cached, downloads) {
+        val downloaded = downloads.filter { it.status == DownloadStatus.DONE }.mapTo(HashSet()) { it.videoId }
+        songs = music.plays.since(0).sortedByDescending { it.playedAt }.distinctBy { it.videoId }
+            .filter { it.videoId in cached && it.videoId !in downloaded }.map { it.track() }
+    }
+    LazyColumn(contentPadding = chromePadding()) {
+        item {
+            org.ytm.app.core.GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back",
+                Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = close)
+        }
+        item {
+            ScreenHeading("Played on this phone",
+                "Kept by the song cache as you listened (Settings › Song cache). They play offline; the ones played longest ago make room for new ones.")
+        }
+        val list = songs
+        when {
+            list == null -> item { org.ytm.app.core.SkeletonRows(6) }
+            list.isEmpty() -> item { MessageRow("Nothing here yet. Songs you play to the end stay on the phone.") }
+            else -> {
+                item {
+                    Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlowButton("Play", Icons.Filled.PlayArrow) { model.play(list, 0) }
+                        GlassButton("Shuffle", Icons.Filled.Shuffle) { model.playShuffled(list) }
+                    }
+                }
+                items(list.size) { i -> TrackRow(list, i) }
             }
         }
     }

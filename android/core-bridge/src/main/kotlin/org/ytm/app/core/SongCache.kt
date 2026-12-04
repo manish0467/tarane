@@ -50,13 +50,18 @@ class SongCache internal constructor(app: Application, settings: PlaybackSetting
     }
 
     private val whole = MutableStateFlow<Set<String>>(emptySet())
+    private val loaded = kotlinx.coroutines.CompletableDeferred<Unit>()
 
     /** The songs kept whole, by video ID: these play offline. */
     val songs: StateFlow<Set<String>> = whole.asStateFlow()
 
     init {
         scope.launch {
-            whole.value = cache.keys.filter(::complete).mapTo(HashSet()) { it.substringBefore('/') }
+            try {
+                whole.value = cache.keys.filter(::complete).mapTo(HashSet()) { it.substringBefore('/') }
+            } finally {
+                loaded.complete(Unit)
+            }
         }
         scope.launch {
             settings.values.filterNotNull().map { it.songCacheMb }.distinctUntilChanged().collect { mb ->
@@ -64,6 +69,12 @@ class SongCache internal constructor(app: Application, settings: PlaybackSetting
                 if (mb == 0) clear()
             }
         }
+    }
+
+    /** The songs kept whole, once the cache has been read from disk. */
+    suspend fun wholeSongs(): Set<String> {
+        loaded.await()
+        return whole.value
     }
 
     /** Whether the cache keeps anything at all (Settings › Song cache isn't off). */
