@@ -38,6 +38,11 @@ object SmartOffline {
     private const val DAY = 86_400_000.0
     /** A listen this many days old counts about a third as much as one today, for recency. */
     private const val RECENCY_DAYS = 14.0
+    /**
+     * No artist takes more than this share of the mix while other songs wait for a place, so a
+     * week of one album doesn't make the whole mix (Spotify's offline mix caps its groups too).
+     */
+    private const val ARTIST_SHARE = 0.2
     private const val WORK = "smart-offline"
     private const val WORK_NOW = "smart-offline-now"
 
@@ -105,7 +110,33 @@ object SmartOffline {
     suspend fun current(music: MusicRepository): List<RankedSong> {
         val settings = music.settings.read()
         val since = System.currentTimeMillis() - WINDOW_DAYS * DAY.toLong()
-        return rank(music.plays.since(since), settings.smartMode).take(settings.smartSize)
+        return diversify(rank(music.plays.since(since), settings.smartMode), settings.smartSize) { song ->
+            song.track.artists.firstOrNull()?.let { it.id ?: it.name }.orEmpty()
+        }
+    }
+
+    /**
+     * The best [size] of [ranked], with no [artist] taking more than [ARTIST_SHARE] of the places
+     * (at least two) while others are left out. When there aren't enough other songs, the ones held
+     * back fill the rest, best first.
+     */
+    internal fun <T> diversify(ranked: List<T>, size: Int, artist: (T) -> String): List<T> {
+        if (ranked.size <= size) return ranked
+        val cap = max(2, kotlin.math.ceil(size * ARTIST_SHARE).toInt())
+        val counts = HashMap<String, Int>()
+        val picked = ArrayList<T>(size)
+        val held = ArrayList<T>()
+        for (song in ranked) {
+            if (picked.size == size) break
+            val key = artist(song)
+            val count = counts[key] ?: 0
+            if (key.isEmpty() || count < cap) {
+                picked += song
+                counts[key] = count + 1
+            } else held += song
+        }
+        picked += held.take(size - picked.size)
+        return picked
     }
 }
 
@@ -123,9 +154,13 @@ class SmartOfflineWorker(context: Context, params: WorkerParameters) : Coroutine
         val yours = all.filter { !it.smart && it.status == DownloadStatus.DONE }.sumOf { it.total ?: it.completed }
         val budget = settings.storageLimitMb * 1024L * 1024L - yours
         val room = (budget / music.downloads.averageSongBytes()).coerceAtLeast(0).toInt()
-        val mix = SmartOffline.current(music).take(room)
+        // A song the song cache holds whole already plays offline: it isn't downloaded again,
+        // and takes none of the room.
+        val cached = music.songCache.wholeSongs()
+        var left = room
+        val mix = SmartOffline.current(music).filter { it.track.id in cached || left-- > 0 }
         music.downloads.pruneSmart(mix.map { it.track.id }.toSet())
-        music.downloads.enqueueSmart(mix.map { it.track })
+        music.downloads.enqueueSmart(mix.map { it.track }.filter { it.id !in cached })
         return Result.success()
     }
 }

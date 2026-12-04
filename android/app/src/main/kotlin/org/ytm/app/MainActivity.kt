@@ -297,7 +297,11 @@ private fun App(
                 // Not drawn at all while the player covers it.
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (sheet.progress >= 1f) 0f else 1f }.hazeSource(haze)) {
                     NavHost(nav, startDestination = Tab.HOME.route) {
-                        composable(Tab.DOWNLOADS.route) { DownloadsScreen(music, downloads, model) { nav.navigate("smart-offline") } }
+                        composable(Tab.DOWNLOADS.route) {
+                            DownloadsScreen(music, downloads, model, openSmart = { nav.navigate("smart-offline") },
+                                openOnPhone = { nav.navigate("on-phone") })
+                        }
+                        composable("on-phone") { OnPhoneScreen(music, model) { nav.popBackStack() } }
                         composable("smart-offline") { SmartOfflineScreen(music, model) { nav.popBackStack() } }
                         composable("replay") { ReplayScreen(music, model) { nav.popBackStack() } }
                         composable(Tab.HOME.route) { HomeScreen(music, ::target) { AccountButton(music) { nav.navigate("settings") } } }
@@ -371,7 +375,8 @@ private fun App(
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(Icons.Filled.CloudOff, null, Modifier.size(18.dp), tint = Color(0xFFFFB347))
-                            Text("Offline · your downloads still play", style = MaterialTheme.typography.labelLarge)
+                            Text("Offline · saved pages, played songs and downloads still work", style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                         MiniPlayer(model, sheet, cover) { sheet.open() }
                         FloatingTabBar(tabs, selected) { tab ->
