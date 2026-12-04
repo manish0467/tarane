@@ -4,7 +4,8 @@ Tarane plays YouTube Music on Android, with a Kotlin and Jetpack Compose interfa
 <ul>
 <li>Home, search, artists, albums, playlists and charts, from YouTube Music itself.</li>
 <li>Sign in with Google to get your library, likes and playlists.</li>
-<li>Background playback, a queue, downloads for offline listening, and synced lyrics.</li>
+<li>Background playback, a queue, and synced lyrics that fill in word by word as they're sung.</li>
+<li><b>Offline:</b> downloads, a mix of what you play most kept up to date on Wi-Fi, and a song cache that keeps what you play. Pages you've opened open without a connection.</li>
 <li>A 10-band equalizer with presets, and a now-playing widget for the home screen.</li>
 <li><b>Listen together:</b> start a room, share the link, and everyone hears the same song at the same moment.</li>
 <li>Recognize the song playing around you, skip the non-music parts of music videos (SponsorBlock), and scrobble to Last.fm or ListenBrainz.</li>
