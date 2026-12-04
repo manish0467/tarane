@@ -57,7 +57,7 @@ impl SavedPages {
             log::debug!("saved pages: couldn't keep a page: {e}");
             return;
         }
-        if self.saves.fetch_add(1, Relaxed) % PRUNE_EVERY == 0 {
+        if self.saves.fetch_add(1, Relaxed).is_multiple_of(PRUNE_EVERY) {
             let dir = self.dir.clone();
             let _ = tokio::task::spawn_blocking(move || prune(&dir, CAP_BYTES)).await;
         }
