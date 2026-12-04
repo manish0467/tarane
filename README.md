@@ -18,6 +18,7 @@ about what you play or search is sent.
 
 - Home, search, artists, albums, playlists and charts, from YouTube Music itself.
 - Sign in with Google to get your library, likes and playlists.
+- Soundtracks: search a show or film for its official soundtrack albums and playlists of its songs.
 - Background playback, a queue, and synced lyrics that fill in word by word (karaoke) when the source times its words.
 - Offline: downloads, Smart Offline's mix of what you play most, and a song cache that keeps what you play
   (Settings › Song cache). Pages you've opened open without a connection, with songs that aren't on the phone greyed out.
