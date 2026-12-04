@@ -45,6 +45,9 @@ for (variant in listOf("debug", "release")) {
 dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.room:room-runtime:2.7.0")
+    // The song cache: what you have played stays on the phone, to play again offline.
+    api("androidx.media3:media3-datasource:1.11.0")
+    implementation("androidx.media3:media3-database:1.11.0")
     ksp("androidx.room:room-compiler:2.7.0")
     api("androidx.work:work-runtime:2.12.0")
     implementation("androidx.activity:activity:1.12.2")

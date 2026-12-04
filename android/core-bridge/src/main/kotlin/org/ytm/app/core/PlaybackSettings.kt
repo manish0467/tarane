@@ -50,6 +50,8 @@ data class PlaybackPreferences(
     val smartMode: SmartMode = SmartMode.BALANCED,
     /** The most downloads may take, in MB (2 GB unless changed). */
     val storageLimitMb: Int = 2048,
+    /** How big the song cache can grow, in MB: songs played stay on the phone up to this (see [SongCache]). 0: off. */
+    val songCacheMb: Int = 1024,
     /** Keep playing similar songs when the queue runs out. */
     val autoplay: Boolean = true,
     /** Count this phone in the website's "listening now" while music plays (see [ListeningCount]). */
@@ -91,6 +93,7 @@ private val smartOffline = booleanPreferencesKey("smart_offline")
 private val smartSize = intPreferencesKey("smart_offline_size")
 private val smartMode = stringPreferencesKey("smart_offline_mode")
 private val storageLimit = intPreferencesKey("storage_limit_mb")
+private val songCache = intPreferencesKey("song_cache_mb")
 private val autoplay = booleanPreferencesKey("autoplay")
 private val listeningCount = booleanPreferencesKey("listening_count")
 private val country = stringPreferencesKey("content_country")
@@ -135,6 +138,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             smartSize = prefs[smartSize]?.takeIf { it in SMART_SIZES } ?: 50,
             smartMode = SmartMode.entries.firstOrNull { it.name == prefs[smartMode] } ?: SmartMode.BALANCED,
             storageLimitMb = prefs[storageLimit]?.takeIf { it >= 100 } ?: 2048,
+            songCacheMb = prefs[songCache]?.takeIf { it in SONG_CACHE_SIZES } ?: 1024,
             autoplay = prefs[autoplay] ?: true,
             listeningCount = prefs[listeningCount] ?: true,
             country = prefs[country]?.takeIf { it.isNotBlank() },
@@ -182,6 +186,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     /** Null goes back to the device's country. */
     suspend fun country(code: String?) { store.edit { if (code == null) it.remove(country) else it[country] = code } }
     suspend fun storageLimitMb(mb: Int) { store.edit { it[storageLimit] = mb.coerceAtLeast(100) } }
+    suspend fun songCacheMb(mb: Int) { store.edit { it[songCache] = mb } }
     suspend fun bandLevel(frequencyHz: Int, value: Int) {
         store.edit { it[intPreferencesKey("$BAND_PREFIX$frequencyHz")] = value }
     }

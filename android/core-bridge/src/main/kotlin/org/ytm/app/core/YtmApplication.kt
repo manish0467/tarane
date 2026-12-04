@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import uniffi.ytm_ffi.ScrobbleAccounts
@@ -62,12 +63,24 @@ class MusicRepository internal constructor(private val application: Application)
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings = PlaybackSettings(application, applicationScope)
     val downloads by lazy { DownloadRepository(application, settings) }
+    val songCache by lazy { SongCache(application, settings) }
     val spotifyTransfers by lazy { SpotifyTransfers(application) }
     val plays by lazy { PlayLog(application) }
 
     /** Whether there's a working connection, and whether it costs data (mobile, hotspots). */
     private val online = MutableStateFlow(true)
     val isOnline = online.asStateFlow()
+
+    /**
+     * Offline, the songs that can still play: downloaded, or kept whole in the song cache. Null
+     * while online, when every song can. Lists grey out the rest, and playing skips them.
+     */
+    val playableOffline: kotlinx.coroutines.flow.StateFlow<Set<String>?> by lazy {
+        combine(isOnline, downloads.rows, songCache.songs) { online, rows, cached ->
+            if (online) null
+            else rows.filter { it.status == DownloadStatus.DONE }.mapTo(HashSet()) { it.videoId } + cached
+        }.stateIn(applicationScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
+    }
     @Volatile var metered = false
         private set
 

@@ -27,6 +27,8 @@ import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.DownloadRepository
+import org.ytm.app.core.SongCache
+import androidx.media3.datasource.cache.CacheDataSource
 import uniffi.ytm_ffi.StreamInfo
 import uniffi.ytm_ffi.StreamQuality
 import uniffi.ytm_ffi.StreamSource
@@ -72,7 +74,12 @@ internal class Streams(private val music: MusicRepository) {
     }
 }
 
-internal class SongSources(context: Context, private val downloads: DownloadRepository, private val streams: Streams) : MediaSource.Factory {
+internal class SongSources(
+    context: Context,
+    private val downloads: DownloadRepository,
+    private val songs: SongCache,
+    private val streams: Streams,
+) : MediaSource.Factory {
     private val localFiles = DefaultDataSource.Factory(context)
     private val http = OkHttpDataSource.Factory(OkHttpClient())
     private val retry = object : DefaultLoadErrorHandlingPolicy() {
@@ -92,6 +99,13 @@ internal class SongSources(context: Context, private val downloads: DownloadRepo
             streams.useLocal(id, saved.loudness)
             return@LazySong ProgressiveMediaSource.Factory(localFiles)
                 .createMediaSource(mediaItem.buildUpon().setUri(uri).build())
+        }
+        // Played whole before: from the song cache, without asking YouTube (so offline too).
+        songs.wholeKey(id)?.let { key ->
+            streams.useLocal(id, songs.loudness(key))
+            val kept = CacheDataSource.Factory().setCache(songs.cache).setUpstreamDataSourceFactory(null).setCacheKeyFactory { key }
+            return@LazySong ProgressiveMediaSource.Factory(kept)
+                .createMediaSource(mediaItem.buildUpon().setUri("tarane-cache://$id").build())
         }
         val initial = streams.get(id)
         val hls = initial.source is StreamSource.Hls
@@ -120,8 +134,16 @@ internal class SongSources(context: Context, private val downloads: DownloadRepo
                 spec.withUri(uri).withAdditionalHeaders(used.headers)
             }
         }
-        if (hls) HlsMediaSource.Factory(data).setLoadErrorHandlingPolicy(retry).createMediaSource(mediaItem)
-        else ProgressiveMediaSource.Factory(data).setLoadErrorHandlingPolicy(retry).createMediaSource(mediaItem)
+        if (hls) return@LazySong HlsMediaSource.Factory(data).setLoadErrorHandlingPolicy(retry).createMediaSource(mediaItem)
+        // A single stream is kept in the song cache as it plays, as `<videoId>/<itag>`.
+        val itag = initial.itag
+        val stored = if (itag != null && songs.enabled) {
+            val key = songs.key(id, itag)
+            songs.remember(key, initial.loudnessDb)
+            CacheDataSource.Factory().setCache(songs.cache).setUpstreamDataSourceFactory(data).setCacheKeyFactory { key }
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        } else data
+        ProgressiveMediaSource.Factory(stored).setLoadErrorHandlingPolicy(retry).createMediaSource(mediaItem)
     }
 }
 

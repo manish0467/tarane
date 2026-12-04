@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import org.ytm.app.core.DownloadStatus
 import org.ytm.app.core.LocalDownloadedSongs
+import org.ytm.app.core.LocalPlayableOffline
 import org.ytm.app.core.LocalDownloadNotificationPermission
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -243,6 +244,7 @@ private fun App(
     val downloaded = remember(downloads) {
         downloads.filter { it.status == DownloadStatus.DONE }.mapTo(mutableSetOf()) { it.videoId }
     }
+    val playableOffline by music.playableOffline.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val requestNotifications: () -> Unit = {
@@ -254,6 +256,7 @@ private fun App(
         LocalOpenTarget provides ::target,
         LocalHideExplicit provides (preferences?.hideExplicit == true),
         LocalDownloadedSongs provides downloaded,
+        LocalPlayableOffline provides playableOffline,
         LocalDownloadNotificationPermission provides requestNotifications,
     ) {
         val haze = rememberHazeState()

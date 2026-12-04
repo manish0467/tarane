@@ -111,7 +111,12 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
                 }
                 return@command
             }
-            p.setMediaItems(songs.map { it.asMediaItem(playlist) }, index, 0)
+            // Offline, only the songs on the phone go in the queue, from the one tapped (or the next that can play).
+            val (list, start) = offlineQueue(songs, index, music.playableOffline.value) ?: run {
+                messages.emit("None of these songs are on this phone. They play once you're back online.")
+                return@command
+            }
+            p.setMediaItems(list.map { it.asMediaItem(playlist) }, start, 0)
             p.prepare()
             p.play()
         }
@@ -295,3 +300,17 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
 
 /** [PlayerModel.sleepIn] value for "at the end of this song". */
 internal const val SLEEP_END_OF_SONG = -1L
+
+/**
+ * What to queue for [songs] from [index]. Online ([playable] null): all of them. Offline: only those
+ * on the phone, from the tapped song, or the next one that can play (or the first, at the end).
+ * Null when none can.
+ */
+internal fun <T : Any> offlineQueue(songs: List<T>, index: Int, playable: Set<String>?, id: (T) -> String): Pair<List<T>, Int>? {
+    if (playable == null) return songs to index
+    val kept = songs.filter { id(it) in playable }
+    val from = songs.drop(index).firstOrNull { id(it) in playable } ?: kept.firstOrNull() ?: return null
+    return kept to kept.indexOf(from)
+}
+
+internal fun offlineQueue(songs: List<Track>, index: Int, playable: Set<String>?) = offlineQueue(songs, index, playable) { it.id }
