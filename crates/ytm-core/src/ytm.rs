@@ -1456,6 +1456,44 @@ pub async fn channels(api: &Api) -> anyhow::Result<Vec<Channel>> {
     Ok(list)
 }
 
+/// The signed-in Google account's email address, from the header of its section of the
+/// account switcher. `None` when YouTube doesn't show one.
+pub async fn account_email(api: &Api) -> anyhow::Result<Option<String>> {
+    let v = api.call_as_google_account("account/accounts_list", json!({})).await?;
+    Ok(parse_email(&v))
+}
+
+fn parse_email(v: &Value) -> Option<String> {
+    let sections = arr(&v["actions"][0]["getMultiPageMenuAction"]["menu"]["multiPageMenuRenderer"]["sections"]);
+    let email = |section: &Value| {
+        let h = &section["accountSectionListRenderer"]["header"]["googleAccountHeaderRenderer"]["email"];
+        h["simpleText"].as_str().map(str::to_owned).or_else(|| text(h))
+            .map(|e| e.trim().to_owned())
+            .filter(|e| e.len() <= 320 && e.contains('@') && !e.starts_with('@') && !e.contains(char::is_whitespace))
+    };
+    // The section holding the selected item is the signed-in account; other sections are
+    // other Google accounts signed in in the same browser.
+    let selected = sections.iter().find(|section| {
+        let mut found = false;
+        fn walk(v: &Value, found: &mut bool) {
+            match v {
+                Value::Object(m) => m.iter().for_each(|(k, x)| {
+                    if k == "accountItem" { *found |= x["isSelected"].as_bool().unwrap_or(false) } else { walk(x, found) }
+                }),
+                Value::Array(a) => a.iter().for_each(|x| walk(x, found)),
+                _ => {}
+            }
+        }
+        walk(section, &mut found);
+        found
+    });
+    match selected {
+        Some(section) => email(section),
+        None if sections.len() == 1 => email(&sections[0]),
+        None => None,
+    }
+}
+
 fn parse_channels(v: &Value) -> Vec<Channel> {
     fn items<'a>(v: &'a Value, out: &mut Vec<&'a Value>) {
         match v {
@@ -2857,6 +2895,21 @@ mod tests {
             let mark = if c.page_id == current { "*" } else { " " };
             println!("{mark} {} {:?} channel {} page {:?}", c.name, c.handle, c.has_channel, c.page_id);
         }
+    }
+
+    #[test]
+    fn the_email_is_the_selected_accounts_own() {
+        let mut v = switcher(vec![
+            vec![account_item("Bob", Some("@bob"), false, None, "222||")],
+            vec![account_item("Ada", Some("@ada"), true, None, "111||")],
+        ]);
+        let sections = v["actions"][0]["getMultiPageMenuAction"]["menu"]["multiPageMenuRenderer"]["sections"].as_array_mut().unwrap();
+        for (section, email) in sections.iter_mut().zip(["bob@example.com", "ada@example.com"]) {
+            section["accountSectionListRenderer"]["header"] =
+                json!({"googleAccountHeaderRenderer": {"name": {"simpleText": "x"}, "email": {"simpleText": email}}});
+        }
+        assert_eq!(parse_email(&v).as_deref(), Some("ada@example.com"));
+        assert_eq!(parse_email(&switcher(vec![vec![account_item("Ada", None, true, None, "111||")]])), None);
     }
 
     #[test]

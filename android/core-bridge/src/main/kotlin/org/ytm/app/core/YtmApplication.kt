@@ -163,6 +163,11 @@ class MusicRepository internal constructor(private val application: Application)
         revisions.update { it + 1 }
     }
 
+    /** Notes a new Google sign-in in Tarane's sign-up list, in the background. */
+    fun signedIn() {
+        applicationScope.launch { SignUps.record(application, client()) }
+    }
+
     fun playlistsChanged() { playlistRevisions.update { it + 1 } }
 
     suspend fun signOut() {
