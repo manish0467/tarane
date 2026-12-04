@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Tarane</string>
     <string name="shortcut_search">Search</string>
     <string name="shortcut_library">Library</string>
@@ -6,7 +6,7 @@
     <style name="Theme.Ytm" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#0B0707</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
         <item name="android:colorAccent">#FF3048</item>
     </style>
 </resources>

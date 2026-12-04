@@ -202,9 +202,14 @@ private fun App(
     // The tab whose stack the page on screen belongs to: the last tab root under it, so a
     // playlist or Settings opened from Home still lights Home.
     var selected by rememberSaveable { mutableStateOf(Tab.HOME.route) }
+    // Each page remembers the tab it was opened in, so going back to it lights that tab again.
+    val tabOf = rememberSaveable { HashMap<String, String>() }
     LaunchedEffect(entry) {
-        selected = nav.currentBackStack.value.lastOrNull { e -> Tab.entries.any { it.route == e.destination.route } }
-            ?.destination?.route ?: Tab.HOME.route
+        val now = entry ?: return@LaunchedEffect
+        val tab = now.destination.route?.takeIf { r -> Tab.entries.any { it.route == r } }
+            ?: tabOf[now.id] ?: selected
+        tabOf[now.id] = tab
+        selected = tab
     }
 
     LaunchedEffect(shortcut) {
