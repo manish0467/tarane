@@ -527,7 +527,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                 }
                 // Between lyrics and the queue the cover stays put and only the content swaps.
                 Crossfade(panelKind, Modifier.weight(1f).fillMaxWidth().fadeEdges().nestedScroll(lyricsScroll), tween(Motion.STANDARD), label = "panel") { shown ->
-                    if (shown == PlayerMode.LYRICS) LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty()) {
+                    if (shown == PlayerMode.LYRICS) LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty(), playing = state.playing) {
                         position = it
                         model.seek(it)
                     } else InlineQueue(model, state)
@@ -639,7 +639,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                 }
                 val response by model.lyrics.collectAsStateWithLifecycle()
                 Box(Modifier.weight(1f).fadeEdges()) {
-                    LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty()) {
+                    LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty(), playing = state.playing) {
                         position = it
                         model.seek(it)
                     }
