@@ -29,6 +29,14 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in Cargo.toml"
             exit 1
           fi
+          # The release's notes are the changelog F-Droid shows too; the app's update dialog shows them.
+          code=$(sed -n 's/^version-code = \([0-9]*\)/\1/p' Cargo.toml | head -1)
+          notes="fastlane/metadata/android/en-US/changelogs/$code.txt"
+          if [ ! -s "$notes" ]; then
+            echo "::error::$notes is missing: write what's new in $version there"
+            exit 1
+          fi
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v5
         with:
@@ -93,4 +101,4 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/* --title "Tarane ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "Tarane ${GITHUB_REF_NAME#v}" --notes-file "${{ steps.v.outputs.notes }}" --verify-tag

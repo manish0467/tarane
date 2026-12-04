@@ -77,6 +77,8 @@ import org.ytm.app.core.LocalNowPlayingId
 import org.ytm.app.core.LocalNowPlayingActive
 import org.ytm.app.core.LocalSongActions
 import org.ytm.app.core.LocalHideExplicit
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
@@ -190,7 +192,8 @@ private fun App(
     }
     jamSheet?.let { JamSheet(model, it) }
     val appContext = LocalContext.current
-    LaunchedEffect(Unit) { org.ytm.app.update.Updater.checkIfDue(appContext) }
+    // Opening Tarane, or coming back to it, looks for an update when the last answer is a few hours old.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { org.ytm.app.update.Updater.checkIfDue(appContext) }
     org.ytm.app.update.UpdateDialog()
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
