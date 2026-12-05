@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -86,6 +87,42 @@ class SongCache internal constructor(app: Application, settings: PlaybackSetting
     /** The cache entry holding [id] whole, if there is one. */
     suspend fun wholeKey(id: String): String? = withContext(Dispatchers.IO) {
         if (id !in whole.value) null else cache.keys.firstOrNull { it.startsWith("$id/") && complete(it) }
+    }
+
+    /** What [copyWhole] copied: the song's loudness, and the file type its stream is. */
+    class Copied(val loudnessDb: Float?, val extension: String)
+
+    /**
+     * Copies the stream the cache holds whole for [id] to [destination], reading only the
+     * cache (no network): a download of a song you've played to the end is instant. Null when
+     * the cache doesn't hold it whole.
+     */
+    suspend fun copyWhole(id: String, destination: File): Copied? = withContext(Dispatchers.IO) {
+        val key = wholeKey(id) ?: return@withContext null
+        val source = androidx.media3.datasource.cache.CacheDataSource.Factory().setCache(cache)
+            .setUpstreamDataSourceFactory(null).setCacheKeyFactory { key }.createDataSource()
+        try {
+            source.open(androidx.media3.datasource.DataSpec(android.net.Uri.parse("tarane-cache://$id")))
+            destination.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    val read = source.read(buffer, 0, buffer.size)
+                    if (read == C.RESULT_END_OF_INPUT) break
+                    output.write(buffer, 0, read)
+                }
+            }
+        } finally {
+            source.close()
+        }
+        // AAC streams (itags 139-141) are MP4 files; the rest (Opus) are WebM.
+        val aac = key.substringAfter('/').toIntOrNull() in 139..141
+        Copied(loudness(key), if (aac) "m4a" else "webm")
+    }
+
+    /** Drops [id] from the cache: once it's downloaded, the cache needn't keep it too. */
+    suspend fun forget(id: String) = withContext(Dispatchers.IO) {
+        cache.keys.filter { it.startsWith("$id/") }.forEach(cache::removeResource)
     }
 
     /** Notes the song's loudness with its entry, for volume normalisation when it plays from here. */
