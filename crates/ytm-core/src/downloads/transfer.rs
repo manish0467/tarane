@@ -78,6 +78,18 @@ async fn get(http: &reqwest::Client, url: &str, ua: &str) -> reqwest::Result<req
         .map_err(reqwest::Error::without_url)
 }
 
+/// YouTube serves a whole-file request slowly (about 30 KB/s, near playback speed), and a
+/// request that runs past [`get`]'s two minutes fails. Asked for in pieces, a few at a time,
+/// the same file comes down in seconds, so a file stream of known size is fetched that way.
+const CHUNK: u64 = 512 * 1024;
+const PARALLEL: usize = 4;
+const CHUNK_TRIES: usize = 3;
+
+/// The byte ranges, inclusive, that cover `size` bytes in [`CHUNK`]s.
+fn chunks(size: u64) -> Vec<(u64, u64)> {
+    (0..size).step_by(CHUNK as usize).map(|start| (start, (start + CHUNK).min(size) - 1)).collect()
+}
+
 async fn progressive(
     http: &reqwest::Client,
     stream: innertube::Stream,
@@ -85,12 +97,71 @@ async fn progressive(
     path: &Path,
     progress: &impl Fn(u64, Option<u64>),
 ) -> anyhow::Result<()> {
-    let mut response = get(http, &stream.url, ua)
+    if stream.size == 0 {
+        return whole(http, &stream.url, ua, path, progress).await;
+    }
+    use futures_util::StreamExt;
+    let total = stream.size;
+    let mut file = tokio::fs::File::from_std(File::create(path)?);
+    let mut pieces = futures_util::stream::iter(chunks(total))
+        .map(|(start, end)| chunk(http, &stream.url, ua, start, end))
+        .buffered(PARALLEL);
+    let mut received = 0;
+    // `buffered` hands the pieces back in order, so they're written one after another.
+    while let Some(bytes) = pieces.next().await {
+        let bytes = bytes?;
+        file.write_all(&bytes).await?;
+        received += bytes.len() as u64;
+        progress(received, Some(total));
+    }
+    file.flush().await?;
+    if received != total {
+        return Err(IncompleteAudio.into());
+    }
+    Ok(())
+}
+
+/// One piece of the file, tried again on a dropped connection. A refusal (403, 410) isn't
+/// retried: the caller resolves another stream.
+async fn chunk(http: &reqwest::Client, url: &str, ua: &str, start: u64, end: u64) -> anyhow::Result<bytes::Bytes> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let result = async {
+            let response = http
+                .get(url)
+                .header(reqwest::header::USER_AGENT, ua)
+                .header(reqwest::header::RANGE, format!("bytes={start}-{end}"))
+                .timeout(Duration::from_secs(30))
+                .send()
+                .await?
+                .error_for_status()?;
+            response.bytes().await
+        }
+        .await
+        .map_err(reqwest::Error::without_url);
+        match result {
+            // A server that ignores the range sends more (or less) than asked for.
+            Ok(bytes) if bytes.len() as u64 == end - start + 1 => return Ok(bytes),
+            Ok(_) => return Err(IncompleteAudio.into()),
+            Err(error) if error.status().is_some() || tries >= CHUNK_TRIES => return Err(error.into()),
+            Err(_) => tokio::time::sleep(Duration::from_millis(400 * tries as u64)).await,
+        }
+    }
+}
+
+/// A file stream of unknown size: one request, as it comes.
+async fn whole(
+    http: &reqwest::Client,
+    url: &str,
+    ua: &str,
+    path: &Path,
+    progress: &impl Fn(u64, Option<u64>),
+) -> anyhow::Result<()> {
+    let mut response = get(http, url, ua)
         .await
         .map_err(reqwest::Error::without_url)?;
-    let total = (stream.size > 0)
-        .then_some(stream.size)
-        .or(response.content_length());
+    let total = response.content_length();
     let mut file = tokio::fs::File::from_std(File::create(path)?);
     let mut received = 0;
     while let Some(bytes) = response
@@ -136,15 +207,23 @@ async fn hls(
 ) -> anyhow::Result<()> {
     let mut mux = AacMux::new(BufWriter::new(File::create(path)?))?;
     let total = Some(stream.segments.len() as u64);
-    for (index, (_, url)) in stream.segments.into_iter().enumerate() {
-        let audio = get(http, &url, innertube::UA)
-            .await
-            .map_err(reqwest::Error::without_url)?
-            .bytes()
-            .await
-            .map_err(reqwest::Error::without_url)?;
-        mux.segment(audio)?;
-        progress(index as u64 + 1, total);
+    use futures_util::StreamExt;
+    // A few segments at a time, handed back in order for the muxer.
+    let mut segments = futures_util::stream::iter(stream.segments)
+        .map(|(_, url)| async move {
+            get(http, &url, innertube::UA)
+                .await
+                .map_err(reqwest::Error::without_url)?
+                .bytes()
+                .await
+                .map_err(reqwest::Error::without_url)
+        })
+        .buffered(PARALLEL);
+    let mut index = 0;
+    while let Some(audio) = segments.next().await {
+        mux.segment(audio?)?;
+        index += 1;
+        progress(index, total);
     }
     mux.finish()?;
     fix_aac_descriptor(path)
@@ -290,6 +369,18 @@ impl<W: Write + Seek> AacMux<W> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn chunks_cover_the_file_exactly() {
+        assert_eq!(super::chunks(0), vec![]);
+        assert_eq!(super::chunks(10), vec![(0, 9)]);
+        let size = 3 * super::CHUNK + 7;
+        let pieces = super::chunks(size);
+        assert_eq!(pieces.len(), 4);
+        assert_eq!(pieces[0], (0, super::CHUNK - 1));
+        assert_eq!(pieces[3], (3 * super::CHUNK, size - 1));
+        assert!(pieces.windows(2).all(|w| w[1].0 == w[0].1 + 1));
+    }
+
     use super::*;
 
     #[test]
