@@ -1,0 +1,6 @@
+• Downloads take seconds instead of minutes, and songs that failed now download.
+• Offline mix on Home: with no connection, play or shuffle every song on the phone.
+• Search works offline: it finds the songs on your phone.
+• A tidier Downloads tab, and Remove download in a song's ⋯ menu.
+• From YouTube Music in Search › Browse: hits, India, moods, decades, genres and more.
+• The update popup shows sooner, and airplane mode shows as offline at once.
