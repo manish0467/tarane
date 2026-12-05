@@ -123,6 +123,8 @@ class PlaybackService : MediaLibraryService() {
         equalizer.apply(music.settings.current)
         engine.addListener(ListeningSession(engine, music, scope))
         engine.addListener(ListeningPing(engine, music, scope))
+        // The next songs in the queue go into the song cache as one plays, for skipping ahead offline.
+        engine.addListener(Preloader(music, streams, scope))
         liveLyrics = LiveLyrics(this, engine, queue, music, scope).also { it.start() }
         // The home-screen widget follows the song, its cover and play/pause.
         engine.addListener(object : Player.Listener {
