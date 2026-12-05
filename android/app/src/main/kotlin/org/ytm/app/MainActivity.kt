@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
@@ -266,6 +267,7 @@ private fun App(
     ) {
         val haze = rememberHazeState()
         val online by music.isOnline.collectAsStateWithLifecycle()
+        val slow by music.isSlow.collectAsStateWithLifecycle()
         val density = LocalDensity.current
         var bars by remember { mutableStateOf(0.dp) }
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -383,6 +385,15 @@ private fun App(
                         ) {
                             Icon(Icons.Filled.CloudOff, null, Modifier.size(18.dp), tint = Color(0xFFFFB347))
                             Text("Offline · saved pages, played songs and downloads still work", style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                        // A slow link: say why the sound may be plainer, and that saved songs are unaffected.
+                        if (online && slow) Row(
+                            Modifier.height(40.dp).glassSurface(CircleShape, tint = Color(0xFFFFB347)).padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Filled.NetworkCheck, null, Modifier.size(18.dp), tint = Color(0xFFFFB347))
+                            Text("Slow connection · streaming at standard quality", style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                         MiniPlayer(model, sheet, cover) { sheet.open() }
