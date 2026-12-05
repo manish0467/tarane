@@ -32,6 +32,8 @@ data class DownloadRow(
     val error: String? = null,
     /** Kept by Smart Offline, which may remove it again; false once you download it yourself. */
     val smart: Boolean = false,
+    /** YouTube Music no longer has the song (removed, or its licence ended), as of the last check. */
+    val unavailable: Boolean = false,
 ) {
     fun track(): Track {
         val names = JSONArray(artistsJson)
@@ -89,7 +91,14 @@ internal val DOWNLOADS_1_2 = object : androidx.room.migration.Migration(1, 2) {
     }
 }
 
-@Database(entities = [DownloadRow::class], version = 2, exportSchema = false)
+/** Version 3 adds the mark for songs YouTube Music no longer has. */
+internal val DOWNLOADS_2_3 = object : androidx.room.migration.Migration(2, 3) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE downloads ADD COLUMN unavailable INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [DownloadRow::class], version = 3, exportSchema = false)
 internal abstract class DownloadDatabase : RoomDatabase() {
     abstract fun downloads(): DownloadDao
 }

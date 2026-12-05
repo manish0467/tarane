@@ -24,7 +24,7 @@ class DownloadRepository internal constructor(
     private val settings: PlaybackSettings,
     private val songs: () -> SongCache,
 ) {
-    private val dao = Room.databaseBuilder(app, DownloadDatabase::class.java, "downloads.db").addMigrations(DOWNLOADS_1_2).build().downloads()
+    private val dao = Room.databaseBuilder(app, DownloadDatabase::class.java, "downloads.db").addMigrations(DOWNLOADS_1_2, DOWNLOADS_2_3).build().downloads()
     private val state = Mutex()
     internal val worker = Mutex()
     private val storage = File(app.filesDir, "downloads")
@@ -184,6 +184,27 @@ class DownloadRepository internal constructor(
                 dao.find(id)?.takeIf { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RUNNING }
                     ?.let { dao.update(it.copy(status = DownloadStatus.PAUSED, error = null)) }
             }
+        }
+    }
+
+    /**
+     * Asks YouTube Music whether each download is still there, and marks the ones it no longer
+     * has (removed, or their licence ended). Only a clear "unavailable" marks a song; any other
+     * failure leaves it as it was.
+     */
+    internal suspend fun checkAvailable(client: uniffi.ytm_ffi.YtmClient) {
+        for (row in withContext(Dispatchers.IO) { dao.all() }.filter { it.status == DownloadStatus.DONE }) {
+            val gone = try {
+                client.resolveStream(row.videoId, uniffi.ytm_ffi.StreamQuality.STANDARD)
+                false
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: uniffi.ytm_ffi.YtmException.Unavailable) { true }
+            catch (_: Exception) { continue }
+            if (gone != row.unavailable) state.withLock {
+                dao.find(row.videoId)?.takeIf { it.attempt == row.attempt }?.let { dao.update(it.copy(unavailable = gone)) }
+            }
+            // Gently: one song at a time, a moment apart.
+            kotlinx.coroutines.delay(1_500)
         }
     }
 

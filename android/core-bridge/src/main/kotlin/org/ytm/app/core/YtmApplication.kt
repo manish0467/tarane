@@ -151,6 +151,7 @@ class MusicRepository internal constructor(private val application: Application)
         applicationScope.launch {
             SmartOffline.schedule(application, settings.read().smartOffline)
         }
+        DownloadCheckWorker.schedule(application)
     }
     val equalizerBands = MutableStateFlow<List<EqualizerBand>>(emptyList())
     var scrubbingMediaId: String? = null
