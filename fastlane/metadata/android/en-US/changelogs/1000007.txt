@@ -1,0 +1,5 @@
+• History: songs you've played, right beside your profile, updated as you listen. Jam songs included.
+• Jam stats: who you listen with most, for how long, and every Jam's songs. Replaces Uploads.
+• A redesigned Jam sheet: copy and share the code, see who's in and what's played so far.
+• Double-tap the cover's right or left side to jump forward or back.
+• Skip-seconds buttons now show in the notification on Android 13 and later.

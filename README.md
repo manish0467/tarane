@@ -27,6 +27,7 @@ about what you play or search is sent.
 - Browse YouTube Music's own playlists: hits and Hotlists, India, around the world, moods, decades and genres.
 - A 10-band equalizer with presets, and a now-playing widget for the home screen.
 - **Listen together:** start a room, share the link, and everyone hears the same song at the same moment.
+  Jam stats show who you listen with most and for how long, and History keeps what each Jam played.
 - Recognize the song playing around you, skip the non-music parts of music videos (SponsorBlock), and scrobble to Last.fm or ListenBrainz.
 - Bring playlists over from Spotify.
 
