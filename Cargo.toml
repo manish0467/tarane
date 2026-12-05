@@ -4,7 +4,7 @@ exclude = ["server"]
 resolver = "3"
 
 [workspace.package]
-version = "1.0.5"
+version = "1.0.6"
 edition = "2024"
 license = "GPL-3.0-only"
 repository = "https://github.com/manish0467/tarane"
@@ -12,7 +12,7 @@ repository = "https://github.com/manish0467/tarane"
 [workspace.metadata.android]
 # The Android version code: major × 1,000,000 + minor × 1,000 + patch of `version` above.
 # Gradle checks the two agree; F-Droid reads this line to find new versions.
-version-code = 1000005
+version-code = 1000006
 
 [workspace.dependencies]
 anyhow = "1.0.104"
