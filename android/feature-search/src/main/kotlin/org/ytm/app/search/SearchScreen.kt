@@ -218,9 +218,13 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val glass = LocalGlass.current
     val focus = remember { FocusRequester() }
+    // Offline, search looks through the songs on the phone instead of YouTube Music.
+    val online by music.isOnline.collectAsStateWithLifecycle()
+    val onPhone by music.songsOnPhone.collectAsStateWithLifecycle(initialValue = emptyList())
+    val localMatches = remember(onPhone, state.query) { songsMatching(onPhone, state.query) }
     fun submit(text: String) {
         keyboard?.hide()
-        model.search(text)
+        if (online) model.search(text)
     }
     val voice = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
@@ -276,6 +280,10 @@ fun SearchScreen(
                     .onFocusChanged { focused = it.isFocused },
             )
         }
+        if (!online) {
+            offlineResults(state.query, onPhone, localMatches)
+            return@LazyColumn
+        }
         // Where to search, once you're searching.
         if (focused || state.query.isNotBlank() || state.results != null) item {
             val scopes = listOf(SearchScope.EVERYWHERE to "All", SearchScope.LIBRARY to "Library", SearchScope.UPLOADS to "Uploads")
@@ -284,7 +292,11 @@ fun SearchScreen(
         }
         when (val results = state.results) {
             LoadState.Loading -> item { LoadingRow() }
-            is LoadState.Failed -> item { MessageRow(results.message) { model.search() } }
+            is LoadState.Failed -> {
+                item { MessageRow(results.message) { model.search() } }
+                // A weak connection: what's on the phone still plays.
+                if (localMatches.isNotEmpty()) onPhoneSongs(localMatches)
+            }
             is LoadState.Ready -> if (results.value.scope == SearchScope.EVERYWHERE) results(results.value, state.filter, model, onTarget, state.soundtracks)
                 else scopedResults(results.value, onTarget)
             null -> when (val suggestions = state.suggestions) {
@@ -329,6 +341,36 @@ fun SearchScreen(
             }
         }
     }
+}
+
+/** Offline: the songs on the phone that match [query], or all of them while nothing is typed. */
+private fun androidx.compose.foundation.lazy.LazyListScope.offlineResults(query: String, onPhone: List<Track>, matches: List<Track>) {
+    item { MessageRow("You're offline. Search looks through the songs on this phone until you're back.") }
+    when {
+        onPhone.isEmpty() -> item { MessageRow("No songs on this phone yet. Download some, or play them to the end, and they'll play offline.") }
+        query.isBlank() -> onPhoneSongs(onPhone, "Songs on this phone · ${onPhone.size}")
+        matches.isEmpty() -> item { MessageRow("Nothing on this phone matches “${query.trim()}”.") }
+        else -> onPhoneSongs(matches)
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.onPhoneSongs(songs: List<Track>, title: String = "On this phone") {
+    item { SectionTitle(title) }
+    items(songs.size, key = { "phone-" + songs[it].id }) { TrackRow(songs, it) }
+}
+
+/**
+ * The songs in [songs] that match [query]: every word typed appears in the title, artists or
+ * album (a word can be the start of one, so "hone" doesn't match but "honey" does), best first.
+ */
+internal fun songsMatching(songs: List<Track>, query: String): List<Track> {
+    fun words(text: String) = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().split(" ").filter { it.isNotEmpty() }
+    val q = words(query)
+    if (q.isEmpty()) return emptyList()
+    return songs.filter { song ->
+        val hay = words(song.title + " " + song.artists.joinToString(" ") { it.name } + " " + song.album?.name.orEmpty())
+        q.all { w -> hay.any { it.startsWith(w) } }
+    }.sortedByDescending { relevance(query, it.title, it.artists.joinToString { a -> a.name }) }
 }
 
 @Composable
