@@ -24,6 +24,12 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.SelfImprovement
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LibraryMusic
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import androidx.compose.material3.Icon
@@ -94,9 +100,73 @@ internal data class CuratedCollection(
     val icon: ImageVector,
     /** Shelf title to the search that fills it. */
     val shelves: List<Pair<String, String>>,
+    /**
+     * YouTube Music's own playlists: a shelf keeps the playlists YouTube Music made, when its
+     * search finds any, before the ones by labels and listeners.
+     */
+    val official: Boolean = false,
 )
 
 private val year = java.time.Year.now().value
+
+/** Playlists made by YouTube Music itself, by kind of listening. Shown under "From YouTube Music". */
+internal val OFFICIAL = listOf(
+    CuratedCollection("ytm-hits", "Hits & new music", "The Hit List, Released, the Hotlists", 150f, Icons.Filled.Star, listOf(
+        "The Hit List" to "The Hit List YouTube Music",
+        "Released · new this week" to "Released YouTube Music new music this week",
+        "Pop Hotlist" to "Pop Hotlist YouTube Music",
+        "Hip-Hop Hotlist" to "Hip Hop Hotlist YouTube Music",
+        "Indie Hotlist" to "Indie Hotlist YouTube Music",
+        "Country Hotlist" to "Country Hotlist YouTube Music",
+        "Dance & Electronic" to "Dance Electronic hits YouTube Music",
+    ), official = true),
+    CuratedCollection("ytm-india", "India", "Bollywood, Punjabi, South Indian hits", 25f, Icons.Filled.Public, listOf(
+        "Bollywood hits" to "Bollywood hits YouTube Music",
+        "Trending in India" to "Trending India YouTube Music",
+        "Punjabi hits" to "Punjabi hits YouTube Music",
+        "Tamil hits" to "Tamil hits YouTube Music",
+        "Telugu hits" to "Telugu hits YouTube Music",
+        "Malayalam hits" to "Malayalam hits YouTube Music",
+        "Hindi romance" to "Hindi romantic songs YouTube Music",
+        "Indie India" to "Indian indie YouTube Music",
+    ), official = true),
+    CuratedCollection("ytm-world", "Around the world", "K-pop, Latin, Afrobeats and more", 180f, Icons.Filled.Language, listOf(
+        "K-pop" to "K-Pop hits YouTube Music",
+        "Latin" to "Latin hits YouTube Music",
+        "Afrobeats" to "Afrobeats hits YouTube Music",
+        "J-pop" to "J-Pop hits YouTube Music",
+        "Arabic" to "Arabic hits YouTube Music",
+        "UK" to "UK hits YouTube Music",
+    ), official = true),
+    CuratedCollection("ytm-moods", "Moods", "Chill, focus, workout, sleep, party", 300f, Icons.Filled.SelfImprovement, listOf(
+        "Chill" to "Chill vibes YouTube Music",
+        "Feel good" to "Feel good YouTube Music",
+        "Focus" to "Focus music YouTube Music",
+        "Workout" to "Workout YouTube Music",
+        "Party" to "Party hits YouTube Music",
+        "Romance" to "Love songs YouTube Music",
+        "Sleep" to "Sleep music YouTube Music",
+        "Commute" to "Commute YouTube Music",
+    ), official = true),
+    CuratedCollection("ytm-decades", "Decades", "Hits from the 70s to the 2010s", 60f, Icons.Filled.History, listOf(
+        "2010s" to "2010s hits YouTube Music",
+        "2000s" to "2000s hits YouTube Music",
+        "90s" to "90s hits YouTube Music",
+        "80s" to "80s hits YouTube Music",
+        "70s" to "70s hits YouTube Music",
+        "Classic rock" to "Classic rock YouTube Music",
+    ), official = true),
+    CuratedCollection("ytm-genres", "Genres", "Rock, R&B, jazz, classical, lo-fi", 230f, Icons.Filled.LibraryMusic, listOf(
+        "Rock" to "Rock hits YouTube Music",
+        "R&B" to "R&B hits YouTube Music",
+        "Rap" to "Rap hits YouTube Music",
+        "Jazz" to "Jazz classics YouTube Music",
+        "Classical" to "Classical essentials YouTube Music",
+        "Lo-fi" to "Lo-fi beats YouTube Music",
+        "Acoustic" to "Acoustic YouTube Music",
+        "Metal" to "Metal YouTube Music",
+    ), official = true),
+)
 
 internal val CURATED = listOf(
     CuratedCollection("billboard", "Billboard charts", "Hot 100, Billboard 200, Global 200", 4f, Icons.AutoMirrored.Filled.TrendingUp, listOf(
@@ -137,6 +207,12 @@ internal val CURATED = listOf(
     )),
 )
 
+internal fun curated(id: String) = (CURATED + OFFICIAL).first { it.id == id }
+
+/** YouTube Music's own playlists first (its name is in their subtitle), then the rest as found. */
+internal fun officialFirst(cards: List<Card>): List<Card> =
+    cards.sortedByDescending { it.subtitle.contains("YouTube Music", ignoreCase = true) }
+
 /** What a curated page holds: each shelf's title and the playlists its search found. */
 internal data class CuratedPage(val shelves: List<Pair<String, List<Card>>>)
 
@@ -160,6 +236,13 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.browse(
             FeatureTile("New releases", "Albums and singles", Icons.Filled.NewReleases, 265f, Modifier.weight(1f)) {
                 open(BrowseDestination.NewReleases)
             }
+        }
+    }
+    item { SectionHeader("From YouTube Music") }
+    items(OFFICIAL.chunked(2), key = { "official-" + it.first().id }) { pair ->
+        Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            pair.forEach { c -> FeatureTile(c.title, c.subtitle, c.icon, c.hue, Modifier.weight(1f)) { open(BrowseDestination.Curated(c.id)) } }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
         }
     }
     item { SectionHeader("Charts & awards") }
@@ -242,11 +325,14 @@ private class BrowseViewModel(private val music: MusicRepository, private val de
                     BrowseDestination.NewReleases -> client.newReleases()
                     is BrowseDestination.Category -> client.mood(destination.params)
                     is BrowseDestination.Curated -> {
-                        val collection = CURATED.first { it.id == destination.id }
+                        val collection = curated(destination.id)
                         // Every shelf at once; one that fails or finds nothing is left out.
                         CuratedPage(kotlinx.coroutines.coroutineScope {
                             collection.shelves.map { (title, query) ->
-                                async { title to (runCatching { client.findPlaylists(query) }.getOrNull().orEmpty().take(12)) }
+                                async {
+                                    val found = runCatching { client.findPlaylists(query) }.getOrNull().orEmpty()
+                                    title to (if (collection.official) officialFirst(found) else found).take(12)
+                                }
                             }.awaitAll()
                         }.filter { it.second.isNotEmpty() })
                     }
@@ -265,7 +351,7 @@ fun BrowseScreen(music: MusicRepository, destination: BrowseDestination, onTarge
         BrowseDestination.Charts -> "Charts"
         BrowseDestination.NewReleases -> "New releases"
         is BrowseDestination.Category -> destination.title
-        is BrowseDestination.Curated -> CURATED.firstOrNull { it.id == destination.id }?.title.orEmpty()
+        is BrowseDestination.Curated -> (CURATED + OFFICIAL).firstOrNull { it.id == destination.id }?.title.orEmpty()
     }
     Box(Modifier.fillMaxSize()) {
         androidx.compose.foundation.lazy.LazyColumn(contentPadding = chromePadding()) {
