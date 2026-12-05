@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +24,9 @@ import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Downloading
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -68,7 +73,6 @@ import org.ytm.app.core.GlowButton
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.LocalDownloadNotificationPermission
 import org.ytm.app.core.LocalGlass
-import org.ytm.app.core.LocalNowPlayingId
 import org.ytm.app.core.MessageRow
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
@@ -85,8 +89,9 @@ import org.ytm.app.core.pressable
 private enum class DownloadSort(val title: String) { RECENT("Recently added"), TITLE("Title"), ARTIST("Artist") }
 
 /**
- * The Downloads tab: Smart Offline at the top, what's playable offline with Play and
- * Shuffle, what's still on its way, and what failed.
+ * The Downloads tab, kept quiet like a library page: how much is saved, one card for Smart
+ * Offline and the songs played on this phone, then the songs themselves. Downloads still on
+ * their way and ones that failed fold into one line above the songs; a song's ⋯ menu removes it.
  */
 @Composable
 internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, model: PlayerModel, openSmart: () -> Unit, openOnPhone: () -> Unit) {
@@ -97,8 +102,10 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
     val settings by music.settings.values.collectAsStateWithLifecycle()
     var message by remember { mutableStateOf<String?>(null) }
     var find by rememberSaveable { mutableStateOf("") }
+    var finding by rememberSaveable { mutableStateOf(false) }
     var sort by rememberSaveable { mutableStateOf(DownloadSort.RECENT) }
-    var sorting by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var queueOpen by rememberSaveable { mutableStateOf(false) }
     var confirmAll by remember { mutableStateOf(false) }
 
     fun change(action: suspend () -> Unit) {
@@ -110,7 +117,8 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
     val failed = rows.filter { it.status == DownloadStatus.FAILED }
     val needle = find.trim()
     val shown = done.filter {
-        needle.isEmpty() || it.title.contains(needle, true) || it.track().artists.any { a -> a.name.contains(needle, true) }
+        needle.isEmpty() || it.title.contains(needle, true) || it.album?.contains(needle, true) == true ||
+            it.track().artists.any { a -> a.name.contains(needle, true) }
     }.let { list ->
         when (sort) {
             DownloadSort.RECENT -> list.sortedByDescending { it.queuedAt }
@@ -118,15 +126,16 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
             DownloadSort.ARTIST -> list.sortedBy { it.track().artists.firstOrNull()?.name?.lowercase().orEmpty() }
         }
     }
+    val tracks = remember(shown) { shown.map { it.track() } }
     val bytes = done.sumOf { it.total ?: it.completed }
     // The mix counts as kept when its songs are downloaded or held whole by the song cache.
     val cached by music.songCache.songs.collectAsStateWithLifecycle()
-    var mixIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var mixIds by remember { mutableStateOf<List<String>?>(null) }
     androidx.compose.runtime.LaunchedEffect(settings?.smartMode, settings?.smartSize, cached.size) {
         mixIds = SmartOffline.current(music).map { it.track.id }
     }
     val downloadedIds = remember(done) { done.mapTo(HashSet()) { it.videoId } }
-    val mixKept = mixIds.count { it in downloadedIds || it in cached }
+    val mixKept = mixIds?.count { it in downloadedIds || it in cached } ?: 0
     val played = cached - downloadedIds
 
     LazyColumn(contentPadding = chromePadding()) {
@@ -136,94 +145,93 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
                 else "${done.size} song${if (done.size == 1) "" else "s"} · ${Formatter.formatShortFileSize(context, bytes)} of ${Formatter.formatShortFileSize(context, limit)}")
             if (done.isNotEmpty()) LinearProgressIndicator(
                 progress = { (bytes.toFloat() / limit).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter).height(3.dp).clip(CircleShape),
                 color = if (bytes > limit * 0.9) Color(0xFFFFB347) else glass.glow,
+                trackColor = glass.fill,
+                drawStopIndicator = {},
             )
         }
-        item { SmartOfflineCard(settings?.smartOffline == true, mixKept, openSmart) {
-            change { music.settings.smartOffline(it) }
-        } }
-        if (played.isNotEmpty()) item { OnPhoneCard(played.size, openOnPhone) }
+        item {
+            OfflineCard(settings?.smartOffline == true, mixKept, mixIds?.isEmpty() == true, played.size, openSmart, openOnPhone) {
+                change { music.settings.smartOffline(it) }
+            }
+        }
         message?.let { item { MessageRow(it) } }
-        if (done.isNotEmpty()) item {
-            Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                GlowButton("Play all", Icons.Filled.PlayArrow) { model.play(shown.map { it.track() }, 0) }
-                GlassButton("Shuffle", Icons.Filled.Shuffle) { model.playShuffled(shown.map { it.track() }) }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { confirmAll = true }) { Icon(Icons.Filled.DeleteOutline, "Delete all downloads", tint = glass.inkDim) }
-            }
-        }
-        if (active.isNotEmpty()) {
-            item { SectionHeader("Downloading · ${active.size}") }
-            items(active, key = { "a-" + it.videoId }) { row ->
-                DownloadRowView(row) {
-                    val progress = row.total?.takeIf { it > 0 }?.let { (row.completed.toFloat() / it).coerceIn(0f, 1f) }
-                    Column(Modifier.width(56.dp)) {
-                        if (row.status == DownloadStatus.RUNNING) {
-                            if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                        } else Text("Waiting", style = MaterialTheme.typography.labelSmall, color = glass.inkFaint)
-                    }
-                    IconButton(onClick = { change { music.downloads.remove(row.videoId, row.attempt, activeOnly = true) } }) {
-                        Icon(Icons.Filled.Close, "Cancel ${row.title}", tint = glass.inkDim)
-                    }
-                }
-            }
-        }
-        if (failed.isNotEmpty()) {
+        if (active.isNotEmpty() || failed.isNotEmpty()) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { SectionHeader("Failed · ${failed.size}") }
-                    TextButton(onClick = { requestNotifications(); change { music.downloads.retryAll() } },
-                        modifier = Modifier.padding(end = 8.dp, top = 14.dp)) { Text("Retry all") }
+                QueueSummary(active, failed, queueOpen, { queueOpen = !queueOpen }) {
+                    requestNotifications(); change { music.downloads.retryAll() }
                 }
             }
-            items(failed, key = { "f-" + it.videoId }) { row ->
-                DownloadRowView(row, subtitle = row.error) {
-                    Icon(Icons.Filled.ErrorOutline, null, tint = Color(0xFFFF6B6B))
-                    IconButton(onClick = { requestNotifications(); change { music.downloads.retry(row.videoId) } }) {
-                        Icon(Icons.Filled.Refresh, "Retry ${row.title}", tint = glass.ink)
+            if (queueOpen) {
+                items(active, key = { "a-" + it.videoId }) { row ->
+                    DownloadRowView(row, subtitle = row.error ?: row.track().artists.joinToString { it.name }) {
+                        val progress = row.total?.takeIf { it > 0 }?.let { (row.completed.toFloat() / it).coerceIn(0f, 1f) }
+                        Column(Modifier.width(56.dp)) {
+                            if (row.status == DownloadStatus.RUNNING) {
+                                if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                            } else Text("Waiting", style = MaterialTheme.typography.labelSmall, color = glass.inkFaint)
+                        }
+                        IconButton(onClick = { change { music.downloads.remove(row.videoId, row.attempt, activeOnly = true) } }) {
+                            Icon(Icons.Filled.Close, "Cancel ${row.title}", tint = glass.inkDim)
+                        }
+                    }
+                }
+                items(failed, key = { "f-" + it.videoId }) { row ->
+                    DownloadRowView(row, subtitle = row.error, failed = true) {
+                        IconButton(onClick = { requestNotifications(); change { music.downloads.retry(row.videoId) } }) {
+                            Icon(Icons.Filled.Refresh, "Retry ${row.title}", tint = glass.ink)
+                        }
+                        IconButton(onClick = { change { music.downloads.remove(row.videoId) } }) {
+                            Icon(Icons.Filled.Close, "Remove ${row.title}", tint = glass.inkDim)
+                        }
                     }
                 }
             }
         }
         if (done.isNotEmpty()) {
             item {
-                Row(Modifier.padding(start = Dimens.gutter, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextField(
-                        value = find, onValueChange = { find = it },
-                        placeholder = { Text("Find in downloads") },
-                        leadingIcon = { Icon(Icons.Filled.Search, null) },
-                        singleLine = true, shape = CircleShape,
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = glass.fillStrong, unfocusedContainerColor = glass.fill,
-                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
+                Row(Modifier.padding(start = Dimens.gutter, end = 8.dp, top = 16.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlowButton("Play", Icons.Filled.PlayArrow) { model.play(tracks, 0) }
+                    GlassButton("Shuffle", Icons.Filled.Shuffle) { model.playShuffled(tracks) }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { finding = !finding; if (!finding) find = "" }) {
+                        Icon(Icons.Filled.Search, "Find in downloads", tint = if (finding) glass.glow else glass.ink)
+                    }
                     Box {
-                        IconButton(onClick = { sorting = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort: ${sort.title}", tint = glass.ink) }
-                        DropdownMenu(sorting, onDismissRequest = { sorting = false }) {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort: ${sort.title}", tint = glass.ink) }
+                        DropdownMenu(menu, onDismissRequest = { menu = false }) {
                             DownloadSort.entries.forEach { option ->
                                 DropdownMenuItem(text = { Text(option.title + if (option == sort) "  ✓" else "") },
-                                    onClick = { sort = option; sorting = false })
+                                    onClick = { sort = option; menu = false })
                             }
+                            HorizontalDivider(color = glass.hairline)
+                            DropdownMenuItem(text = { Text("Delete all downloads") }, onClick = { menu = false; confirmAll = true },
+                                leadingIcon = { Icon(Icons.Filled.DeleteOutline, null) })
                         }
                     }
                 }
             }
-            item { SectionHeader("Downloaded") }
-            if (shown.isEmpty()) item { MessageRow("No downloads match “$needle”.") }
-            items(shown, key = { "d-" + it.videoId }) { row ->
-                val tracks = shown.map { it.track() }
-                DownloadRowView(row, subtitle = if (row.smart) "Smart Offline" else null,
-                    onClick = { model.play(tracks, shown.indexOf(row)) }) {
-                    IconButton(onClick = { change { music.downloads.remove(row.videoId) } }) {
-                        Icon(Icons.Filled.DeleteOutline, "Delete ${row.title}", tint = glass.inkDim)
-                    }
-                }
+            if (finding) item {
+                TextField(
+                    value = find, onValueChange = { find = it },
+                    placeholder = { Text("Title, artist or album") },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    trailingIcon = {
+                        IconButton(onClick = { find = ""; finding = false }) { Icon(Icons.Filled.Close, "Close search") }
+                    },
+                    singleLine = true, shape = CircleShape,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = glass.fillStrong, unfocusedContainerColor = glass.fill,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp),
+                )
             }
+            if (shown.isEmpty()) item { MessageRow("No downloads match “$needle”.") }
+            items(tracks.size, key = { "d-" + tracks[it].id }) { TrackRow(tracks, it) }
         }
         if (rows.isEmpty()) item {
             MessageRow("Download songs from their ⋯ menu, a whole album or playlist from its page, or turn on Smart Offline.")
@@ -243,54 +251,102 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
     )
 }
 
+/** A download still on its way or one that failed: the song, why (two lines, so the reason reads), and what to do. */
 @Composable
-private fun DownloadRowView(row: DownloadRow, subtitle: String? = null, onClick: (() -> Unit)? = null, end: @Composable () -> Unit) {
+private fun DownloadRowView(row: DownloadRow, subtitle: String? = null, failed: Boolean = false, end: @Composable () -> Unit) {
     val glass = LocalGlass.current
-    val playing = row.videoId == LocalNowPlayingId.current
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(start = Dimens.gutter, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
     ) {
-        Artwork(row.track().thumbs, Modifier.size(48.dp))
+        Artwork(row.track().thumbs, Modifier.size(44.dp))
         Column(Modifier.weight(1f)) {
-            Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
-                color = if (playing) glass.glow else glass.ink)
-            Text(subtitle ?: row.track().artists.joinToString { it.name }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
+            Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, color = glass.ink)
+            Text(subtitle ?: row.track().artists.joinToString { it.name }, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = if (failed) FAILED.copy(alpha = 0.85f) else glass.inkDim)
         }
         end()
     }
 }
 
-/** Smart Offline at the top of Downloads: what it is, whether it's on, and the way to its mix. */
+/** One line for every download that isn't done: how many are coming, how many failed; tap to see them. */
 @Composable
-private fun SmartOfflineCard(enabled: Boolean, kept: Int, open: () -> Unit, toggle: (Boolean) -> Unit) {
+private fun QueueSummary(active: List<DownloadRow>, failed: List<DownloadRow>, open: Boolean, toggle: () -> Unit, retryAll: () -> Unit) {
+    val glass = LocalGlass.current
+    val title = listOfNotNull(
+        active.size.takeIf { it > 0 }?.let { "Downloading $it" },
+        failed.size.takeIf { it > 0 }?.let { "$it failed" },
+    ).joinToString(" · ")
+    val detail = active.firstNotNullOfOrNull { it.error } ?: if (active.isNotEmpty()) "Saving to this phone" else "Tap to see why"
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp).clip(Shapes.card)
+            .glassFill(Shapes.card).pressable(onClick = toggle).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (active.isNotEmpty()) Icons.Filled.Downloading else Icons.Filled.ErrorOutline, null, Modifier.size(20.dp),
+            tint = if (active.isNotEmpty()) glass.glow else FAILED)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = glass.ink)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = glass.inkDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (failed.isNotEmpty()) TextButton(onClick = retryAll) { Text("Retry all") }
+        Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (open) "Hide" else "Show",
+            Modifier.padding(end = 8.dp).size(22.dp), tint = glass.inkDim)
+    }
+}
+
+/**
+ * Smart Offline and the songs played on this phone in one card at the top of Downloads: two
+ * lines each, a switch for Smart Offline, and the way to each list.
+ */
+@Composable
+private fun OfflineCard(
+    enabled: Boolean, kept: Int, noHistory: Boolean, played: Int,
+    openSmart: () -> Unit, openOnPhone: () -> Unit, toggle: (Boolean) -> Unit,
+) {
     val glass = LocalGlass.current
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp).clip(Shapes.card)
-            .background(Brush.linearGradient(listOf(glass.glow.copy(alpha = 0.35f), glass.glow.copy(alpha = 0.08f))))
-            .glassFill(Shapes.card).pressable(onClick = open).padding(16.dp),
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 8.dp).clip(Shapes.card)
+            .background(Brush.linearGradient(listOf(glass.glow.copy(alpha = 0.28f), glass.glow.copy(alpha = 0.06f))))
+            .glassFill(Shapes.card),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.AutoAwesome, null, Modifier.size(22.dp), tint = glass.glow)
-            Spacer(Modifier.width(10.dp))
-            Text("Smart Offline", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = glass.ink)
-            Switch(enabled, toggle, colors = SwitchDefaults.colors(checkedTrackColor = glass.glow, checkedThumbColor = Color.White))
-        }
-        Text(
-            if (enabled) "Keeping $kept of your most-played songs ready offline. Updates on Wi-Fi."
-            else "Keep the songs you play most downloaded automatically, on Wi-Fi.",
-            style = MaterialTheme.typography.bodySmall, color = glass.inkDim, modifier = Modifier.padding(top = 4.dp),
-        )
-        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("See the mix", style = MaterialTheme.typography.labelLarge, color = glass.ink)
-            Spacer(Modifier.width(4.dp))
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(16.dp), tint = glass.ink)
+        OfflineCardRow(Icons.Filled.AutoAwesome, "Smart Offline",
+            when {
+                !enabled -> "Keep your most-played songs saved, on Wi-Fi"
+                noHistory -> "No listening history yet. Play some songs and your favourites appear here"
+                else -> "$kept of your most-played songs ready · updates on Wi-Fi"
+            },
+            openSmart,
+        ) { Switch(enabled, toggle, colors = SwitchDefaults.colors(checkedTrackColor = glass.glow, checkedThumbColor = Color.White)) }
+        if (played > 0) {
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = glass.hairline)
+            OfflineCardRow(Icons.Filled.OfflinePin, "Played on this phone",
+                "$played song${if (played == 1) "" else "s"} ready offline without downloading", openOnPhone,
+            ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.padding(horizontal = 12.dp).size(18.dp), tint = glass.ink) }
         }
     }
 }
+
+@Composable
+private fun OfflineCardRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, open: () -> Unit, end: @Composable () -> Unit) {
+    val glass = LocalGlass.current
+    Row(
+        Modifier.fillMaxWidth().pressable(onClick = open).padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = glass.glow)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = glass.ink)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = glass.inkDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        end()
+    }
+}
+
+private val FAILED = Color(0xFFFF6B6B)
 
 /** Smart Offline's settings and its current mix, with the reason for each song. */
 @Composable
@@ -370,26 +426,6 @@ internal fun SmartOfflineScreen(music: MusicRepository, model: PlayerModel, clos
                 }
             }
         }
-    }
-}
-
-/** Below Smart Offline: the songs the song cache holds whole, which play offline without a download. */
-@Composable
-private fun OnPhoneCard(count: Int, open: () -> Unit) {
-    val glass = LocalGlass.current
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp).clip(Shapes.card)
-            .glassFill(Shapes.card).pressable(onClick = open).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Filled.OfflinePin, null, Modifier.size(22.dp), tint = glass.glow)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Played on this phone", style = MaterialTheme.typography.titleMedium, color = glass.ink)
-            Text("$count song${if (count == 1) "" else "s"} you've played, ready offline without downloading",
-                style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
-        }
-        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp), tint = glass.ink)
     }
 }
 

@@ -205,6 +205,13 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         }
     }
 
+    override fun removeDownload(track: Track) {
+        viewModelScope.launch {
+            (load { music.downloads.remove(track.id) } as? LoadState.Failed)?.let { messages.emit(it.message) }
+                ?: messages.emit("Removed from Downloads.")
+        }
+    }
+
     private suspend fun playlistTracks(id: String): List<Track> {
         val client = music.client()
         val first = client.playlist(id)
