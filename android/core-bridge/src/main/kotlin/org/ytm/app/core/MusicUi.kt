@@ -182,6 +182,8 @@ interface SongActions {
     fun enqueue(track: Track, next: Boolean)
     fun radio(track: Track)
     fun download(tracks: List<Track>, playlist: String? = null)
+    /** Takes a downloaded song off the phone. */
+    fun removeDownload(track: Track) {}
     fun addToPlaylist(track: Track)
     fun removeFromPlaylist(track: Track, playlistId: String, setId: String)
 }
@@ -215,7 +217,9 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
             DropdownMenuItem(text = { Text("Play next") }, onClick = { open = false; actions.enqueue(track, true) })
             DropdownMenuItem(text = { Text("Add to queue") }, onClick = { open = false; actions.enqueue(track, false) })
             DropdownMenuItem(text = { Text("Start radio") }, onClick = { open = false; actions.radio(track) })
-            DropdownMenuItem(text = { Text("Download") }, onClick = {
+            if (track.id in LocalDownloadedSongs.current) {
+                DropdownMenuItem(text = { Text("Remove download") }, onClick = { open = false; actions.removeDownload(track) })
+            } else DropdownMenuItem(text = { Text("Download") }, onClick = {
                 open = false
                 requestNotifications()
                 actions.download(listOf(track))
