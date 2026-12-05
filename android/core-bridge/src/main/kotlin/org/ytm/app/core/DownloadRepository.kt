@@ -177,6 +177,27 @@ class DownloadRepository internal constructor(
         return gone.size
     }
 
+    /** Holds downloads back: one on its way stops (what it fetched so far is dropped) and waits. */
+    suspend fun pause(ids: Collection<String>) {
+        state.withLock {
+            ids.forEach { id ->
+                dao.find(id)?.takeIf { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RUNNING }
+                    ?.let { dao.update(it.copy(status = DownloadStatus.PAUSED, error = null)) }
+            }
+        }
+    }
+
+    /** Puts paused downloads back in the queue. */
+    suspend fun resume(ids: Collection<String>) {
+        state.withLock {
+            ids.forEach { id ->
+                dao.find(id)?.takeIf { it.status == DownloadStatus.PAUSED }
+                    ?.let { dao.update(it.copy(status = DownloadStatus.QUEUED, completed = 0, total = null)) }
+            }
+        }
+        schedule()
+    }
+
     suspend fun retry(id: String) {
         state.withLock {
             val row = dao.find(id) ?: return

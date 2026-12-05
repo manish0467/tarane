@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Downloading
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -115,6 +116,7 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
     val done = rows.filter { it.status == DownloadStatus.DONE }
     val active = rows.filter { it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED }
     val failed = rows.filter { it.status == DownloadStatus.FAILED }
+    val paused = rows.filter { it.status == DownloadStatus.PAUSED }
     val needle = find.trim()
     val shown = done.filter {
         needle.isEmpty() || it.title.contains(needle, true) || it.album?.contains(needle, true) == true ||
@@ -157,9 +159,12 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
             }
         }
         message?.let { item { MessageRow(it) } }
-        if (active.isNotEmpty() || failed.isNotEmpty()) {
+        if (active.isNotEmpty() || failed.isNotEmpty() || paused.isNotEmpty()) {
             item {
-                QueueSummary(active, failed, queueOpen, { queueOpen = !queueOpen }) {
+                QueueSummary(active, failed, paused, queueOpen, { queueOpen = !queueOpen },
+                    pauseAll = { change { music.downloads.pause(active.map { it.videoId }) } },
+                    resumeAll = { requestNotifications(); change { music.downloads.resume(paused.map { it.videoId }) } },
+                ) {
                     requestNotifications(); change { music.downloads.retryAll() }
                 }
             }
@@ -173,7 +178,20 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
                                 else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                             } else Text("Waiting", style = MaterialTheme.typography.labelSmall, color = glass.inkFaint)
                         }
+                        IconButton(onClick = { change { music.downloads.pause(listOf(row.videoId)) } }) {
+                            Icon(Icons.Filled.Pause, "Pause ${row.title}", tint = glass.ink)
+                        }
                         IconButton(onClick = { change { music.downloads.remove(row.videoId, row.attempt, activeOnly = true) } }) {
+                            Icon(Icons.Filled.Close, "Cancel ${row.title}", tint = glass.inkDim)
+                        }
+                    }
+                }
+                items(paused, key = { "p-" + it.videoId }) { row ->
+                    DownloadRowView(row, subtitle = "Paused") {
+                        IconButton(onClick = { requestNotifications(); change { music.downloads.resume(listOf(row.videoId)) } }) {
+                            Icon(Icons.Filled.PlayArrow, "Resume ${row.title}", tint = glass.ink)
+                        }
+                        IconButton(onClick = { change { music.downloads.remove(row.videoId) } }) {
                             Icon(Icons.Filled.Close, "Cancel ${row.title}", tint = glass.inkDim)
                         }
                     }
@@ -272,13 +290,21 @@ private fun DownloadRowView(row: DownloadRow, subtitle: String? = null, failed: 
 
 /** One line for every download that isn't done: how many are coming, how many failed; tap to see them. */
 @Composable
-private fun QueueSummary(active: List<DownloadRow>, failed: List<DownloadRow>, open: Boolean, toggle: () -> Unit, retryAll: () -> Unit) {
+private fun QueueSummary(
+    active: List<DownloadRow>, failed: List<DownloadRow>, paused: List<DownloadRow>, open: Boolean, toggle: () -> Unit,
+    pauseAll: () -> Unit, resumeAll: () -> Unit, retryAll: () -> Unit,
+) {
     val glass = LocalGlass.current
     val title = listOfNotNull(
         active.size.takeIf { it > 0 }?.let { "Downloading $it" },
+        paused.size.takeIf { it > 0 }?.let { "$it paused" },
         failed.size.takeIf { it > 0 }?.let { "$it failed" },
     ).joinToString(" · ")
-    val detail = active.firstNotNullOfOrNull { it.error } ?: if (active.isNotEmpty()) "Saving to this phone" else "Tap to see why"
+    val detail = active.firstNotNullOfOrNull { it.error } ?: when {
+        active.isNotEmpty() -> "Saving to this phone"
+        paused.isNotEmpty() -> "Resume when you're ready"
+        else -> "Tap to see why"
+    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp).clip(Shapes.card)
             .glassFill(Shapes.card).pressable(onClick = toggle).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
@@ -291,7 +317,11 @@ private fun QueueSummary(active: List<DownloadRow>, failed: List<DownloadRow>, o
             Text(title, style = MaterialTheme.typography.titleSmall, color = glass.ink)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = glass.inkDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (failed.isNotEmpty()) TextButton(onClick = retryAll) { Text("Retry all") }
+        when {
+            active.isNotEmpty() -> TextButton(onClick = pauseAll) { Text("Pause") }
+            paused.isNotEmpty() -> TextButton(onClick = resumeAll) { Text("Resume") }
+        }
+        if (failed.isNotEmpty()) TextButton(onClick = retryAll) { Text("Retry") }
         Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (open) "Hide" else "Show",
             Modifier.padding(end = 8.dp).size(22.dp), tint = glass.inkDim)
     }
