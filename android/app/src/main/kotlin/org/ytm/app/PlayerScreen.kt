@@ -449,8 +449,9 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
             scope.launch {
                 try {
                     val wanted = !liked
-                    model.like(id, wanted)
+                    val sent = model.like(id, wanted)
                     liked = wanted
+                    if (!sent) model.messages.emit("Saved on this phone. It syncs when you're back online.")
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { model.messages.emit(e.readableMessage()) }
                 finally { saving = false }
