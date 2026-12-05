@@ -154,7 +154,7 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
             )
         }
         item {
-            OfflineCard(settings?.smartOffline == true, mixKept, mixIds?.isEmpty() == true, played.size, openSmart, openOnPhone) {
+            OfflineCard(settings?.smartOffline == true, mixKept, mixIds?.isEmpty() == true, done.size + played.size, openSmart, openOnPhone) {
                 change { music.settings.smartOffline(it) }
             }
         }
@@ -352,8 +352,8 @@ private fun OfflineCard(
         ) { Switch(enabled, toggle, colors = SwitchDefaults.colors(checkedTrackColor = glass.glow, checkedThumbColor = Color.White)) }
         if (played > 0) {
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = glass.hairline)
-            OfflineCardRow(Icons.Filled.OfflinePin, "Played on this phone",
-                "$played song${if (played == 1) "" else "s"} ready offline without downloading", openOnPhone,
+            OfflineCardRow(Icons.Filled.OfflinePin, "Offline mix",
+                "$played song${if (played == 1) "" else "s"} on this phone · sort, filter, shuffle", openOnPhone,
             ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.padding(horizontal = 12.dp).size(18.dp), tint = glass.ink) }
         }
     }
@@ -459,19 +459,35 @@ internal fun SmartOfflineScreen(music: MusicRepository, model: PlayerModel, clos
     }
 }
 
+/** How the offline mix is ordered. */
+private enum class MixSort(val title: String) { ADDED("Latest first"), TITLE("Title"), ARTIST("Artist") }
+
 /**
- * The songs the song cache holds whole and that aren't downloaded, the latest played first:
- * they play offline. A song only counts once it was played to the end.
+ * The offline mix: every song on the phone (downloads, then songs the song cache holds whole,
+ * latest first), to play or shuffle, sorted and narrowed to one artist. YouTube Music gives no
+ * genre or mood for a song, so those can't be filtered here.
  */
 @Composable
 internal fun OnPhoneScreen(music: MusicRepository, model: PlayerModel, close: () -> Unit) {
-    val cached by music.songCache.songs.collectAsStateWithLifecycle()
-    val downloads by music.downloads.rows.collectAsStateWithLifecycle(initialValue = emptyList())
-    var songs by remember { mutableStateOf<List<uniffi.ytm_ffi.Track>?>(null) }
-    androidx.compose.runtime.LaunchedEffect(cached, downloads) {
-        val downloaded = downloads.filter { it.status == DownloadStatus.DONE }.mapTo(HashSet()) { it.videoId }
-        songs = music.plays.since(0).sortedByDescending { it.playedAt }.distinctBy { it.videoId }
-            .filter { it.videoId in cached && it.videoId !in downloaded }.map { it.track() }
+    val glass = LocalGlass.current
+    val songs by music.songsOnPhone.collectAsStateWithLifecycle(initialValue = null)
+    var sort by rememberSaveable { mutableStateOf(MixSort.ADDED) }
+    var artist by rememberSaveable { mutableStateOf<String?>(null) }
+    var sorting by remember { mutableStateOf(false) }
+    val all = songs
+    // The artists with the most songs here, for the filter chips.
+    val artists = remember(all) {
+        all.orEmpty().mapNotNull { it.artists.firstOrNull()?.name }.groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }.take(12).map { it.key }
+    }
+    val shown = remember(all, sort, artist) {
+        all.orEmpty().filter { artist == null || it.artists.firstOrNull()?.name == artist }.let { list ->
+            when (sort) {
+                MixSort.ADDED -> list
+                MixSort.TITLE -> list.sortedBy { it.title.lowercase() }
+                MixSort.ARTIST -> list.sortedBy { it.artists.firstOrNull()?.name?.lowercase().orEmpty() }
+            }
+        }
     }
     LazyColumn(contentPadding = chromePadding()) {
         item {
@@ -479,21 +495,44 @@ internal fun OnPhoneScreen(music: MusicRepository, model: PlayerModel, close: ()
                 Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = close)
         }
         item {
-            ScreenHeading("Played on this phone",
-                "Kept by the song cache as you listened (Settings › Song cache). They play offline; the ones played longest ago make room for new ones.")
+            ScreenHeading("Offline mix", all?.let { "${it.size} song${if (it.size == 1) "" else "s"} on this phone · they play with no connection" })
         }
-        val list = songs
         when {
-            list == null -> item { org.ytm.app.core.SkeletonRows(6) }
-            list.isEmpty() -> item { MessageRow("Nothing here yet. Songs you play to the end stay on the phone.") }
+            all == null -> item { org.ytm.app.core.SkeletonRows(6) }
+            all.isEmpty() -> item {
+                MessageRow("Nothing here yet. Download songs, or play them to the end, and they'll play offline.")
+            }
             else -> {
                 item {
-                    Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        GlowButton("Play", Icons.Filled.PlayArrow) { model.play(list, 0) }
-                        GlassButton("Shuffle", Icons.Filled.Shuffle) { model.playShuffled(list) }
+                    Row(Modifier.padding(start = Dimens.gutter, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GlowButton("Play", Icons.Filled.PlayArrow) { model.play(shown, 0) }
+                        GlassButton("Shuffle", Icons.Filled.Shuffle) { model.playShuffled(shown) }
+                        Spacer(Modifier.weight(1f))
+                        Box {
+                            IconButton(onClick = { sorting = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort: ${sort.title}", tint = glass.ink) }
+                            DropdownMenu(sorting, onDismissRequest = { sorting = false }) {
+                                MixSort.entries.forEach { option ->
+                                    DropdownMenuItem(text = { Text(option.title + if (option == sort) "  ✓" else "") },
+                                        onClick = { sort = option; sorting = false })
+                                }
+                            }
+                        }
                     }
                 }
-                items(list.size) { i -> TrackRow(list, i) }
+                if (artists.size > 1) item {
+                    androidx.compose.foundation.lazy.LazyRow(
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Dimens.gutter, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item { org.ytm.app.core.GlassChip("All artists", artist == null) { artist = null } }
+                        items(artists.size) { i ->
+                            val name = artists[i]
+                            org.ytm.app.core.GlassChip(name, artist == name) { artist = if (artist == name) null else name }
+                        }
+                    }
+                }
+                items(shown.size, key = { "m-" + shown[it].id }) { TrackRow(shown, it) }
             }
         }
     }
