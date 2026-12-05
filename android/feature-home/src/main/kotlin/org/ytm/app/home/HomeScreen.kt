@@ -8,6 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.geometry.Offset
@@ -133,6 +139,12 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction:
     val loaded = (state.content as? LoadState.Ready)?.value
     val recent by model.recent.collectAsStateWithLifecycle()
     val pull = rememberPullToRefreshState()
+    // Offline (or when Home can't load), the songs on the phone come first: a mix to play, and the songs.
+    val online by music.isOnline.collectAsStateWithLifecycle()
+    val onPhone by music.songsOnPhone.collectAsStateWithLifecycle(initialValue = emptyList())
+    val offline = !online || state.content is LoadState.Failed
+    // Back online: Home tries again by itself.
+    androidx.compose.runtime.LaunchedEffect(online) { if (online && state.content is LoadState.Failed) model.refresh() }
     val top = LocalChromePadding.current.calculateTopPadding()
     LoadMoreWhenNearEnd(list, enabled = loaded?.continuation != null && !state.paging && state.pageError == null, load = model::more)
     Box(Modifier.fillMaxSize()) {
@@ -171,9 +183,17 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction:
         ) {
         LazyColumn(state = list, contentPadding = chromePadding()) {
             item { ScreenHeading(greeting(), action = headerAction) }
+            if (offline && onPhone.isNotEmpty()) {
+                item { OfflineMixCard(onPhone, online) }
+                item { QuickPicksGrid("On this phone", onPhone.take(24)) }
+            }
             when (val result = state.content) {
                 LoadState.Loading -> item { Column { SkeletonRows(4); SkeletonShelf(); SkeletonShelf() } }
-                is LoadState.Failed -> item { MessageRow(result.message) { model.refresh() } }
+                is LoadState.Failed -> item {
+                    if (onPhone.isEmpty()) MessageRow(result.message) { model.refresh() }
+                    else MessageRow(if (online) "The rest of Home couldn't load. ${result.message}"
+                        else "The rest of Home comes back when you're online.") { model.refresh() }
+                }
                 is LoadState.Ready -> {
                     val page = result.value
                     if (page.chips.isNotEmpty()) item {
@@ -203,6 +223,48 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction:
                 }
             }
         }
+        }
+    }
+}
+
+/**
+ * The offline mix: every song on the phone (downloads, and songs the song cache holds whole) as
+ * one playlist to play or shuffle, with four of its covers.
+ */
+@Composable
+private fun OfflineMixCard(songs: List<uniffi.ytm_ffi.Track>, online: Boolean) {
+    val glass = LocalGlass.current
+    val actions = org.ytm.app.core.LocalSongActions.current
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 8.dp)
+            .clip(org.ytm.app.core.Shapes.card)
+            .background(Brush.linearGradient(listOf(glass.glow.copy(alpha = 0.32f), glass.glow.copy(alpha = 0.06f))))
+            .padding(16.dp),
+    ) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+            // Four covers in a square, like a mix's artwork.
+            Column(Modifier.size(72.dp).clip(org.ytm.app.core.Shapes.art)) {
+                val covers = songs.map { it.thumbs }.filter { it.isNotEmpty() }.distinctBy { it.first().url }.take(4)
+                if (covers.size < 4) org.ytm.app.core.Artwork(covers.firstOrNull().orEmpty(), Modifier.fillMaxSize(),
+                    shape = androidx.compose.ui.graphics.RectangleShape)
+                else covers.chunked(2).forEach { row ->
+                    androidx.compose.foundation.layout.Row(Modifier.weight(1f)) {
+                        row.forEach { org.ytm.app.core.Artwork(it, Modifier.weight(1f).fillMaxSize(), shape = androidx.compose.ui.graphics.RectangleShape) }
+                    }
+                }
+            }
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text("Offline mix", style = androidx.compose.material3.MaterialTheme.typography.titleLarge, color = glass.ink)
+                Text(
+                    "${songs.size} song${if (songs.size == 1) "" else "s"} on this phone" +
+                        if (online) " · Home couldn't load" else " · plays without a connection",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = glass.inkDim,
+                )
+            }
+        }
+        androidx.compose.foundation.layout.Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            org.ytm.app.core.GlowButton("Play", Icons.Filled.PlayArrow) { actions.play(songs, 0) }
+            org.ytm.app.core.GlassButton("Shuffle", Icons.Filled.Shuffle) { actions.playShuffled(songs) }
         }
     }
 }

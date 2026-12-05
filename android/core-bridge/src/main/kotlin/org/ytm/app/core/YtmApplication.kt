@@ -31,6 +31,7 @@ import uniffi.ytm_ffi.SignInSite
 import uniffi.ytm_ffi.StreamSource
 import uniffi.ytm_ffi.StreamInfo
 import uniffi.ytm_ffi.YtmClient
+import uniffi.ytm_ffi.Track
 import java.io.File
 import kotlinx.coroutines.flow.drop
 
@@ -41,7 +42,16 @@ class YtmApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         music = MusicRepository(this)
-        getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        // The callback says nothing when the app starts with no network at all (airplane mode),
+        // so start from what the phone has now; the callback keeps it current from here.
+        connectivity?.getNetworkCapabilities(connectivity.activeNetwork).let { caps ->
+            music.connection(
+                online = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
+                metered = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false,
+            )
+        }
+        connectivity?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) = music.networkChanged()
                 override fun onLost(network: Network) {
@@ -83,6 +93,19 @@ class MusicRepository internal constructor(private val application: Application)
     }
     @Volatile var metered = false
         private set
+
+    /**
+     * Every song that plays without a connection: downloads first, then the songs the song
+     * cache holds whole, the latest played first. Offline search and lists read this.
+     */
+    val songsOnPhone: kotlinx.coroutines.flow.Flow<List<Track>> by lazy {
+        combine(downloads.rows, songCache.songs, plays.observeSince(0)) { rows, cached, played ->
+            val saved = rows.filter { it.status == DownloadStatus.DONE }.sortedByDescending { it.queuedAt }.map { it.track() }
+            val ids = saved.mapTo(HashSet()) { it.id }
+            saved + played.sortedByDescending { it.playedAt }.distinctBy { it.videoId }
+                .filter { it.videoId in cached && it.videoId !in ids }.map { it.track() }
+        }
+    }
 
     internal fun connection(online: Boolean, metered: Boolean) {
         this.online.value = online
