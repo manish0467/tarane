@@ -297,8 +297,14 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         return (album?.target as? uniffi.ytm_ffi.Target.Album)?.id
     }
 
-    suspend fun liked(id: String) = music.client().songRating(id) == SongRating.LIKE
-    suspend fun like(id: String, value: Boolean) = music.client().like(id, value)
+    /** Whether the song is liked: a like made offline and not sent yet counts first. */
+    suspend fun liked(id: String) = music.edits.pendingLike(id) ?: (music.client().songRating(id) == SongRating.LIKE)
+
+    /** Likes or unlikes the song; offline it's kept and sent later. True when it went now. */
+    suspend fun like(id: String, value: Boolean): Boolean =
+        music.edits.sendOrKeep(org.ytm.app.core.PendingEdit(kind = if (value) org.ytm.app.core.EditKind.LIKE else org.ytm.app.core.EditKind.UNLIKE, videoId = id)) {
+            music.client().like(id, value)
+        }
     val accountRevision = music.accountRevision
 
     override fun onCleared() {

@@ -59,10 +59,20 @@ internal fun SongPlaylistDialog(music: MusicRepository, edit: SongPlaylistEdit, 
         }
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun savedForLater() = android.widget.Toast.makeText(context, "Saved on this phone. It syncs when you're back online.",
+        android.widget.Toast.LENGTH_SHORT).show()
+
+    // Offline, the change is kept on the phone and sent once there's a connection.
     fun add(id: String, policy: DuplicatePolicy) = submit {
-        music.client().addToPlaylist(id, listOf(edit.track), policy).also {
-            if (it is AddResult.Duplicates) duplicate = id
+        var result: AddResult = AddResult.Added
+        val sent = music.edits.sendOrKeep(org.ytm.app.core.PendingEdit(kind = org.ytm.app.core.EditKind.ADD,
+            videoId = edit.track.id, playlistId = id)) {
+            result = music.client().addToPlaylist(id, listOf(edit.track), policy)
+            if (result is AddResult.Duplicates) duplicate = id
         }
+        if (!sent) savedForLater()
+        result
     }
 
     AlertDialog(
@@ -91,7 +101,11 @@ internal fun SongPlaylistDialog(music: MusicRepository, edit: SongPlaylistEdit, 
             when {
                 edit is SongPlaylistEdit.Remove -> TextButton(enabled = !busy, onClick = {
                     submit {
-                        music.client().removeFromPlaylist(edit.id, listOf(PlaylistRemoval(edit.track.id, edit.setId)))
+                        val sent = music.edits.sendOrKeep(org.ytm.app.core.PendingEdit(kind = org.ytm.app.core.EditKind.REMOVE,
+                            videoId = edit.track.id, playlistId = edit.id, setId = edit.setId)) {
+                            music.client().removeFromPlaylist(edit.id, listOf(PlaylistRemoval(edit.track.id, edit.setId)))
+                        }
+                        if (!sent) savedForLater()
                         AddResult.Added
                     }
                 }) { Text("Remove") }

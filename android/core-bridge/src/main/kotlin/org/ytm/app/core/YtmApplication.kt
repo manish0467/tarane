@@ -81,6 +81,8 @@ class MusicRepository internal constructor(private val application: Application)
     val songCache by lazy { SongCache(application, settings) }
     val spotifyTransfers by lazy { SpotifyTransfers(application) }
     val plays by lazy { PlayLog(application) }
+    /** Likes and playlist changes made offline, sent when there's a connection. */
+    val edits by lazy { OfflineEdits(application, this) }
 
     /** Whether there's a working connection, and whether it costs data (mobile, hotspots). */
     private val online = MutableStateFlow(true)
@@ -212,6 +214,8 @@ class MusicRepository internal constructor(private val application: Application)
 
     fun accountChanged() {
         revisions.update { it + 1 }
+        // Changes made offline were the last account's: they aren't sent to another one.
+        applicationScope.launch { edits.clear() }
     }
 
     /** Notes a new Google sign-in in Tarane's sign-up list, in the background. */
