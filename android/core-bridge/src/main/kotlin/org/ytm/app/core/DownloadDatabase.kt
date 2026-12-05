@@ -8,7 +8,8 @@ import uniffi.ytm_ffi.Thumb
 import uniffi.ytm_ffi.Track
 import java.util.UUID
 
-enum class DownloadStatus { QUEUED, RUNNING, DONE, FAILED }
+/** PAUSED: held back by you until resumed; the worker passes it over. */
+enum class DownloadStatus { QUEUED, RUNNING, DONE, FAILED, PAUSED }
 
 @Entity(tableName = "downloads")
 data class DownloadRow(
