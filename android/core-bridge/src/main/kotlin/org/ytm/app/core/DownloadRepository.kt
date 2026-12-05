@@ -19,7 +19,11 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class DownloadRepository internal constructor(private val app: Application, private val settings: PlaybackSettings) {
+class DownloadRepository internal constructor(
+    private val app: Application,
+    private val settings: PlaybackSettings,
+    private val songs: () -> SongCache,
+) {
     private val dao = Room.databaseBuilder(app, DownloadDatabase::class.java, "downloads.db").addMigrations(DOWNLOADS_1_2).build().downloads()
     private val state = Mutex()
     internal val worker = Mutex()
@@ -39,8 +43,86 @@ class DownloadRepository internal constructor(private val app: Application, priv
             // Downloading a song Smart Offline already keeps makes it yours: it stays.
             dao.keep(rows.map { it.videoId })
         }
+        // Songs you've played to the end are on the phone already: copied now, even offline.
+        val cached = songs().wholeSongs()
+        rows.filter { it.videoId in cached }.forEach { queued ->
+            val row = state.withLock {
+                dao.find(queued.videoId)?.takeIf { it.status == DownloadStatus.QUEUED }
+                    ?.copy(status = DownloadStatus.RUNNING)?.also { dao.update(it) }
+            } ?: return@forEach
+            if (!fromCache(row)) update(row) { it.copy(status = DownloadStatus.QUEUED) }
+        }
         schedule()
     }
+
+    /**
+     * Downloads [row] (claimed, running) by copying it from the song cache, with no network,
+     * when the cache holds it whole. False when it doesn't, or the copy failed: then it's
+     * downloaded as usual. Shared downloads aren't: the Music folder gets a tagged .m4a.
+     */
+    internal suspend fun fromCache(row: DownloadRow): Boolean = withContext(Dispatchers.IO) {
+        if (row.shared) return@withContext false
+        val cache = songs()
+        if (row.videoId !in cache.wholeSongs()) return@withContext false
+        prepareStorage()
+        val copy = File(storage, "${row.attempt}.copy")
+        val copied = try { cache.copyWhole(row.videoId, copy) }
+            catch (e: kotlinx.coroutines.CancellationException) { copy.delete(); throw e }
+            catch (_: Exception) { null }
+        val file = copied?.let { file(row, it.extension) }
+        if (copied == null || file == null || !copy.renameTo(file)) {
+            copy.delete()
+            return@withContext false
+        }
+        val size = file.length()
+        update(row) {
+            it.copy(status = DownloadStatus.DONE, uri = Uri.fromFile(file).toString(), loudness = copied.loudnessDb,
+                completed = size, total = size, error = null)
+        }
+        if (dao.find(row.videoId)?.let { it.attempt == row.attempt && it.status == DownloadStatus.DONE } != true) {
+            file.delete()
+            return@withContext true
+        }
+        cache.forget(row.videoId)
+        saveCover(row.videoId)
+        true
+    }
+
+    /**
+     * Keeps the cover of a finished download as a file next to it, so it shows offline whatever
+     * the image cache lets go. Without a connection it waits for [saveMissingCovers].
+     */
+    internal suspend fun saveCover(id: String) = withContext(Dispatchers.IO) {
+        val row = dao.find(id)?.takeIf { it.status == DownloadStatus.DONE } ?: return@withContext
+        val url = row.cover?.takeIf { it.startsWith("https://") } ?: return@withContext
+        val file = coverFile(id)
+        val part = File(file.path + ".copy")
+        try {
+            val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            try {
+                if (connection.responseCode != 200) return@withContext
+                file.parentFile?.mkdirs()
+                connection.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
+            } finally { connection.disconnect() }
+            if (!part.renameTo(file)) return@withContext
+            state.withLock {
+                dao.find(id)?.takeIf { it.attempt == row.attempt }?.let { dao.update(it.copy(cover = Uri.fromFile(file).toString())) }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { }
+        finally { part.delete() }
+    }
+
+    /** Saves the covers of downloads that don't have theirs on the phone yet. */
+    internal suspend fun saveMissingCovers() {
+        withContext(Dispatchers.IO) { dao.all() }
+            .filter { it.status == DownloadStatus.DONE && it.cover?.startsWith("https://") == true }
+            .forEach { saveCover(it.videoId) }
+    }
+
+    private fun coverFile(id: String) = File(app.filesDir, "covers/$id.jpg")
 
     /** Smart Offline's downloads: queue [tracks] as its own, leaving yours untouched. */
     suspend fun enqueueSmart(tracks: List<Track>) {
@@ -113,8 +195,8 @@ class DownloadRepository internal constructor(private val app: Application, priv
                 val uri = Uri.parse(raw)
                 if (uri.scheme == "content") app.contentResolver.delete(uri, null, null)
             }
-            val file = file(row)
-            if (file.exists() && !file.delete()) throw IOException("Could not delete download")
+            for (file in files(row)) if (file.exists() && !file.delete()) throw IOException("Could not delete download")
+            coverFile(row.videoId).delete()
             if (row.shared && Build.VERSION.SDK_INT < 29) {
                 val public = legacyFile(row)
                 if (public.exists() && !public.delete()) throw IOException("Could not delete shared download")
@@ -160,7 +242,7 @@ class DownloadRepository internal constructor(private val app: Application, priv
 
     internal suspend fun cleanCancelled(row: DownloadRow) {
         if (dao.find(row.videoId)?.attempt != row.attempt) {
-            file(row).delete()
+            files(row).forEach { it.delete() }
             if (row.shared && Build.VERSION.SDK_INT < 29) {
                 legacyFile(row).delete()
                 legacyPart(legacyFile(row)).delete()
@@ -168,7 +250,10 @@ class DownloadRepository internal constructor(private val app: Application, priv
         }
     }
 
-    internal fun file(row: DownloadRow) = File(storage, "${row.attempt}.m4a")
+    internal fun file(row: DownloadRow, extension: String = "m4a") = File(storage, "${row.attempt}.$extension")
+
+    /** Every file a download can leave: the .m4a, a .webm copied from the song cache, or a copy cut short. */
+    private fun files(row: DownloadRow) = listOf("m4a", "webm", "copy").map { file(row, it) }
 
     internal fun prepareStorage() {
         if (!storage.isDirectory && !storage.mkdirs()) throw IOException("Could not create download directory")

@@ -38,6 +38,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     downloads.update(row) { it.copy(status = DownloadStatus.FAILED, error = noRoom) }
                     continue
                 }
+                // Played to the end before: copied from the song cache, without the network.
+                if (downloads.fromCache(row)) continue
                 if (!allowed()) {
                     waitForNetwork(row)
                     return@withLock Result.retry()
@@ -63,6 +65,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     withContext(NonCancellable) { downloads.cleanCancelled(row) }
                 }
             }
+            // With a connection here, covers that couldn't be saved before.
+            if (allowed()) downloads.saveMissingCovers()
             Result.success()
         }
     }
@@ -92,6 +96,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             }
             ensureActive()
             downloads.finish(row, loudness)
+            downloads.saveCover(row.videoId)
         }
         val guard = launch {
             while (download.isActive) {

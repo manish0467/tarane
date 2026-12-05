@@ -72,7 +72,7 @@ class YtmApplication : Application() {
 class MusicRepository internal constructor(private val application: Application) {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings = PlaybackSettings(application, applicationScope)
-    val downloads by lazy { DownloadRepository(application, settings) }
+    val downloads by lazy { DownloadRepository(application, settings) { songCache } }
     val songCache by lazy { SongCache(application, settings) }
     val spotifyTransfers by lazy { SpotifyTransfers(application) }
     val plays by lazy { PlayLog(application) }
