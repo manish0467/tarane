@@ -21,7 +21,9 @@ about what you play or search is sent.
 - Soundtracks: search a show or film for its official soundtrack albums and playlists of its songs.
 - Background playback, a queue, and synced lyrics that fill in word by word (karaoke) when the source times its words.
 - Offline: downloads, Smart Offline's mix of what you play most, and a song cache that keeps what you play
-  (Settings › Song cache). Pages you've opened open without a connection, with songs that aren't on the phone greyed out.
+  (Settings › Song cache). Pages you've opened open without a connection, with songs that aren't on the phone greyed out;
+  Home offers an offline mix of everything on the phone, and Search finds those songs.
+- Browse YouTube Music's own playlists: hits and Hotlists, India, around the world, moods, decades and genres.
 - A 10-band equalizer with presets, and a now-playing widget for the home screen.
 - **Listen together:** start a room, share the link, and everyone hears the same song at the same moment.
 - Recognize the song playing around you, skip the non-music parts of music videos (SponsorBlock), and scrobble to Last.fm or ListenBrainz.
