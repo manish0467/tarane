@@ -19,15 +19,19 @@ internal fun JamSheet(model: PlayerModel, invitation: String) {
     val context = LocalContext.current
     var input by rememberSaveable(invitation) { mutableStateOf(invitation) }
     var name by rememberSaveable { mutableStateOf("") }
+    val online by model.online.collectAsStateWithLifecycle()
     ModalBottomSheet(onDismissRequest = model::closeJam) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Jam", style = MaterialTheme.typography.titleLarge)
             if (room.code == null) {
+                // Everyone in a room hears the same song through the server: no connection, no Jam.
+                if (!online) Text("Jam needs a connection. Connect to host or join a room.",
+                    color = MaterialTheme.colorScheme.error)
                 OutlinedTextField(name, { name = it.take(32) }, label = { Text("Your name") }, singleLine = true)
-                Button({ model.openJam(null, name) }) { Text("Host a room") }
+                Button({ model.openJam(null, name) }, enabled = online) { Text("Host a room") }
                 OutlinedTextField(input, { input = it }, label = { Text("Room code or link") }, singleLine = true)
-                Button({ model.openJam(input, name) }, enabled = input.isNotBlank()) { Text("Join") }
+                Button({ model.openJam(input, name) }, enabled = online && input.isNotBlank()) { Text("Join") }
             } else {
                 when {
                     room.reconnecting -> Text("Reconnecting…")

@@ -35,6 +35,9 @@ import uniffi.ytm_ffi.Track
 import java.io.File
 import kotlinx.coroutines.flow.drop
 
+/** Below this many kbps (Android's estimate) a connection counts as slow. */
+private const val SLOW_KBPS = 400
+
 class YtmApplication : Application() {
     lateinit var music: MusicRepository
         private set
@@ -62,6 +65,8 @@ class YtmApplication : Application() {
                     music.connection(
                         online = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
                         metered = !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+                        // Android's estimate of the link; 0 when it has none.
+                        slow = caps.linkDownstreamBandwidthKbps in 1 until SLOW_KBPS,
                     )
                 }
             },
@@ -107,13 +112,23 @@ class MusicRepository internal constructor(private val application: Application)
         }
     }
 
-    internal fun connection(online: Boolean, metered: Boolean) {
+    private val slowLink = MutableStateFlow(false)
+
+    /** Connected, but Android estimates the link too slow for high quality (2G, a weak signal). */
+    val isSlow = slowLink.asStateFlow()
+
+    internal fun connection(online: Boolean, metered: Boolean, slow: Boolean = false) {
         this.online.value = online
         this.metered = metered
+        slowLink.value = online && slow
     }
 
-    /** The quality to stream at on the network in use: Settings' Wi-Fi or mobile-data choice. */
-    fun streamQuality(): StreamQuality = settings.current.let { if (metered) it.mobileQuality else it.quality }
+    /**
+     * The quality to stream at on the network in use: Settings' Wi-Fi or mobile-data choice, and
+     * standard quality on a slow link, so playback keeps going rather than stalling.
+     */
+    fun streamQuality(): StreamQuality =
+        if (slowLink.value) StreamQuality.STANDARD else settings.current.let { if (metered) it.mobileQuality else it.quality }
 
     /** What the last resolve of each song chose, for Stats for nerds. */
     val streamDetails = MutableStateFlow<Map<String, StreamDetails>>(emptyMap())

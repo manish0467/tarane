@@ -35,6 +35,8 @@ internal data class Playing(
 
 internal class PlayerModel(app: Application) : AndroidViewModel(app), SongActions {
     private val music = (app as YtmApplication).music
+    /** Whether there's a connection: Jam needs one. */
+    val online = music.isOnline
     private val future = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
     private val connected = CompletableDeferred<MediaController>()
     private var player: MediaController? = null
