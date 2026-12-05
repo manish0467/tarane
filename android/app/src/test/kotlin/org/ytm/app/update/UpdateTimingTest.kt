@@ -9,10 +9,10 @@ class UpdateTimingTest {
     private val hour = 60 * 60 * 1000L
 
     @Test
-    fun a_check_is_due_after_a_few_hours_or_when_the_clock_went_back() {
+    fun a_check_is_due_after_an_hour_or_when_the_clock_went_back() {
         assertTrue(checkDue(0, now))
-        assertFalse(checkDue(now - hour, now))
-        assertTrue(checkDue(now - 6 * hour, now))
+        assertFalse(checkDue(now - 30 * 60 * 1000L, now))
+        assertTrue(checkDue(now - hour, now))
         assertTrue(checkDue(now + hour, now))
     }
 

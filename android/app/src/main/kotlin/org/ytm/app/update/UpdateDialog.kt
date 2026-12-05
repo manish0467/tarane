@@ -37,7 +37,8 @@ internal fun UpdateDialog() {
     if (!shown || update == null) return
     val busy = state is UpdateState.Downloading || state is UpdateState.Installing
     AlertDialog(
-        onDismissRequest = { if (!busy) Updater.later(context) },
+        // Tapping outside only closes it: the next check offers it again. "Later" puts it off for a day.
+        onDismissRequest = { if (!busy) Updater.hide() },
         title = { Text("Tarane ${update.version} is out") },
         text = {
             Column {
