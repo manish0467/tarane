@@ -100,6 +100,8 @@ internal class ListeningSession(
                 durationMs = duration,
                 playedAt = (current.startedAt ?: System.currentTimeMillis() / 1000) * 1000,
                 listenedMs = current.playedMs,
+                jamId = JamControls.status.value.logId,
+                addedBy = JamControls.addedBy(current.item.videoId),
             )
             scope.launch { quietly("Play log") { music.plays.record(row) } }
         }

@@ -41,10 +41,9 @@ import org.ytm.app.core.load
 import org.ytm.app.core.visibleSongIndices
 import uniffi.ytm_ffi.Track
 
-/** Song lists from the account that aren't playlists: what you played, and what you uploaded. */
+/** Song lists from the account that aren't playlists: what it has played, on any device. */
 enum class TrackList(val title: String, val empty: String) {
-    HISTORY("History", "Songs you play will appear here."),
-    UPLOADS("Uploads", "Songs you upload to YouTube Music will appear here."),
+    HISTORY("YouTube Music history", "Songs your account plays will appear here."),
 }
 
 private class TrackListViewModel(private val music: MusicRepository, private val list: TrackList) : ViewModel() {
@@ -58,7 +57,6 @@ private class TrackListViewModel(private val music: MusicRepository, private val
             state.value = load {
                 when (list) {
                     TrackList.HISTORY -> music.client().history()
-                    TrackList.UPLOADS -> music.client().uploads()
                 }
             }
         }

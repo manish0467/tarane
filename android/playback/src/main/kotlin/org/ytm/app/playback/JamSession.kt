@@ -10,6 +10,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.ytm.app.core.JamMemberRow
+import org.ytm.app.core.JamRow
 import org.ytm.app.core.MusicRepository
 import uniffi.ytm_ffi.*
 import kotlin.math.abs
@@ -19,6 +21,8 @@ data class JamStatus(
     val you: String = "", val hostId: String = "", val members: List<JamMember> = emptyList(),
     val control: Boolean = false, val queue: Boolean = true, val reconnecting: Boolean = false,
     val message: String? = null,
+    /** This Jam's entry in the phone's play log ([org.ytm.app.core.JamRow.id]), while in a room. */
+    val logId: String? = null,
 ) {
     val guest get() = code != null && !host
 }
@@ -33,6 +37,9 @@ object JamControls {
     fun leave() = session?.leave()
     fun permissions(control: Boolean, queue: Boolean) = session?.permissions(control, queue)
     fun request(action: JamAction) = session?.request(action)
+
+    /** Who put [videoId] in the Jam's queue, if a guest did. */
+    internal fun addedBy(videoId: String): String? = session?.addedBy(videoId)
 }
 
 internal class JamSession(
@@ -54,6 +61,10 @@ internal class JamSession(
     private var sentIndex = -1
     private var owner = mutableMapOf<String, String>()
     private var by = mutableMapOf<String, String>()
+    /** Who is in the room as the play log has it: member id to name. */
+    private val present = mutableMapOf<String, String>()
+
+    fun addedBy(videoId: String): String? = if (status.code != null) by[videoId] else null
 
     fun open(input: String?, name: String) {
         if (room != null) return
@@ -71,7 +82,10 @@ internal class JamSession(
                 val display = name.trim().take(32).ifEmpty { "Guest" }
                 val handle = if (input == null) client.hostJam(display, events) else client.joinJam(input, display, events)
                 room = handle
-                show(JamStatus(handle.code(), handle.shareLink(), host = input == null))
+                val log = java.util.UUID.randomUUID().toString()
+                show(JamStatus(handle.code(), handle.shareLink(), host = input == null, logId = log))
+                val started = System.currentTimeMillis()
+                scope.launch { quietly("Jam log") { music.plays.jamStarted(JamRow(log, handle.code(), input == null, started, null)) } }
                 if (input != null) queue.followHost()
                 engine.playbackParameters = PlaybackParameters(1f, music.settings.current.pitch)
                 engine.pauseAtEnd(input != null)
@@ -87,6 +101,11 @@ internal class JamSession(
         room?.let { it.leave(end); it.destroy() }
         val active = room != null
         room = null
+        status.logId?.let { log ->
+            val at = System.currentTimeMillis()
+            scope.launch { quietly("Jam log") { music.plays.jamEnded(log, at) } }
+        }
+        present.clear()
         by.clear()
         owner.clear()
         last = null
@@ -128,11 +147,13 @@ internal class JamSession(
             is JamUpdate.Welcome -> {
                 show(status.copy(host = event.host == event.you, you = event.you, hostId = event.host,
                     members = event.members, control = event.control, queue = event.queue, reconnecting = false, message = null))
+                logMembers(event.members)
                 roleChanged()
             }
             is JamUpdate.Members -> {
                 val wasHost = status.host
                 show(status.copy(hostId = event.host, members = event.members, host = event.host == status.you))
+                logMembers(event.members)
                 if (wasHost != status.host) roleChanged()
             }
             is JamUpdate.Permissions -> show(status.copy(control = event.control, queue = event.queue))
@@ -148,6 +169,24 @@ internal class JamSession(
             JamUpdate.Reconnecting -> {
                 heartbeat?.cancel()
                 show(status.copy(reconnecting = true))
+            }
+        }
+    }
+
+    /** Notes in the play log who came and who went since the last list of members. */
+    private fun logMembers(members: List<JamMember>) {
+        val log = status.logId ?: return
+        val now = System.currentTimeMillis()
+        val came = members.filter { it.id !in present }
+        val went = present.keys - members.map { it.id }.toSet()
+        went.forEach(present::remove)
+        came.forEach { present[it.id] = it.name }
+        if (came.isEmpty() && went.isEmpty()) return
+        val you = status.you
+        scope.launch {
+            quietly("Jam log") {
+                went.forEach { music.plays.memberLeft(log, it, now) }
+                came.forEach { music.plays.memberJoined(JamMemberRow(jamId = log, memberId = it.id, name = it.name, you = it.id == you, joinedAt = now, leftAt = null)) }
             }
         }
     }

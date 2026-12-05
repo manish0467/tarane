@@ -1,6 +1,28 @@
 package org.ytm.app
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -147,6 +169,8 @@ internal class CoverLayer {
     var miniSwipe by mutableStateOf({ 0f })
     /** How far something covers the cover (full-screen lyrics), 0..1. */
     var veil by mutableStateOf({ 0f })
+    /** The last double-tap jump on Now Playing's cover, shown on that half of it for a moment. */
+    var seekHint by mutableStateOf<SeekHint?>(null)
 
     /** Now Playing has gone: forget what it was doing to the cover. */
     fun reset() {
@@ -154,6 +178,39 @@ internal class CoverLayer {
         pausedScale = { 1f }
         swipe = { 0f }
         veil = { 0f }
+        seekHint = null
+    }
+}
+
+/** A double-tap jump: which way, how far in all (taps in a row add up), and when, to restart the fade. */
+internal data class SeekHint(val forward: Boolean, val seconds: Int, val at: Long)
+
+/** The jump's arrows and seconds over the half of the cover that was tapped, fading out. */
+@Composable
+private fun SeekHintOverlay(layer: CoverLayer) {
+    val hint = layer.seekHint ?: return
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(hint) {
+        shown.snapTo(1f)
+        delay(650)
+        shown.animateTo(0f, tween(260))
+        if (layer.seekHint == hint) layer.seekHint = null
+    }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
+        Box(
+            Modifier.fillMaxHeight().fillMaxWidth(0.5f).align(if (hint.forward) Alignment.CenterEnd else Alignment.CenterStart)
+                .background(Brush.horizontalGradient(
+                    if (hint.forward) listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f))
+                    else listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(if (hint.forward) Icons.Filled.FastForward else Icons.Filled.FastRewind, null,
+                    Modifier.size(40.dp), tint = Color.White)
+                Text((if (hint.forward) "+" else "−") + "${hint.seconds} s", color = Color.White,
+                    style = MaterialTheme.typography.titleMedium)
+            }
+        }
     }
 }
 
@@ -179,8 +236,7 @@ internal fun Modifier.coverSlot(layer: CoverLayer, slot: CoverSlot): Modifier = 
  */
 @Composable
 internal fun SharedCover(song: MediaItem, layer: CoverLayer, sheet: PlayerSheet) {
-    Cover(
-        song,
+    Box(
         Modifier
             .layout { measurable, constraints ->
                 // Now Playing's size once known, so the image is decoded at the size it's seen largest.
@@ -220,6 +276,8 @@ internal fun SharedCover(song: MediaItem, layer: CoverLayer, sheet: PlayerSheet)
                 clip = true
                 shadowElevation = PlayerMotion.FULL_SHADOW.toPx() * big
             },
-        RectangleShape,
-    )
+    ) {
+        Cover(song, Modifier.fillMaxSize(), RectangleShape)
+        SeekHintOverlay(layer)
+    }
 }

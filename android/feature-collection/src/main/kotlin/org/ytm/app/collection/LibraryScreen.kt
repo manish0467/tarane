@@ -35,7 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
@@ -95,7 +95,8 @@ fun LibraryScreen(
     onTarget: (Target) -> Unit,
     openDownloads: () -> Unit,
     openTransfer: () -> Unit,
-    openList: (TrackList) -> Unit = {},
+    openHistory: () -> Unit = {},
+    openJamStats: () -> Unit = {},
     headerAction: (@Composable () -> Unit)? = null,
 ) {
     val model = viewModel { LibraryViewModel(music) }
@@ -127,8 +128,8 @@ fun LibraryScreen(
                     ShortcutTile("Replay", Icons.Filled.Insights, 150f, Modifier.weight(1f), openDownloads)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ShortcutTile("History", Icons.Filled.History, 30f, Modifier.weight(1f)) { openList(TrackList.HISTORY) }
-                    ShortcutTile("Uploads", Icons.Filled.CloudUpload, 195f, Modifier.weight(1f)) { openList(TrackList.UPLOADS) }
+                    ShortcutTile("History", Icons.Filled.History, 30f, Modifier.weight(1f), openHistory)
+                    ShortcutTile("Jam stats", Icons.Filled.Groups, 195f, Modifier.weight(1f), openJamStats)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ShortcutTile("Spotify", Icons.Filled.SwapHoriz, 135f, Modifier.weight(1f), openTransfer)
