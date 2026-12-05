@@ -1,0 +1,6 @@
+• Download a song you've played and it's saved at once, even offline.
+• The next songs in your queue are saved as you listen, so skipping works offline.
+• Likes and playlist changes made offline sync when you're back.
+• Pause and resume downloads.
+• Offline mix page: sort, filter by artist, shuffle.
+• Covers stay with downloads, slow connections stream at standard quality, and songs YouTube Music removed are marked.
