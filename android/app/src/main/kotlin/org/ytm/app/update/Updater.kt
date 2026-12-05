@@ -80,12 +80,20 @@ internal object Updater {
     /**
      * Each time Tarane opens or comes back to the screen, if automatic checks are on: asks GitHub when
      * its last answer is over [RECHECK_MS] old. Nothing happens while an update is being downloaded or
-     * installed.
+     * installed. An update already found and closed with a tap outside is offered again.
      */
     fun checkIfDue(context: Context) {
         val app = context.applicationContext
         if (!supported(app) || !automatic(app) || job?.isActive == true) return
         if (mutableState.value.let { it is UpdateState.Downloading || it is UpdateState.Installing || it is UpdateState.NeedsPermission }) return
+        (mutableState.value as? UpdateState.Available)?.update?.let { found ->
+            val prefs = prefs(app)
+            if (mayOffer(found.version, prefs.getString("skipped", null), prefs.getString("snoozed", null),
+                    prefs.getLong("snoozed_at", 0), System.currentTimeMillis())) {
+                mutableDialog.value = true
+                return
+            }
+        }
         if (!checkDue(prefs(app).getLong("last_check", 0), System.currentTimeMillis())) return
         check(app, manual = false)
     }
@@ -128,6 +136,13 @@ internal object Updater {
     /** Shows the dialog again for the update already found. */
     fun showDialog() {
         if (mutableState.value.update != null) mutableDialog.value = true
+    }
+
+    /** Closes the dialog without putting the update off; the next automatic check offers it again. */
+    fun hide() {
+        val state = mutableState.value
+        if (state is UpdateState.Downloading || state is UpdateState.Installing) return
+        mutableDialog.value = false
     }
 
     /** "Later": hides the dialog, and the automatic check offers this version again in a day. */

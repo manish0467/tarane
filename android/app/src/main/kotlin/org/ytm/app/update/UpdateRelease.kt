@@ -71,7 +71,7 @@ internal fun parseRelease(json: JSONObject): Release {
 internal const val SUMS = "SHA256SUMS.txt"
 
 /** How long a check that got GitHub's answer counts: the app asks again when it opens or comes back after this. */
-internal const val RECHECK_MS = 6 * 60 * 60 * 1000L
+internal const val RECHECK_MS = 60 * 60 * 1000L
 
 /** How long "Later" holds an update back from the automatic check. */
 internal const val SNOOZE_MS = 24 * 60 * 60 * 1000L
