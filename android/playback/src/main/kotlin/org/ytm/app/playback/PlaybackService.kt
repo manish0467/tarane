@@ -299,12 +299,17 @@ private fun forwardIcon(seconds: Int) = when (seconds) {
 /**
  * Skip back and forward by seconds, beside previous and next in the notification and on
  * the lock screen (the secondary slots keep the main ones for changing songs).
+ *
+ * Android 13 and later draw the notification's buttons themselves, from the platform media
+ * session, and Media3 hands that session only the buttons that may go in the overflow slot:
+ * a button with only a secondary slot never reaches it. So each also allows the overflow,
+ * which is where the system puts its custom actions, after previous, play and next.
  */
 private fun skipButtons(back: Int, forward: Int) = listOf(
-    CommandButton.Builder(backIcon(back)).setSessionCommand(SKIP_BACK)
-        .setDisplayName("Back $back seconds").setSlots(CommandButton.SLOT_BACK_SECONDARY).build(),
-    CommandButton.Builder(forwardIcon(forward)).setSessionCommand(SKIP_FORWARD)
-        .setDisplayName("Forward $forward seconds").setSlots(CommandButton.SLOT_FORWARD_SECONDARY).build(),
+    CommandButton.Builder(backIcon(back)).setSessionCommand(SKIP_BACK).setDisplayName("Back $back seconds")
+        .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW).build(),
+    CommandButton.Builder(forwardIcon(forward)).setSessionCommand(SKIP_FORWARD).setDisplayName("Forward $forward seconds")
+        .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW).build(),
 )
 
 /** Jumps [deltaMs] within the song, kept inside it; through the session's player so Jam rules hold. */

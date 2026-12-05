@@ -311,8 +311,17 @@ private fun App(
                         composable("on-phone") { OnPhoneScreen(music, model) { nav.popBackStack() } }
                         composable("smart-offline") { SmartOfflineScreen(music, model) { nav.popBackStack() } }
                         composable("replay") { ReplayScreen(music, model) { nav.popBackStack() } }
+                        composable("history") {
+                            HistoryScreen(music, model, openAccountHistory = { nav.navigate("tracks/${TrackList.HISTORY.name}") }) { nav.popBackStack() }
+                        }
+                        composable("jam-stats") { JamStatsScreen(music, model) { nav.popBackStack() } }
                         composable(Tab.HOME.route) {
-                            HomeScreen(music, ::target, openOfflineMix = { nav.navigate("on-phone") }) { AccountButton(music) { nav.navigate("settings") } }
+                            HomeScreen(music, ::target, openOfflineMix = { nav.navigate("on-phone") }) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    HistoryButton { nav.navigate("history") }
+                                    AccountButton(music) { nav.navigate("settings") }
+                                }
+                            }
                         }
                         composable(Tab.SEARCH.route) {
                             SearchScreen(music, ::target, { nav.navigate("recognize") }) { destination ->
@@ -343,8 +352,11 @@ private fun App(
                         }
                         composable(Tab.LIBRARY.route) {
                             LibraryScreen(music, ::target, { nav.navigate("replay") }, { nav.navigate("spotify-transfer") },
-                                { list -> nav.navigate("tracks/${list.name}") }) {
-                                AccountButton(music) { nav.navigate("settings") }
+                                openHistory = { nav.navigate("history") }, openJamStats = { nav.navigate("jam-stats") }) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    HistoryButton { nav.navigate("history") }
+                                    AccountButton(music) { nav.navigate("settings") }
+                                }
                             }
                         }
                         composable("recognize") { Inset { RecognizeScreen(music, model) { nav.popBackStack() } } }

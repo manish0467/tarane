@@ -65,6 +65,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -483,6 +484,21 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                                 },
                                 onDragCancel = { swipe = 0f },
                             ) { change, delta -> change.consume(); swipe += delta }
+                        }
+                        // Double-tap the right half to jump forward, the left half to jump back;
+                        // taps in quick succession add up, as on a video.
+                        .pointerInput(song.mediaId) {
+                            detectTapGestures(onDoubleTap = { at ->
+                                val forward = at.x > size.width / 2f
+                                val prefs = model.settings.current
+                                val seconds = if (forward) prefs.skipForwardSeconds else prefs.skipBackSeconds
+                                tick()
+                                model.skip(if (forward) seconds else -seconds)
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                val last = layer.seekHint
+                                val total = if (last != null && last.forward == forward && now - last.at < 1_200) last.seconds + seconds else seconds
+                                layer.seekHint = SeekHint(forward, total, now)
+                            })
                         },
                 )
                 // The line being sung, between the cover and the title; tap for all the lyrics.

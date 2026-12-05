@@ -187,7 +187,7 @@ private class SearchViewModel(private val music: MusicRepository, private val hi
         }
     }
 
-    /** Where to search: all of YouTube Music, or only your library or uploads. Searches again if there are results. */
+    /** Where to search: all of YouTube Music, or only your library. Searches again if there are results. */
     fun scope(scope: SearchScope) {
         if (scope == mutable.value.scope) return
         val searched = mutable.value.results != null
@@ -286,7 +286,7 @@ fun SearchScreen(
         }
         // Where to search, once you're searching.
         if (focused || state.query.isNotBlank() || state.results != null) item {
-            val scopes = listOf(SearchScope.EVERYWHERE to "All", SearchScope.LIBRARY to "Library", SearchScope.UPLOADS to "Uploads")
+            val scopes = listOf(SearchScope.EVERYWHERE to "All", SearchScope.LIBRARY to "Library")
             PillSegmentedControl(scopes.map { it.second }, scopes.indexOfFirst { it.first == state.scope },
                 Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, top = 12.dp)) { model.scope(scopes[it].first) }
         }
@@ -592,7 +592,7 @@ private fun SectionHeaderInline(title: String) {
 
 /** What a search of your library or uploads found: the songs, then the pages it can open. */
 private fun androidx.compose.foundation.lazy.LazyListScope.scopedResults(found: SearchResults, onTarget: (Target) -> Unit) {
-    val where = if (found.scope == SearchScope.LIBRARY) "your library" else "your uploads"
+    val where = "your library"
     if (found.tracks.isEmpty() && found.episodes.isEmpty() && found.scopedCards.isEmpty()) {
         item { MessageRow("Nothing in $where matches “${found.query}”.") }
         return

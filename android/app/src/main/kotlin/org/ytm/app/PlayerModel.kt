@@ -47,6 +47,8 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     val lyrics = lyricsState.asStateFlow()
 
     val settings = music.settings
+    /** The phone's play log, for what's played in the Jam so far. */
+    val plays = music.plays
     val equalizerBands = music.equalizerBands.asStateFlow()
     fun scrub(mediaId: String, active: Boolean) {
         if (active) music.scrubbingMediaId = mediaId
