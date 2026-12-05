@@ -117,6 +117,8 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
     val active = rows.filter { it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED }
     val failed = rows.filter { it.status == DownloadStatus.FAILED }
     val paused = rows.filter { it.status == DownloadStatus.PAUSED }
+    val gone = done.filter { it.unavailable }
+    var showGone by rememberSaveable { mutableStateOf(false) }
     val needle = find.trim()
     val shown = done.filter {
         needle.isEmpty() || it.title.contains(needle, true) || it.album?.contains(needle, true) == true ||
@@ -204,6 +206,35 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
                         IconButton(onClick = { change { music.downloads.remove(row.videoId) } }) {
                             Icon(Icons.Filled.Close, "Remove ${row.title}", tint = glass.inkDim)
                         }
+                    }
+                }
+            }
+        }
+        // Songs YouTube Music no longer has: still on the phone, yours to remove.
+        if (gone.isNotEmpty()) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp).clip(Shapes.card)
+                        .glassFill(Shapes.card).pressable { showGone = !showGone }
+                        .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.ErrorOutline, null, Modifier.size(20.dp), tint = FAILED)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("${gone.size} no longer on YouTube Music", style = MaterialTheme.typography.titleSmall, color = glass.ink)
+                        Text("Removed or no longer licensed. They still play here", style = MaterialTheme.typography.bodySmall,
+                            color = glass.inkDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton(onClick = { change { gone.forEach { music.downloads.remove(it.videoId) } } }) { Text("Remove") }
+                    Icon(if (showGone) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (showGone) "Hide" else "Show",
+                        Modifier.padding(end = 8.dp).size(22.dp), tint = glass.inkDim)
+                }
+            }
+            if (showGone) items(gone, key = { "g-" + it.videoId }) { row ->
+                DownloadRowView(row) {
+                    IconButton(onClick = { change { music.downloads.remove(row.videoId) } }) {
+                        Icon(Icons.Filled.Close, "Remove ${row.title}", tint = glass.inkDim)
                     }
                 }
             }
