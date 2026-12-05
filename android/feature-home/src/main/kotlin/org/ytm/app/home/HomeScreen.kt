@@ -34,6 +34,7 @@ import org.ytm.app.core.QuickPicksGrid
 import org.ytm.app.core.SkeletonRows
 import org.ytm.app.core.SkeletonShelf
 import org.ytm.app.core.grain
+import org.ytm.app.core.pressable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -130,7 +131,12 @@ private fun greeting(): String = when (java.time.LocalTime.now().hour) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction: (@Composable () -> Unit)? = null) {
+fun HomeScreen(
+    music: MusicRepository,
+    onTarget: (Target) -> Unit,
+    openOfflineMix: () -> Unit = {},
+    headerAction: (@Composable () -> Unit)? = null,
+) {
     val model = viewModel { HomeViewModel(music) }
     val hideExplicit = LocalHideExplicit.current
     val state by model.state.collectAsStateWithLifecycle()
@@ -184,7 +190,7 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction:
         LazyColumn(state = list, contentPadding = chromePadding()) {
             item { ScreenHeading(greeting(), action = headerAction) }
             if (offline && onPhone.isNotEmpty()) {
-                item { OfflineMixCard(onPhone, online) }
+                item { OfflineMixCard(onPhone, online, openOfflineMix) }
                 item { QuickPicksGrid("On this phone", onPhone.take(24)) }
             }
             when (val result = state.content) {
@@ -232,14 +238,14 @@ fun HomeScreen(music: MusicRepository, onTarget: (Target) -> Unit, headerAction:
  * one playlist to play or shuffle, with four of its covers.
  */
 @Composable
-private fun OfflineMixCard(songs: List<uniffi.ytm_ffi.Track>, online: Boolean) {
+private fun OfflineMixCard(songs: List<uniffi.ytm_ffi.Track>, online: Boolean, open: () -> Unit) {
     val glass = LocalGlass.current
     val actions = org.ytm.app.core.LocalSongActions.current
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 8.dp)
             .clip(org.ytm.app.core.Shapes.card)
             .background(Brush.linearGradient(listOf(glass.glow.copy(alpha = 0.32f), glass.glow.copy(alpha = 0.06f))))
-            .padding(16.dp),
+            .pressable(onClick = open).padding(16.dp),
     ) {
         androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
             // Four covers in a square, like a mix's artwork.

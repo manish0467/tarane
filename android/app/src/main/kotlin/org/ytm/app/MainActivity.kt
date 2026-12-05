@@ -309,7 +309,9 @@ private fun App(
                         composable("on-phone") { OnPhoneScreen(music, model) { nav.popBackStack() } }
                         composable("smart-offline") { SmartOfflineScreen(music, model) { nav.popBackStack() } }
                         composable("replay") { ReplayScreen(music, model) { nav.popBackStack() } }
-                        composable(Tab.HOME.route) { HomeScreen(music, ::target) { AccountButton(music) { nav.navigate("settings") } } }
+                        composable(Tab.HOME.route) {
+                            HomeScreen(music, ::target, openOfflineMix = { nav.navigate("on-phone") }) { AccountButton(music) { nav.navigate("settings") } }
+                        }
                         composable(Tab.SEARCH.route) {
                             SearchScreen(music, ::target, { nav.navigate("recognize") }) { destination ->
                                 nav.navigate(when (destination) {
