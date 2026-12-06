@@ -17,7 +17,7 @@ about what you play or search is sent.
 ## Features
 
 - Home, search, artists, albums, playlists and charts, from YouTube Music itself.
-- Sign in with Google to get your library, likes and playlists.
+- Sign in with Google to get your library, likes and playlists. Reorder or sort your own playlists.
 - Soundtracks: search a show or film for its official soundtrack albums and playlists of its songs.
 - Background playback, a queue, and synced lyrics that fill in word by word (karaoke) when the source times its words.
   Hold a word in the lyrics to see what it means.
@@ -31,6 +31,7 @@ about what you play or search is sent.
   Jam stats show who you listen with most and for how long, and History keeps what each Jam played.
 - Recognize the song playing around you, skip the non-music parts of music videos (SponsorBlock), and scrobble to Last.fm or ListenBrainz.
 - Bring playlists over from Spotify.
+- Android Auto: browse Home, your Library and Downloads in the car, search, or ask for a song by voice.
 
 ## Install
 

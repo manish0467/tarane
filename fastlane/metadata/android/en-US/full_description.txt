@@ -3,7 +3,7 @@ Tarane plays YouTube Music on Android, with a Kotlin and Jetpack Compose interfa
 <b>Features</b>
 <ul>
 <li>Home, search, artists, albums, playlists and charts, from YouTube Music itself.</li>
-<li>Sign in with Google to get your library, likes and playlists.</li>
+<li>Sign in with Google to get your library, likes and playlists. Reorder or sort your own playlists.</li>
 <li><b>Soundtracks:</b> search a show or film for its official soundtrack albums and playlists of its songs.</li>
 <li>Background playback, a queue, and synced lyrics that fill in word by word as they're sung. Hold a word to see what it means.</li>
 <li><b>Offline:</b> downloads, kept together as one Offline playlist, a mix of what you play most kept up to date on Wi-Fi, and a song cache that keeps what you play. Pages you've opened open without a connection, Home offers a mix of everything on the phone, and Search finds those songs. The next songs in your queue are saved as you listen, and likes and playlist changes made offline sync later.</li>
@@ -12,6 +12,7 @@ Tarane plays YouTube Music on Android, with a Kotlin and Jetpack Compose interfa
 <li><b>Listen together:</b> start a room, share the link, and everyone hears the same song at the same moment. Jam stats show who you listen with most and for how long.</li>
 <li>Recognize the song playing around you, skip the non-music parts of music videos (SponsorBlock), and scrobble to Last.fm or ListenBrainz.</li>
 <li>Bring playlists over from Spotify.</li>
+<li><b>Android Auto:</b> browse Home, your Library and Downloads in the car, search, or ask for a song by voice.</li>
 </ul>
 
 <b>Privacy</b>
