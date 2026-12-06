@@ -105,6 +105,12 @@ import org.ytm.app.core.load
 import uniffi.ytm_ffi.Card
 import uniffi.ytm_ffi.Collection
 import uniffi.ytm_ffi.PlaylistCursor
+import uniffi.ytm_ffi.PlaylistSort
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.HorizontalDivider
 import uniffi.ytm_ffi.Target
 import uniffi.ytm_ffi.Thumb
 import uniffi.ytm_ffi.Track
@@ -128,13 +134,22 @@ private data class Details(
     val channelId: String? = null,
     val subscribed: Boolean = false,
     val subscribers: ULong? = null,
-)
+    /** Your own playlist's sort orders, as YouTube Music offers them; the one that's on is how it's listed. */
+    val sorts: List<PlaylistSort> = emptyList(),
+) {
+    /** A sorted playlist keeps its sort, so its order can only be set by hand under Manual ordering. */
+    val sortedByHand get() = sorts.none { it.on && !it.manual }
+}
 
 private data class CollectionState(
     val content: LoadState<Details> = LoadState.Loading,
     val hasMore: Boolean = false,
     val paging: Boolean = false,
     val pageError: String? = null,
+    /** Edit order: the whole playlist is loaded and every song has a handle to drag. */
+    val editing: Boolean = false,
+    /** Loading the rest of the playlist before Edit order opens. */
+    val preparing: Boolean = false,
 )
 
 private class CollectionViewModel(
@@ -146,6 +161,11 @@ private class CollectionViewModel(
     val state = mutable.asStateFlow()
     private var request: Job? = null
     private var cursor: PlaylistCursor? = null
+    /** The sort tokens the page shows; they're the bridge's objects, so they're released when replaced. */
+    private var sorts: List<PlaylistSort> = emptyList()
+    /** Moves are saved one at a time, in the order they were made, as each is relative to its neighbour. */
+    private val saving = Mutex()
+    private var moved = false
 
     init {
         viewModelScope.launch { music.libraryRevision.collect { refresh() } }
@@ -184,8 +204,114 @@ private class CollectionViewModel(
                     }
                 }
             }
+            (content as? LoadState.Ready)?.value?.let { holdSorts(it.sorts) }
             mutable.value = CollectionState(content = content, hasMore = cursor != null)
         }
+    }
+
+    /**
+     * Opens Edit order: switches a sorted playlist to Manual ordering, then loads all of it, so
+     * a song can be dropped anywhere and the song after it is known.
+     */
+    fun startEditing() {
+        val state = mutable.value
+        val details = (state.content as? LoadState.Ready)?.value ?: return
+        if (state.editing || state.preparing || !details.editable) return
+        request?.cancel()
+        mutable.value = state.copy(preparing = true, paging = false, pageError = null)
+        request = viewModelScope.launch {
+            val result = load {
+                val client = music.client()
+                if (!details.sortedByHand) details.sorts.firstOrNull { it.manual }?.let { client.sortPlaylist(id, it.token) }
+                val page = client.playlist(id)
+                var next = page.continuation
+                var all = page.collection.details()
+                try {
+                    while (next != null) {
+                        val more = client.playlistMore(next)
+                        next.destroy()
+                        next = more.continuation
+                        all = all.copy(tracks = all.tracks + more.entries.map { it.track },
+                            setIds = all.setIds + more.entries.map { it.setVideoId })
+                    }
+                } finally {
+                    next?.destroy()
+                }
+                all
+            }
+            when (result) {
+                is LoadState.Ready -> {
+                    replaceCursor(null)
+                    holdSorts(result.value.sorts)
+                    moved = false
+                    mutable.value = CollectionState(content = result, editing = true)
+                }
+                is LoadState.Failed -> {
+                    mutable.value = mutable.value.copy(preparing = false)
+                    messages.tryEmit(result.message)
+                }
+                LoadState.Loading -> Unit
+            }
+        }
+    }
+
+    /** Moves a song on the page while it's dragged; [saveMove] sends it once it's dropped. */
+    fun moveLocally(from: Int, to: Int) {
+        val state = mutable.value
+        val details = (state.content as? LoadState.Ready)?.value ?: return
+        if (!state.editing || from !in details.tracks.indices || to !in details.tracks.indices || from == to) return
+        mutable.value = state.copy(content = LoadState.Ready(details.copy(
+            tracks = details.tracks.moved(from, to), setIds = details.setIds.moved(from, to))))
+    }
+
+    /** Saves where the song [setId] now is: YouTube Music puts it before the song that follows it. */
+    fun saveMove(setId: String) {
+        val details = (mutable.value.content as? LoadState.Ready)?.value ?: return
+        val at = details.setIds.indexOf(setId)
+        if (at < 0) return
+        val before = if (at + 1 < details.setIds.size) details.setIds[at + 1] ?: return else null
+        moved = true
+        viewModelScope.launch {
+            saving.withLock {
+                val result = load { music.client().moveInPlaylist(id, setId, before) }
+                if (result is LoadState.Failed) {
+                    // The page no longer matches the playlist: show it as it is.
+                    messages.tryEmit(result.message)
+                    refresh()
+                }
+            }
+        }
+    }
+
+    /** Closes Edit order once every move is saved; other pages showing the playlist then reload. */
+    fun finishEditing() {
+        mutable.value = mutable.value.copy(editing = false)
+        viewModelScope.launch {
+            saving.withLock { }
+            if (moved) {
+                moved = false
+                messages.tryEmit("Order saved")
+                music.playlistsChanged()
+            }
+        }
+    }
+
+    /** Saves one of YouTube Music's sort orders to the playlist, then shows it in that order. */
+    fun sort(choice: PlaylistSort) {
+        if (choice.on) return
+        viewModelScope.launch {
+            when (val result = load { music.client().sortPlaylist(id, choice.token) }) {
+                is LoadState.Ready -> music.playlistsChanged()
+                is LoadState.Failed -> messages.tryEmit(result.message)
+                LoadState.Loading -> Unit
+            }
+        }
+    }
+
+    private fun holdSorts(next: List<PlaylistSort>) {
+        if (next === sorts) return
+        sorts.forEach { it.destroy() }
+        sorts = next
     }
 
     fun more() {
@@ -257,25 +383,26 @@ private class CollectionViewModel(
 
     override fun onCleared() {
         replaceCursor(null)
+        holdSorts(emptyList())
         super.onCleared()
     }
 }
 
-private fun Collection.details(): Details = try {
-    Details(
-        title = title,
-        subtitle = subtitle,
-        description = description,
-        thumbs = thumbs,
-        tracks = entries.map { it.track },
-        tracksTitle = "Tracks",
-        editable = owned,
-        setIds = entries.map { it.setVideoId },
-        saveId = saveId?.takeUnless { owned },
-    )
-} finally {
-    destroy()
-}
+/** The page's view of a collection. Its sorts hold the bridge's objects, which the view model releases. */
+private fun Collection.details(): Details = Details(
+    title = title,
+    subtitle = subtitle,
+    description = description,
+    thumbs = thumbs,
+    tracks = entries.map { it.track },
+    tracksTitle = "Tracks",
+    editable = owned,
+    setIds = entries.map { it.setVideoId },
+    saveId = saveId?.takeUnless { owned },
+    sorts = sorts,
+)
+
+private fun <T> List<T>.moved(from: Int, to: Int): List<T> = toMutableList().apply { add(to, removeAt(from)) }
 
 @Composable
 fun CollectionScreen(
@@ -330,7 +457,19 @@ fun CollectionScreen(
                             share(context, loaded.title, Links.of(shareTarget))
                         }
                         else ReleaseHeader(loaded, kind, page, tint, playlist, hasMore = state.hasMore,
-                            save = model::save) { share(context, loaded.title, Links.of(shareTarget)) }
+                            save = model::save,
+                            edit = EditOrder(state.editing, state.preparing, model::startEditing, model::finishEditing, model::sort),
+                        ) { share(context, loaded.title, Links.of(shareTarget)) }
+                    }
+                    if (state.editing) {
+                        // Every song, explicit ones too: hiding some would hide where the others land.
+                        val keys = loaded.setIds.mapIndexed { i, set -> set ?: "row-$i" }
+                        items(loaded.tracks.size, key = { keys[it] }) { index ->
+                            val setId = loaded.setIds[index]
+                            ReorderRow(loaded.tracks[index], index, loaded.tracks.lastIndex, movable = setId != null,
+                                move = model::moveLocally) { setId?.let(model::saveMove) }
+                        }
+                        return@LazyColumn
                     }
                     val listed = loaded.tracks.visibleSongIndices(hideExplicit)
                     // Long lists get a find box that narrows them by title or artist.
@@ -339,7 +478,7 @@ fun CollectionScreen(
                         val t = loaded.tracks[i]
                         t.title.contains(needle, ignoreCase = true) || t.artists.any { it.name.contains(needle, ignoreCase = true) }
                     }
-                    if (listed.size > 12) item {
+                    if (listed.size > 12 && !state.preparing) item {
                         androidx.compose.material3.TextField(
                             value = find,
                             onValueChange = { find = it },
@@ -379,7 +518,7 @@ fun CollectionScreen(
                     if (visible.isEmpty() && loaded.groups.all { it.second.isEmpty() } && !state.hasMore) {
                         item { MessageRow("No tracks or collections to show.") }
                     }
-                    if (state.paging) item { SkeletonRows(3) }
+                    if (state.paging || state.preparing) item { SkeletonRows(3) }
                     else if (state.pageError != null) item { MessageRow(state.pageError.orEmpty(), model::more) }
                 }
             }
@@ -409,6 +548,7 @@ private fun ReleaseHeader(
     playlist: String?,
     hasMore: Boolean,
     save: (Boolean) -> Unit,
+    edit: EditOrder,
     shareIt: () -> Unit,
 ) {
     val actions = LocalSongActions.current
@@ -433,7 +573,11 @@ private fun ReleaseHeader(
                     modifier = Modifier.padding(top = 4.dp))
             }
             val playable = details.tracks.filterIndexed { i, _ -> i in details.tracks.visibleSongIndices(hideExplicit) }
-            if (details.tracks.isNotEmpty() || hasMore) {
+            if (edit.editing) {
+                Text("Hold ☰ and drag a song to move it.", style = MaterialTheme.typography.bodyMedium,
+                    color = glass.inkDim, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 18.dp))
+                GlowButton("Done", Icons.Filled.Check, Modifier.padding(top = 12.dp), onClick = edit.finish)
+            } else if (details.tracks.isNotEmpty() || hasMore) {
                 // Play, then round buttons: four labelled buttons don't fit a phone, and pushed ⋯ (Share) off the edge.
                 Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlowButton("Play", Icons.Filled.PlayArrow, enabled = playable.isNotEmpty()) {
@@ -462,6 +606,22 @@ private fun ReleaseHeader(
                             }
                             DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Filled.Share, null) },
                                 onClick = { more = false; shareIt() })
+                            if (details.editable && (details.tracks.size > 1 || hasMore)) {
+                                DropdownMenuItem(text = { Text(if (edit.preparing) "Loading the playlist…" else "Edit order") },
+                                    leadingIcon = { Icon(Icons.Filled.SwapVert, null) }, enabled = !edit.preparing,
+                                    onClick = { more = false; edit.start() })
+                            }
+                            if (details.sorts.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text("Sort", style = MaterialTheme.typography.labelMedium, color = glass.inkFaint,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                details.sorts.forEach { choice ->
+                                    DropdownMenuItem(text = { Text(choice.name) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null) },
+                                        trailingIcon = { if (choice.on) Icon(Icons.Filled.Check, "In use") },
+                                        onClick = { more = false; edit.sort(choice) })
+                                }
+                            }
                         }
                     }
                 }

@@ -25,6 +25,11 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.CommandButton
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.SessionError
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.MoreExecutors
+import com.google.common.util.concurrent.SettableFuture
 import android.os.Bundle
 import com.google.common.util.concurrent.Futures
 import kotlinx.coroutines.*
@@ -223,6 +228,7 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         })
+        val auto = AutoLibrary(this, music)
         val callback = object : MediaLibrarySession.Callback {
             // The skip buttons are custom commands: allow them, and offer them from the start.
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
@@ -244,9 +250,55 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onAddMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo,
-                mediaItems: List<MediaItem>) = Futures.immediateFuture(mediaItems.map { item ->
-                item.buildUpon().setUri("ytm://song/${item.videoId}").build()
-            })
+                mediaItems: List<MediaItem>): ListenableFuture<List<MediaItem>> {
+                if (mediaItems.none { it.mediaId.startsWith(AutoLibrary.SONG) }) return Futures.immediateFuture(mediaItems.map { item ->
+                    item.buildUpon().setUri("ytm://song/${item.videoId}").build()
+                })
+                // Songs the car added to the queue: each becomes the song itself.
+                return scope.listenable {
+                    mediaItems.mapNotNull { item ->
+                        if (!item.mediaId.startsWith(AutoLibrary.SONG)) item.buildUpon().setUri("ytm://song/${item.videoId}").build()
+                        else auto.queueFor(item.mediaId)?.let { (items, start) -> items[start] }
+                    }
+                }
+            }
+
+            // Android Auto: a song picked from a list plays with the rest of the list; a spoken
+            // request ("play … on Tarane") plays what a search finds.
+            override fun onSetMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo,
+                mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                val single = mediaItems.singleOrNull()
+                val query = single?.requestMetadata?.searchQuery?.takeIf { single.mediaId.isEmpty() }
+                if (single == null || (query == null && !single.mediaId.startsWith(AutoLibrary.SONG))) {
+                    return super.onSetMediaItems(session, controller, mediaItems, startIndex, startPositionMs)
+                }
+                return scope.listenable {
+                    val (items, start) = (if (query != null) auto.voice(query) else auto.queueFor(single.mediaId))
+                        ?: throw IllegalStateException("Nothing to play")
+                    MediaSession.MediaItemsWithStartPosition(items, start, C.TIME_UNSET)
+                }
+            }
+
+            override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo,
+                params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
+                Futures.immediateFuture(LibraryResult.ofItem(auto.root(), LibraryParams.Builder().setExtras(auto.rootExtras()).build()))
+
+            override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String,
+                page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+                scope.browse { LibraryResult.ofItemList(auto.children(parentId).page(page, pageSize), params) }
+
+            override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String,
+                params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
+                scope.launch {
+                    val count = try { auto.search(query).size } catch (e: CancellationException) { throw e } catch (_: Exception) { 0 }
+                    session.notifySearchResultChanged(browser, query, count, params)
+                }
+                return Futures.immediateFuture(LibraryResult.ofVoid())
+            }
+
+            override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String,
+                page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+                scope.browse { LibraryResult.ofItemList(auto.search(query).page(page, pageSize), params) }
         }
         session = MediaLibrarySession.Builder(this, queue, callback).apply {
             packageManager.getLaunchIntentForPackage(packageName)?.let {
@@ -261,7 +313,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
-        session.takeIf { controllerInfo.uid == applicationInfo.uid || controllerInfo.isTrusted }
+        session.takeIf { controllerInfo.uid == applicationInfo.uid || controllerInfo.isTrusted || controllerInfo.packageName in CARS }
 
     override fun onDestroy() {
         liveLyrics.stop()
@@ -277,6 +329,41 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 }
+
+/** Android Auto on the phone, Android Automotive's media app, and the car's assistant. */
+private val CARS = setOf("com.google.android.projection.gearhead", "com.android.car.media", "com.google.android.carassistant")
+
+/** Runs [block] in this scope as a future for Media3; cancelling the future cancels the work. */
+private fun <T> CoroutineScope.listenable(block: suspend () -> T): ListenableFuture<T> {
+    val future = SettableFuture.create<T>()
+    val job = launch {
+        try {
+            future.set(block())
+        } catch (e: CancellationException) {
+            future.cancel(false)
+            throw e
+        } catch (e: Exception) {
+            future.setException(e)
+        }
+    }
+    future.addListener({ if (future.isCancelled) job.cancel() }, MoreExecutors.directExecutor())
+    return future
+}
+
+/** A browse answer for the car; a failure (no connection, no account) is an error it can show, not a crash. */
+private fun CoroutineScope.browse(block: suspend () -> LibraryResult<ImmutableList<MediaItem>>) = listenable {
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        LibraryResult.ofError<ImmutableList<MediaItem>>(SessionError.ERROR_IO)
+    }
+}
+
+/** One page of a list, as the car asks for them. */
+private fun List<MediaItem>.page(page: Int, size: Int): ImmutableList<MediaItem> =
+    ImmutableList.copyOf(if (size <= 0 || size == Int.MAX_VALUE) this else drop(page * size).take(size))
 
 private val SKIP_BACK = SessionCommand("org.ytm.app.SKIP_BACK", Bundle.EMPTY)
 private val SKIP_FORWARD = SessionCommand("org.ytm.app.SKIP_FORWARD", Bundle.EMPTY)
