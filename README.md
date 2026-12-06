@@ -20,7 +20,8 @@ about what you play or search is sent.
 - Sign in with Google to get your library, likes and playlists.
 - Soundtracks: search a show or film for its official soundtrack albums and playlists of its songs.
 - Background playback, a queue, and synced lyrics that fill in word by word (karaoke) when the source times its words.
-- Offline: downloads, Smart Offline's mix of what you play most, and a song cache that keeps what you play
+  Hold a word in the lyrics to see what it means.
+- Offline: downloads, kept together as one Offline playlist, Smart Offline's mix of what you play most, and a song cache that keeps what you play
   (Settings › Song cache). Pages you've opened open without a connection, with songs that aren't on the phone greyed out;
   Home offers an offline mix of everything on the phone, and Search finds those songs. The next songs in the queue are
   saved as you listen, and likes and playlist changes made offline sync when you're back.
@@ -83,6 +84,7 @@ contributors, whose Rust core, translations and Android work it continues. Also:
 
 - Signed-in stream URLs are decoded with yt-dlp's [EJS](https://github.com/yt-dlp/ejs) solver running in QuickJS.
 - Synced lyrics come from [Better Lyrics](https://github.com/better-lyrics).
+- Word meanings come from [Wiktionary](https://www.wiktionary.org/) (CC BY-SA 4.0), through the [Free Dictionary API](https://freedictionaryapi.com/).
 - Song recognition uses code from [SongRec](https://github.com/marin-m/SongRec) (GPL-3.0).
 - The relay is built with [workers-rs](https://github.com/cloudflare/workers-rs) on Cloudflare Durable Objects.
 

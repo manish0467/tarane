@@ -1,0 +1,5 @@
+• Hold a word in the lyrics to see what it means. The song pauses, and plays again when you tap away.
+• Offline playlist: every downloaded song in one playlist, in Downloads and your Library.
+• Downloads run three at a time, and downloading a playlist again picks up songs that failed.
+• A playlist's menu (with Share) fits the screen again.
+• Browse tiles no longer cut off their names.
