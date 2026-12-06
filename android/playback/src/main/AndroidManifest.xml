@@ -9,8 +9,14 @@
         <service android:name=".PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaLibraryService" />
+                <!-- Android Auto finds media apps by the older browser service. -->
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <!-- Covers for Android Auto, which reads pictures only through a content URI. -->
+        <provider android:name=".ArtworkProvider" android:authorities="${applicationId}.artwork" android:exported="true" />
+        <!-- Tarane is a media app in Android Auto. -->
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <receiver android:name=".NowPlayingWidget" android:exported="true" android:label="@string/widget_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
