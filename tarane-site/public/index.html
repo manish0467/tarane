@@ -5,107 +5,179 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tarane: a free music player for Android</title>
   <meta name="description" content="Tarane is a free, open-source music player for Android with synced lyrics, offline downloads and rooms where friends hear the same song at once.">
-  <meta name="theme-color" content="#1E1030">
+  <meta name="theme-color" content="#0B0A1A">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icon-180.png">
   <meta property="og:title" content="Tarane">
   <meta property="og:description" content="A free music player for Android. Play it, sing along, pass it on.">
   <meta property="og:image" content="/og.png">
   <meta property="og:type" content="website">
-  <link rel="preload" href="/fonts/inter_extrabold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/inter_semibold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/shots/player.webp" as="image">
   <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
+<body class="home">
   <a class="skip" href="#main">Skip to content</a>
 
   <header class="bar">
     <a class="brand" href="/" aria-label="Tarane home">
-      <img src="/icon.svg" alt="" width="36" height="36">
+      <img src="/icon.svg" alt="" width="32" height="32">
       <span>Tarane</span>
     </a>
-    <a class="bar-link" href="#install">Download</a>
+    <nav class="pill-nav" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#together">Jam</a>
+      <a href="#faq">Questions</a>
+      <a class="pill-cta" href="#install">Download</a>
+    </nav>
   </header>
 
   <main id="main">
+    <!-- Hero: a dusk sky over hills, the app rising over the horizon. -->
     <section class="hero" aria-labelledby="hero-title">
-      <h1 id="hero-title" class="sung">
-        <span>Play it,</span> <span>sing along,</span> <span>pass it on.</span>
-      </h1>
-      <p class="lede">A free music player for Android. It plays YouTube Music's catalogue with lyrics that keep time,
-        downloads for when you're offline, and rooms where friends hear the same song at once.</p>
-      <div class="actions">
-        <a class="button" id="download" href="/download">Download APK</a>
-        <span class="file"><span id="file">Android 8.0 or newer</span>
-          <a id="notes" href="#new" hidden>What's new</a></span>
-      </div>
-
-      <div class="melody" aria-hidden="false">
-        <svg viewBox="0 0 1200 160" preserveAspectRatio="none" role="presentation" focusable="false">
-          <defs>
-            <linearGradient id="line" x1="0" x2="1">
-              <stop offset="0" stop-color="#FFB347"/>
-              <stop offset="1" stop-color="#FF5C8A"/>
-            </linearGradient>
-          </defs>
-          <path class="wave" d="M0 92 C 100 40, 200 40, 300 92 S 500 144, 600 92 S 800 40, 900 92 S 1100 144, 1200 92"/>
+      <div class="sky" aria-hidden="true">
+        <div class="sun"></div>
+        <svg class="hills" viewBox="0 0 1440 420" preserveAspectRatio="none" focusable="false">
+          <path class="h1" d="M0 250 C 160 190, 300 170, 430 210 S 700 150, 860 190 S 1150 120, 1300 170 L 1440 160 V420 H0Z"/>
+          <path class="h2" d="M0 300 C 200 250, 340 270, 520 240 S 820 290, 1000 250 S 1300 230, 1440 270 V420 H0Z"/>
+          <path class="h3" d="M0 350 C 240 320, 420 340, 640 320 S 1040 350, 1240 330 L 1440 340 V420 H0Z"/>
         </svg>
-        <p class="now" id="now" hidden>
-          <span class="dot" aria-hidden="true"></span>
-          <span id="now-text"></span>
-        </p>
+        <div class="mist"></div>
+        <div class="dots"></div>
+      </div>
+
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="tag">Free</span> Open source · No ads<span class="long"> · No account of its own</span></p>
+        <h1 id="hero-title">
+          <span class="sung">Play it, sing along,</span>
+          <span class="dim">pass it on.</span>
+        </h1>
+        <p class="lede">A music player for Android with YouTube Music's catalogue, lyrics that keep time,
+          downloads for when you're offline, and rooms where friends hear the same song at once.</p>
+        <div class="actions">
+          <a class="cta" id="download" href="/download"><span>Download APK</span><span class="cta-arrow" aria-hidden="true">↓</span></a>
+          <span class="file"><span id="file">Android 8.0 or newer</span>
+            <a id="notes" href="#new" hidden>What's new</a></span>
+        </div>
+        <p class="now" id="now" hidden><span class="dot" aria-hidden="true"></span><span id="now-text"></span></p>
+      </div>
+
+      <ul class="works-with" aria-label="Works with">
+        <li>YouTube Music</li><li>Last.fm</li><li>ListenBrainz</li><li>SponsorBlock</li><li>Spotify import</li>
+      </ul>
+
+      <div class="phones">
+        <figure class="phone side left"><img src="/shots/home.webp" width="720" height="1490" alt="Tarane's Home screen: song mixes and Listen again"></figure>
+        <figure class="phone center"><img src="/shots/player.webp" width="720" height="1510" alt="The player: album art, the lyric line being sung, and Lyrics, Queue and Jam buttons"></figure>
+        <figure class="phone side right"><img src="/shots/library.webp" width="720" height="1490" alt="The Library: liked songs, replay, history, uploads and playlists"></figure>
       </div>
     </section>
 
-    <section class="does" aria-labelledby="does-title">
-      <h2 id="does-title">What it does</h2>
-      <dl>
-        <div>
-          <dt>Lyrics that keep time</dt>
-          <dd>Synced lyrics from several sources scroll with the song, and fill in word by word as they're sung when the source times its words.</dd>
-        </div>
-        <div>
-          <dt>Lyrics outside the app</dt>
-          <dd>While you're in another app, the line being sung shows in your phone's island and media controls, or in a small pill on top.</dd>
-        </div>
-        <div>
-          <dt>Offline</dt>
-          <dd>Download songs and whole mixes, on Wi-Fi only if you like. Songs you play stay on the phone too, and pages you've opened still open with no connection. Offline, Home plays a mix of everything on the phone and Search finds it; the next songs in your queue are saved as you listen.</dd>
-        </div>
-        <div>
-          <dt>Listen together</dt>
-          <dd>Open a room, share its link, and everyone in it hears the same song at the same moment.</dd>
-        </div>
-        <div>
-          <dt>Soundtracks</dt>
-          <dd>Search a show or film and find its official soundtrack albums and playlists of its songs.</dd>
-        </div>
-        <div>
-          <dt>Name that song</dt>
-          <dd>Hear something you like? Tarane listens for a few seconds, finds the song and opens it.</dd>
-        </div>
-        <div>
-          <dt>Trending elsewhere</dt>
-          <dd>Pick another country for home, charts and new releases, and hear what's big there.</dd>
-        </div>
-        <div>
-          <dt>Sound</dt>
-          <dd>An equalizer, volume normalization, skip silence and a sleep timer.</dd>
-        </div>
-        <div>
-          <dt>Just the music</dt>
-          <dd>SponsorBlock skips the talking and intros in music videos. Explicit songs can be hidden.</dd>
-        </div>
-        <div>
-          <dt>Your history</dt>
-          <dd>Scrobble to Last.fm or ListenBrainz, and bring your playlists over from Spotify.</dd>
-        </div>
-      </dl>
+    <!-- Lyrics: the second fold, centred like a statement. -->
+    <section class="statement" aria-labelledby="lyrics-title">
+      <h2 id="lyrics-title">Lyrics that keep time.<br><span class="dim">Words you can hold.</span></h2>
+      <p class="sub">Synced lyrics from several sources fill in word by word as they're sung.
+        Hold a word to see what it means; the song waits until you tap away.</p>
+      <div class="karaoke" aria-hidden="true">
+        <p class="past">I've been walking down this road</p>
+        <p class="line"><span>Hum</span> <span>it</span> <span>back</span> <span>to</span> <span>me</span> <span>slowly</span></p>
+        <p class="next">Every word lands right on time</p>
+        <div class="gloss"><b>slowly</b> <i>adverb</i><br>at a slow speed; without hurry.</div>
+      </div>
     </section>
 
-    <section class="together" aria-labelledby="together-title">
-      <h2 id="together-title">Listen together</h2>
-      <p>Start a room from the player and send the link, or its six-letter code, to a friend. The room only carries what's playing
-        and the queue; the music itself comes straight to each phone.</p>
+    <!-- Numbers that are true of the app, not vanity metrics. -->
+    <section class="stats" aria-label="Tarane in numbers">
+      <div><b>0<small>&nbsp;ads</small></b><span>No analytics either</span></div>
+      <div><b>10<small>-band</small></b><span>Equalizer with presets</span></div>
+      <div><b>3<small>×</small></b><span>Downloads at once</span></div>
+      <div><b>6<small>&nbsp;letters</small></b><span>All a room code needs</span></div>
+    </section>
+
+    <!-- Feature cards: dusk halftone panels with a piece of the app on each. -->
+    <section class="features" id="features" aria-labelledby="features-title">
+      <div class="features-head">
+        <h2 id="features-title">Everything a player should do,<br><span class="dim">and a few it usually doesn't.</span></h2>
+        <p>Home, search, artists, albums, playlists and charts straight from YouTube Music, with a Kotlin
+          interface over a Rust core. Sign in only if you want your own library.</p>
+      </div>
+
+      <div class="cards">
+        <article class="card">
+          <div class="art art-a"><img class="crop" src="/shots/library-tiles.webp" width="720" height="450" alt="" loading="lazy"></div>
+          <h3>Your library, brought along</h3>
+          <p>Likes, history, uploads and playlists, and your Spotify playlists brought over.</p>
+        </article>
+
+        <article class="card">
+          <div class="art art-b">
+            <div class="mock offline">
+              <p class="mock-title">Offline <span>142 songs</span></p>
+              <p class="row"><i class="meter done"></i>Downloaded</p>
+              <p class="row"><i class="meter go"></i>Downloading · 3 at a time</p>
+              <p class="row"><i class="meter wait"></i>Wi-Fi only</p>
+            </div>
+          </div>
+          <h3>Offline, properly</h3>
+          <p>Downloads gather in one Offline playlist. Pages you've opened still open, and Search finds what's on the phone.</p>
+        </article>
+
+        <article class="card">
+          <div class="art art-c"><img class="crop" src="/shots/mixes.webp" width="720" height="590" alt="" loading="lazy"></div>
+          <h3>Mixes that know you</h3>
+          <p>Song mixes, Listen again, charts and new releases, from any country you pick.</p>
+        </article>
+
+        <article class="card">
+          <div class="art art-c">
+            <div class="mock island"><span class="cam"></span><span>♪ Hum it back to me slowly</span></div>
+          </div>
+          <h3>Lyrics outside the app</h3>
+          <p>The line being sung shows in your phone's island and media controls, or a small pill on top.</p>
+        </article>
+
+        <article class="card">
+          <div class="art art-a">
+            <div class="mock eq" role="img" aria-label="Equalizer">
+              <span style="--h:.55"></span><span style="--h:.7"></span><span style="--h:.85"></span><span style="--h:.6"></span><span style="--h:.45"></span>
+              <span style="--h:.5"></span><span style="--h:.65"></span><span style="--h:.8"></span><span style="--h:.7"></span><span style="--h:.55"></span>
+            </div>
+          </div>
+          <h3>Sound, your way</h3>
+          <p>An equalizer, volume normalization, skip silence and a sleep timer.</p>
+        </article>
+
+        <article class="card">
+          <div class="art art-b">
+            <div class="mock listen"><span class="ring"></span><span class="ring r2"></span><span class="mic">♪</span><p>Listening…</p></div>
+          </div>
+          <h3>Name that song</h3>
+          <p>Tarane listens for a few seconds, finds the song playing around you and opens it.</p>
+        </article>
+      </div>
+
+      <ul class="more">
+        <li><b>Soundtracks</b> Search a show or film for its official soundtrack albums.</li>
+        <li><b>Just the music</b> SponsorBlock skips the talking in music videos; explicit songs can be hidden.</li>
+        <li><b>Your history</b> Scrobble to Last.fm or ListenBrainz.</li>
+        <li><b>On the home screen</b> A now-playing widget.</li>
+      </ul>
+    </section>
+
+    <!-- Listen together: two phones and the room between them. -->
+    <section class="together" id="together" aria-labelledby="together-title">
+      <h2 id="together-title">Listen together.<br><span class="dim">Same song, same second.</span></h2>
+      <p class="sub">Start a room from the player and send the link, or its six-letter code. The room only carries
+        what's playing and the queue; the music comes straight to each phone.</p>
+
+      <div class="flow" aria-hidden="true">
+        <div class="node"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></svg></div>
+        <div class="wire"><i></i></div>
+        <div class="hub"><img src="/icon.svg" alt="" width="64" height="64"><span class="code">K7QX4M</span></div>
+        <div class="wire rev"><i></i></div>
+        <div class="node"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></svg></div>
+      </div>
+
       <p class="live" id="live">Checking who's listening…</p>
     </section>
 
@@ -114,7 +186,7 @@
       <ul id="new-list"></ul>
     </section>
 
-    <section class="faq" aria-labelledby="faq-title">
+    <section class="faq" id="faq" aria-labelledby="faq-title">
       <h2 id="faq-title">Questions</h2>
       <dl>
         <div>
@@ -140,12 +212,13 @@
     </section>
 
     <section class="install" id="install" aria-labelledby="install-title">
-      <h2 id="install-title">Install</h2>
+      <div class="install-glow" aria-hidden="true"></div>
+      <h2 id="install-title">Install in a minute.</h2>
       <ol>
         <li>
           <h3>Download the APK</h3>
           <p>Use the button below on your phone. It works on Android 8.0 or newer.</p>
-          <a class="button" id="download-2" href="/download">Download APK</a>
+          <a class="cta" id="download-2" href="/download"><span>Download APK</span><span class="cta-arrow" aria-hidden="true">↓</span></a>
         </li>
         <li>
           <h3>Open it</h3>
@@ -154,7 +227,7 @@
             Settings › About.</p>
         </li>
         <li>
-          <h3>Check it's really Tarane (optional)</h3>
+          <h3>Check it's really Tarane <span class="opt">optional</span></h3>
           <p>Every release is signed with the same key. Its SHA-256 certificate fingerprint is:</p>
           <p class="print"><code id="print">c3:f1:1e:13:70:0b:02:91:96:a3:88:d5:3d:c4:cc:ce:15:69:6b:95:34:7c:f3:e1:60:1e:f6:43:53:e9:98:71</code>
             <button type="button" class="copy" data-copy="print">Copy</button></p>
