@@ -34,14 +34,38 @@ class DownloadRepository internal constructor(
         if (dao.next() != null) schedule()
     }
 
-    suspend fun enqueue(tracks: List<Track>) {
+    /**
+     * What [enqueue] did with the songs it was given: [added] are on their way now (new, or
+     * queued again after failing or being paused), [downloading] were on their way already,
+     * and [downloaded] are on the phone.
+     */
+    data class Queued(val added: Int, val downloading: Int, val downloaded: Int)
+
+    suspend fun enqueue(tracks: List<Track>): Queued {
         val shared = settings.read().sharedDownloads
         val rows = tracks.filter { VIDEO_ID.matches(it.id) }.distinctBy { it.id }.map { DownloadRow.from(it, shared) }
-        if (rows.isEmpty()) return
+        if (rows.isEmpty()) return Queued(0, 0, 0)
+        var added = 0
+        var downloading = 0
+        var downloaded = 0
         state.withLock {
+            val existing = dao.all().associateBy { it.videoId }
             dao.insert(rows)
             // Downloading a song Smart Offline already keeps makes it yours: it stays.
             dao.keep(rows.map { it.videoId })
+            for (row in rows) {
+                val old = existing[row.videoId]
+                when (old?.status) {
+                    null -> added++
+                    DownloadStatus.DONE -> downloaded++
+                    DownloadStatus.QUEUED, DownloadStatus.RUNNING -> downloading++
+                    // Downloading a playlist again picks up the songs that failed or were paused.
+                    DownloadStatus.FAILED, DownloadStatus.PAUSED -> {
+                        dao.update(old.copy(status = DownloadStatus.QUEUED, error = null, completed = 0, total = null))
+                        added++
+                    }
+                }
+            }
         }
         // Songs you've played to the end are on the phone already: copied now, even offline.
         val cached = songs().wholeSongs()
@@ -53,6 +77,7 @@ class DownloadRepository internal constructor(
             if (!fromCache(row)) update(row) { it.copy(status = DownloadStatus.QUEUED) }
         }
         schedule()
+        return Queued(added, downloading, downloaded)
     }
 
     /**
@@ -271,8 +296,14 @@ class DownloadRepository internal constructor(
     }
 
     internal suspend fun claim(): DownloadRow? = state.withLock {
-        dao.next()?.copy(status = DownloadStatus.RUNNING)?.also { dao.update(it) }
+        dao.nextQueued()?.copy(status = DownloadStatus.RUNNING)?.also { dao.update(it) }
     }
+
+    /** Puts back in line what a stopped worker left running; only while no worker runs. */
+    internal suspend fun requeueStale() = state.withLock { dao.requeueRunning() }
+
+    /** Songs still to download: waiting or on their way. */
+    internal suspend fun pending(): Int = dao.pending()
 
     internal suspend fun active(row: DownloadRow): Boolean =
         dao.find(row.videoId)?.let { it.attempt == row.attempt && it.status == DownloadStatus.RUNNING } == true

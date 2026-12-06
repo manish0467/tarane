@@ -65,6 +65,17 @@ internal interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE status IN ('QUEUED', 'RUNNING') ORDER BY queuedAt, rowid LIMIT 1")
     suspend fun next(): DownloadRow?
 
+    /** The next download nobody is on yet (the worker's lanes each take one). */
+    @Query("SELECT * FROM downloads WHERE status = 'QUEUED' ORDER BY queuedAt, rowid LIMIT 1")
+    suspend fun nextQueued(): DownloadRow?
+
+    /** Downloads left running when the app was stopped go back in line. */
+    @Query("UPDATE downloads SET status = 'QUEUED' WHERE status = 'RUNNING'")
+    suspend fun requeueRunning()
+
+    @Query("SELECT COUNT(*) FROM downloads WHERE status IN ('QUEUED', 'RUNNING')")
+    suspend fun pending(): Int
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(rows: List<DownloadRow>)
 

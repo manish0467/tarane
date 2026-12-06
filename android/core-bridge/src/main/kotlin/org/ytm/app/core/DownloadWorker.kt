@@ -17,6 +17,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.withLock
 import uniffi.ytm_ffi.DownloadProgress
 import uniffi.ytm_ffi.YtmException
@@ -27,47 +28,96 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private val network = context.getSystemService(ConnectivityManager::class.java)
 
+    /** The songs on their way right now, by attempt, with how far each has got. */
+    private val running = MutableStateFlow<Map<String, Pair<DownloadRow, Progress>>>(emptyMap())
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         music.settings.read()
         downloads.worker.withLock {
-            while (true) {
-                val row = downloads.claim() ?: break
-                // The storage safety net: stop before the limit or a nearly full phone, and say why.
-                val noRoom = downloads.noRoom()
-                if (noRoom != null) {
-                    downloads.update(row) { it.copy(status = DownloadStatus.FAILED, error = noRoom) }
-                    continue
-                }
-                // Played to the end before: copied from the song cache, without the network.
-                if (downloads.fromCache(row)) continue
-                if (!allowed()) {
-                    waitForNetwork(row)
-                    return@withLock Result.retry()
-                }
-                try {
-                    notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
-                    setForeground(ForegroundInfo(NOTIFICATION, notification(row, Progress()),
-                        if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0))
-                    transfer(row)
-                } catch (e: CancellationException) {
-                    currentCoroutineContext().ensureActive()
-                    if (downloads.active(row)) {
-                        waitForNetwork(row)
-                        return@withLock Result.retry()
-                    }
-                } catch (e: Exception) {
-                    if (!allowed() || e is YtmException.Offline || e is YtmException.Timeout) {
-                        waitForNetwork(row)
-                        return@withLock Result.retry()
-                    }
-                    downloads.update(row) { it.copy(status = DownloadStatus.FAILED, error = e.readableMessage()) }
-                } finally {
-                    withContext(NonCancellable) { downloads.cleanCancelled(row) }
-                }
+            // Only one worker runs at a time, so anything marked running was cut short.
+            downloads.requeueStale()
+            notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
+            // A few songs at once: a playlist no longer crawls one song after another.
+            val retry = coroutineScope {
+                val display = launch { showProgress() }
+                val lanes = List(LANES) { async { lane() } }
+                val again = lanes.awaitAll().any { it }
+                display.cancel()
+                again
             }
+            if (retry) return@withLock Result.retry()
             // With a connection here, covers that couldn't be saved before.
             if (allowed()) downloads.saveMissingCovers()
             Result.success()
+        }
+    }
+
+    /** Set by a lane that lost the network: the others take no more songs. */
+    @Volatile private var waiting = false
+
+    /** Takes songs off the queue one after another until it's empty. True when the work should be retried later. */
+    private suspend fun lane(): Boolean {
+        while (!waiting) {
+            val row = downloads.claim() ?: return false
+            // The storage safety net: stop before the limit or a nearly full phone, and say why.
+            val noRoom = downloads.noRoom()
+            if (noRoom != null) {
+                downloads.update(row) { it.copy(status = DownloadStatus.FAILED, error = noRoom) }
+                continue
+            }
+            // Played to the end before: copied from the song cache, without the network.
+            if (downloads.fromCache(row)) continue
+            if (!allowed()) {
+                waitForNetwork(row)
+                waiting = true
+                return true
+            }
+            try {
+                running.update { it + (row.attempt to (row to Progress())) }
+                foreground()
+                transfer(row)
+            } catch (e: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                if (downloads.active(row)) {
+                    waitForNetwork(row)
+                    waiting = true
+                    return true
+                }
+            } catch (e: Exception) {
+                if (!allowed() || e is YtmException.Offline || e is YtmException.Timeout) {
+                    waitForNetwork(row)
+                    waiting = true
+                    return true
+                }
+                downloads.update(row) { it.copy(status = DownloadStatus.FAILED, error = e.readableMessage()) }
+            } finally {
+                running.update { it - row.attempt }
+                withContext(NonCancellable) { downloads.cleanCancelled(row) }
+            }
+        }
+        return true
+    }
+
+    private val foregroundLock = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var inForeground = false
+
+    private suspend fun foreground() = foregroundLock.withLock {
+        if (inForeground) return@withLock
+        setForeground(ForegroundInfo(NOTIFICATION, notification(running.value.values.toList(), downloads.pending()),
+            if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0))
+        inForeground = true
+    }
+
+    /** Keeps each song's row and the one notification up to date, a few times a second. */
+    private suspend fun showProgress() {
+        while (true) {
+            delay(400)
+            val now = running.value.values.toList()
+            if (now.isEmpty()) continue
+            for ((row, progress) in now) {
+                if (downloads.active(row)) downloads.update(row) { it.copy(completed = progress.done, total = progress.total, error = null) }
+            }
+            if (inForeground) notifications.notify(NOTIFICATION, notification(now, downloads.pending()))
         }
     }
 
@@ -83,14 +133,14 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     private suspend fun transfer(row: DownloadRow) = supervisorScope {
-        val progress = MutableStateFlow(Progress())
         val download = async {
             downloads.prepareStorage()
             val file = downloads.file(row)
             val loudness = if (file.isFile) row.loudness else {
                 music.client().downloadTrack(row.track(), file.absolutePath, object : DownloadProgress {
                     override fun progress(completed: ULong, total: ULong?) {
-                        progress.value = Progress(completed.toLong(), total?.toLong())
+                        val latest = Progress(completed.toLong(), total?.toLong())
+                        running.update { map -> map[row.attempt]?.let { map + (row.attempt to (row to latest)) } ?: map }
                     }
                 }).loudnessDb.also { value -> downloads.update(row) { it.copy(loudness = value) } }
             }
@@ -104,46 +154,48 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 delay(350)
             }
         }
-        val display = launch {
-            progress.collect { latest ->
-                if (downloads.active(row)) {
-                    downloads.update(row) { it.copy(completed = latest.done, total = latest.total, error = null) }
-                    notifications.notify(NOTIFICATION, notification(row, latest))
-                }
-                delay(350)
-            }
-        }
         try { download.await() }
-        finally {
-            guard.cancel()
-            display.cancel()
-        }
+        finally { guard.cancel() }
     }
 
     private data class Progress(val done: Long = 0, val total: Long? = null)
 
-    private fun notification(row: DownloadRow, progress: Progress): Notification {
-        val cancel = Intent(applicationContext, CancelDownloadReceiver::class.java).apply {
-            data = android.net.Uri.Builder().scheme("ytm").authority("download").appendPath(row.attempt).build()
-            putExtra("videoId", row.videoId)
-            putExtra("attempt", row.attempt)
-        }
-        val action = PendingIntent.getBroadcast(applicationContext, 0, cancel, PendingIntent.FLAG_IMMUTABLE)
-        val percent = progress.total?.takeIf { it > 0 }?.let { (100.0 * progress.done / it).toInt().coerceIn(0, 100) }
-        return NotificationCompat.Builder(applicationContext, CHANNEL)
+    /**
+     * One notification for everything on its way: the song's name and a Cancel button when one
+     * is downloading, else how many are, with their progress together and how many are left.
+     */
+    private fun notification(now: List<Pair<DownloadRow, Progress>>, pending: Int): Notification {
+        val builder = NotificationCompat.Builder(applicationContext, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(row.title)
-            .setContentText("Downloading")
-            .setProgress(100, percent ?: 0, percent == null)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", action)
-            .build()
+        val known = now.map { it.second }.filter { (it.total ?: 0) > 0 }
+        val percent = if (known.isEmpty() || known.size < now.size) null
+            else (100.0 * known.sumOf { it.done } / known.sumOf { it.total ?: 0 }).toInt().coerceIn(0, 100)
+        builder.setProgress(100, percent ?: 0, percent == null)
+        val single = now.singleOrNull()?.first
+        if (single != null) {
+            val cancel = Intent(applicationContext, CancelDownloadReceiver::class.java).apply {
+                data = android.net.Uri.Builder().scheme("ytm").authority("download").appendPath(single.attempt).build()
+                putExtra("videoId", single.videoId)
+                putExtra("attempt", single.attempt)
+            }
+            val action = PendingIntent.getBroadcast(applicationContext, 0, cancel, PendingIntent.FLAG_IMMUTABLE)
+            builder.setContentTitle(single.title)
+                .setContentText(if (pending > 1) "Downloading · ${pending - 1} more waiting" else "Downloading")
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", action)
+        } else {
+            builder.setContentTitle("Downloading ${now.size} songs")
+                .setContentText(if (pending > now.size) "${pending - now.size} more waiting" else now.joinToString { it.first.title })
+        }
+        return builder.build()
     }
 
     private companion object {
         const val CHANNEL = "downloads"
         const val NOTIFICATION = 5912
+        /** Songs downloaded at once. */
+        const val LANES = 3
     }
 }
 

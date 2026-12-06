@@ -14,6 +14,8 @@ below, and only for the features that need them.
   for, to find the show's or film's official soundtrack albums.
 - **Lyrics** (`lyrics.api.dacubeking.com`, `unison.betterlyrics.org`, `lrclib.net`): the song's
   YouTube ID, title, artist, album and length, to find its lyrics.
+- **Free Dictionary API** (`freedictionaryapi.com`), only when you hold a word in the lyrics: that
+  one word, to show its meaning. Nothing else about you or the song is sent.
 - **SponsorBlock** (`sponsor.ajay.app`): the first four characters of a hash of the video's ID, to
   find non-music parts of music videos to skip. It never learns which video is playing.
 - **Last.fm** (`ws.audioscrobbler.com`) and **ListenBrainz** (`api.listenbrainz.org`), only after you

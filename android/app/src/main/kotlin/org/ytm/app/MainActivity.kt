@@ -306,8 +306,9 @@ private fun App(
                     NavHost(nav, startDestination = Tab.HOME.route) {
                         composable(Tab.DOWNLOADS.route) {
                             DownloadsScreen(music, downloads, model, openSmart = { nav.navigate("smart-offline") },
-                                openOnPhone = { nav.navigate("on-phone") })
+                                openOnPhone = { nav.navigate("on-phone") }, openOffline = { nav.navigate("offline-playlist") })
                         }
+                        composable("offline-playlist") { OfflinePlaylistScreen(music, downloads, model) { nav.popBackStack() } }
                         composable("on-phone") { OnPhoneScreen(music, model) { nav.popBackStack() } }
                         composable("smart-offline") { SmartOfflineScreen(music, model) { nav.popBackStack() } }
                         composable("replay") { ReplayScreen(music, model) { nav.popBackStack() } }
@@ -352,7 +353,8 @@ private fun App(
                         }
                         composable(Tab.LIBRARY.route) {
                             LibraryScreen(music, ::target, { nav.navigate("replay") }, { nav.navigate("spotify-transfer") },
-                                openHistory = { nav.navigate("history") }, openJamStats = { nav.navigate("jam-stats") }) {
+                                openHistory = { nav.navigate("history") }, openJamStats = { nav.navigate("jam-stats") },
+                                openOfflinePlaylist = { nav.navigate("offline-playlist") }) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     HistoryButton { nav.navigate("history") }
                                     AccountButton(music) { nav.navigate("settings") }

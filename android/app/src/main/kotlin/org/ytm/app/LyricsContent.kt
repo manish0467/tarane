@@ -11,10 +11,13 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.sp
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.share
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.TransformOrigin
@@ -40,6 +43,8 @@ internal fun LyricsContent(
     position: Long,
     song: String = "",
     playing: Boolean = false,
+    /** Plays or pauses: holding a word pauses the song while its meaning shows. */
+    togglePlay: () -> Unit = {},
     seek: (Long) -> Unit,
 ) {
     val state = response?.takeIf { it.first == videoId }?.second ?: LoadState.Loading
@@ -49,19 +54,38 @@ internal fun LyricsContent(
         is LoadState.Ready -> {
             val lyrics = state.value
             if (lyrics == null) MessageRow("No lyrics for this song.")
-            else key(videoId) { LyricsLines(lyrics, position, song, playing, seek) }
+            else key(videoId) { LyricsLines(lyrics, position, song, playing, togglePlay, seek) }
         }
     }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun LyricsLines(lyrics: Lyrics, position: Long, song: String, playing: Boolean, seek: (Long) -> Unit) {
+private fun LyricsLines(lyrics: Lyrics, position: Long, song: String, playing: Boolean, togglePlay: () -> Unit, seek: (Long) -> Unit) {
     val glass = LocalGlass.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val list = rememberLazyListState()
     val lines = remember(lyrics) { lyrics.lines.sortedBy { it.startMs } }
     val placed = remember(lyrics) { lines.map { placeParts(it.text, it.parts) } }
+    // Each line's laid-out text, to find the word under a finger.
+    val layouts = remember(lyrics) { HashMap<Int, androidx.compose.ui.text.TextLayoutResult>() }
+    // A held word's meaning box: the song pauses while it's open, and plays again when it closes.
+    var held by remember(lyrics) { androidx.compose.runtime.mutableStateOf<HeldWord?>(null) }
+    var resumeOnClose by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val nowPlaying by androidx.compose.runtime.rememberUpdatedState(playing)
+    fun shareLine(text: String) = share(context, song.ifBlank { "Lyrics" }, "“$text”" + if (song.isNotBlank()) " — $song" else "")
+    fun hold(word: LyricWord, line: String) {
+        if (held == null) resumeOnClose = nowPlaying
+        if (nowPlaying) togglePlay()
+        held = HeldWord(word, line)
+    }
+    fun closeMeaning() {
+        held = null
+        if (resumeOnClose && !nowPlaying) togglePlay()
+        resumeOnClose = false
+    }
+    held?.let { shown -> WordMeaningBox(shown, shareLine = { shareLine(shown.line) }, close = ::closeMeaning) }
+    val linePad = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
     // Between the player's position updates (a few a second), time runs on by the frame, so a
     // word fills smoothly; each update sets it right again.
     val clock = remember { androidx.compose.runtime.mutableLongStateOf(position) }
@@ -110,17 +134,31 @@ private fun LyricsLines(lyrics: Lyrics, position: Long, song: String, playing: B
             val lineModifier = Modifier.fillMaxWidth().semantics { selected = i == active }
                     .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0.5f) }
                     .then(if (soft) Modifier.blur((distance.coerceAtMost(3) * 0.6f).dp) else Modifier)
-                    // Tap to jump there; hold to share the line.
-                    .combinedClickable(
-                        onClick = { seek(entry.startMs.toLong()) },
-                        onLongClick = { share(context, song.ifBlank { "Lyrics" }, "“${entry.text}”" + if (song.isNotBlank()) " — $song" else "") },
-                    ).padding(vertical = 12.dp)
+                    // Tap to jump there; hold a word for its meaning (between words, to share the line).
+                    .pointerInput(entry.text) {
+                        detectTapGestures(
+                            onTap = { seek(entry.startMs.toLong()) },
+                            onLongPress = { at ->
+                                val layout = layouts[i]
+                                val word = layout?.let {
+                                    val inText = androidx.compose.ui.geometry.Offset(at.x, at.y - linePad)
+                                    // Only a press on the words, not in the empty space after a short line.
+                                    val row = it.getLineForVerticalPosition(inText.y)
+                                    if (inText.x > it.getLineRight(row) + linePad) null
+                                    else lyricWordAt(entry.text, it.getOffsetForPosition(inText))
+                                }
+                                if (word != null) hold(word, entry.text) else shareLine(entry.text)
+                            },
+                        )
+                    }
+                    .semantics { onClick(label = "Play from this line") { seek(entry.startMs.toLong()); true } }
+                    .padding(vertical = 12.dp)
             // Timed word by word: the sung line fills in as it's sung, karaoke style.
             if (i == active && words.isNotEmpty()) {
                 KaraokeText(entry.text, style, dim = glass.ink.copy(alpha = 0.48f), bright = glass.ink,
-                    sung = { sungChars(words, clock.longValue) }, modifier = lineModifier)
+                    sung = { sungChars(words, clock.longValue) }, modifier = lineModifier, onLayout = { layouts[i] = it })
             } else {
-                Text(entry.text, style = style, color = color, modifier = lineModifier)
+                Text(entry.text, style = style, color = color, modifier = lineModifier, onTextLayout = { layouts[i] = it })
             }
         }
         item { Spacer(Modifier.height(360.dp)) }

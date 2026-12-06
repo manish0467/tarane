@@ -197,15 +197,28 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
 
     override fun download(tracks: List<Track>, playlist: String?) {
         viewModelScope.launch {
+            // A long playlist takes a moment to read to its end: say so, rather than seem to do nothing.
+            if (playlist != null) messages.emit("Getting the playlist's songs…")
             when (val result = load {
                 val songs = if (playlist == null) tracks else playlistTracks(playlist)
                 music.downloads.enqueue(songs)
-                songs.isNotEmpty()
             }) {
-                is LoadState.Ready -> messages.emit(if (result.value) "Added to Downloads." else "No songs to download.")
+                is LoadState.Ready -> messages.emit(downloadMessage(result.value))
                 is LoadState.Failed -> messages.emit(result.message)
                 LoadState.Loading -> Unit
             }
+        }
+    }
+
+    private fun downloadMessage(queued: org.ytm.app.core.DownloadRepository.Queued): String {
+        fun songs(n: Int) = if (n == 1) "1 song" else "$n songs"
+        val (added, downloading, downloaded) = queued
+        return when {
+            added > 0 -> "Downloading ${songs(added)}" +
+                (if (downloaded > 0) " · ${songs(downloaded)} already on your phone" else "") + "."
+            downloading > 0 -> "Already downloading" + (if (downloaded > 0) " · ${songs(downloaded)} done" else "") + "."
+            downloaded > 0 -> if (downloaded == 1) "Already downloaded." else "All ${songs(downloaded)} are downloaded already."
+            else -> "No songs to download."
         }
     }
 

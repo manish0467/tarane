@@ -61,6 +61,11 @@ android {
         }
     }
     buildTypes {
+        // Its own package, so a debug build installs next to the release app (signed with another key) and keeps its data apart.
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -100,6 +105,8 @@ dependencies {
     implementation(project(":core-bridge"))
     implementation(project(":playback"))
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // Already in the app through media3 and Coil; the word lookup uses it directly.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation(project(":feature-home"))
     implementation(project(":feature-search"))
     implementation(project(":feature-collection"))

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -97,6 +98,7 @@ import org.ytm.app.core.SectionTitle
 import org.ytm.app.core.LocalHideExplicit
 import org.ytm.app.core.LocalSongActions
 import org.ytm.app.core.LocalDownloadNotificationPermission
+import org.ytm.app.core.LocalDownloadedSongs
 import org.ytm.app.core.visibleSongIndices
 import org.ytm.app.core.TrackRow
 import org.ytm.app.core.load
@@ -432,13 +434,19 @@ private fun ReleaseHeader(
             }
             val playable = details.tracks.filterIndexed { i, _ -> i in details.tracks.visibleSongIndices(hideExplicit) }
             if (details.tracks.isNotEmpty() || hasMore) {
+                // Play, then round buttons: four labelled buttons don't fit a phone, and pushed ⋯ (Share) off the edge.
                 Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlowButton("Play", Icons.Filled.PlayArrow, enabled = playable.isNotEmpty()) {
                         val first = details.tracks.visibleSongIndices(hideExplicit).firstOrNull() ?: return@GlowButton
                         actions.play(details.tracks, first, playlist)
                     }
-                    GlassButton("Shuffle", Icons.Filled.Shuffle, enabled = playable.isNotEmpty()) { actions.playShuffled(playable, playlist) }
-                    GlassIconButton(Icons.Filled.Download, if (kind == CollectionKind.ALBUM) "Download album" else "Download playlist", size = 48.dp) {
+                    GlassIconButton(Icons.Filled.Shuffle, "Shuffle", size = 48.dp, enabled = playable.isNotEmpty()) { actions.playShuffled(playable, playlist) }
+                    val downloaded = LocalDownloadedSongs.current
+                    val all = !hasMore && details.tracks.isNotEmpty() && details.tracks.all { it.id in downloaded }
+                    val what = if (kind == CollectionKind.ALBUM) "album" else "playlist"
+                    GlassIconButton(if (all) Icons.Filled.DownloadDone else Icons.Filled.Download,
+                        if (all) "Every song of this $what is downloaded" else "Download $what", size = 48.dp,
+                        tint = if (all) glass.glow else null) {
                         requestNotifications()
                         actions.download(details.tracks, playlist)
                     }

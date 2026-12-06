@@ -3,6 +3,8 @@ package org.ytm.app.search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -229,7 +231,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.browse(
 ) {
     item { SectionHeader("Browse") }
     item {
-        Row(Modifier.padding(horizontal = Dimens.gutter), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(horizontal = Dimens.gutter).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FeatureTile("Charts", "Top songs right now", Icons.AutoMirrored.Filled.TrendingUp, 350f, Modifier.weight(1f)) {
                 open(BrowseDestination.Charts)
             }
@@ -240,14 +242,14 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.browse(
     }
     item { SectionHeader("From YouTube Music") }
     items(OFFICIAL.chunked(2), key = { "official-" + it.first().id }) { pair ->
-        Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 5.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             pair.forEach { c -> FeatureTile(c.title, c.subtitle, c.icon, c.hue, Modifier.weight(1f)) { open(BrowseDestination.Curated(c.id)) } }
             if (pair.size == 1) Spacer(Modifier.weight(1f))
         }
     }
     item { SectionHeader("Charts & awards") }
     items(CURATED.chunked(2), key = { "curated-" + it.first().id }) { pair ->
-        Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 5.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             pair.forEach { c -> FeatureTile(c.title, c.subtitle, c.icon, c.hue, Modifier.weight(1f)) { open(BrowseDestination.Curated(c.id)) } }
             if (pair.size == 1) Spacer(Modifier.weight(1f))
         }
@@ -267,7 +269,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.browse(
         is LoadState.Ready -> groups.value.forEach { group ->
             item(key = "mood-${group.title}") { SectionHeader(group.title) }
             items(group.moods.chunked(2), key = { "mood-${group.title}-${it.first().params}" }) { pair ->
-                Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 5.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     pair.forEach { mood -> MoodTile(mood, Modifier.weight(1f)) { open(BrowseDestination.Category(mood.params, mood.title)) } }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
@@ -281,14 +283,16 @@ private fun FeatureTile(title: String, subtitle: String, icon: ImageVector, hue:
     val a = Color.hsv(hue, 0.78f, 0.88f)
     val b = Color.hsv((hue + 40f) % 360f, 0.85f, 0.42f)
     Column(
-        modifier.height(112.dp).clip(Shapes.card).background(Brush.linearGradient(listOf(a, b)))
+        // Grows to fit its words instead of cutting them; the row keeps both tiles the same height.
+        modifier.fillMaxHeight().heightIn(min = 112.dp).clip(Shapes.card).background(Brush.linearGradient(listOf(a, b)))
             .pressable(onClick = open).padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Icon(icon, null, Modifier.size(26.dp), tint = Color.White)
-        Column {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f), maxLines = 1)
+        Column(Modifier.padding(top = 10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f),
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -299,13 +303,13 @@ private fun MoodTile(mood: Mood, modifier: Modifier, open: () -> Unit) {
     val color = moodColor(mood)
     val glass = LocalGlass.current
     Row(
-        modifier.height(64.dp).clip(Shapes.card)
+        modifier.fillMaxHeight().heightIn(min = 64.dp).clip(Shapes.card)
             .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.55f), color.copy(alpha = 0.12f), glass.fill)))
             .pressable(onClick = open),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(6.dp).fillMaxHeight().background(color))
-        Text(mood.title, Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.titleSmall,
+        Text(mood.title, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.titleSmall,
             color = glass.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
