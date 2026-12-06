@@ -3083,7 +3083,7 @@ dependencies = [
 
 [[package]]
 name = "ytm-core"
-version = "1.0.8"
+version = "1.0.9"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3119,7 +3119,7 @@ dependencies = [
 
 [[package]]
 name = "ytm-ffi"
-version = "1.0.8"
+version = "1.0.9"
 dependencies = [
  "anyhow",
  "hyper-util",

@@ -1,0 +1,4 @@
+• Android Auto: browse Home, your Library and Downloads in the car, search, or ask for a song by voice.
+• Reorder your own playlists: Edit order in a playlist's ⋯ menu, then drag a song by its handle.
+• Sort your playlists the way YouTube Music does (Manual, Newest first, Title…) from the same menu.
+• The app icon's note now joins its stem cleanly.
