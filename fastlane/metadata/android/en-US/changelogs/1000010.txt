@@ -1,0 +1,2 @@
+• An artist's Share button now sits at the top right of their page instead of half off the screen.
+• The screen stays awake while Tarane is open.

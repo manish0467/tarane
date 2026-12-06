@@ -660,9 +660,11 @@ private fun ArtistHeader(details: Details, page: Color, playlist: String?, subsc
                     GlassButton(if (details.subscribed) "Subscribed" else "Subscribe",
                         if (details.subscribed) Icons.Filled.Check else Icons.Filled.Add, onClick = subscribe)
                 }
-                GlassIconButton(Icons.Filled.Share, "Share", size = 48.dp, onClick = shareIt)
             }
         }
+        // Top right, across from Back: Play, Shuffle, Subscribe and Share don't fit one phone-wide row.
+        GlassIconButton(Icons.Filled.Share, "Share",
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = Dimens.gap, top = 4.dp), onClick = shareIt)
     }
 }
 
