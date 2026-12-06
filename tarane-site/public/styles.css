@@ -278,13 +278,19 @@ section h2 { margin: 0 0 1.25rem; font-weight: 600; font-size: clamp(1.9rem, 4.2
 .art-b { background: radial-gradient(120% 90% at 80% 0%, #FFB347, #C2436A 40%, #2A1545 85%); }
 .art-c { background: radial-gradient(120% 90% at 50% 0%, #7E4BC8, #3A1F6E 50%, #160F2C 90%); }
 .art > * { position: relative; }
-.crop {
-  width: 84%; margin-top: 2.5rem; align-self: start;
-  border-radius: 14px 14px 0 0;
-  box-shadow: 0 20px 50px -10px rgba(0,0,0,.6);
+/* A small phone peeking up from the bottom of the card, shown below its native size so it stays sharp. */
+.mini {
+  align-self: start; margin-top: 1.75rem;
+  width: min(13rem, 56%);
+  padding: 6px 6px 0;
+  border-radius: 1.6rem 1.6rem 0 0;
+  background: linear-gradient(160deg, rgba(255,255,255,0.24), rgba(255,255,255,0.05));
+  border: 1px solid rgba(255,255,255,0.2); border-bottom: 0;
+  box-shadow: 0 24px 50px -12px rgba(0,0,0,.7);
   transition: transform .4s;
 }
-.card:hover .crop { transform: translateY(-6px); }
+.mini img { display: block; width: 100%; height: auto; border-radius: 1.2rem 1.2rem 0 0; }
+.card:hover .mini { transform: translateY(-6px); }
 
 .mock {
   background: rgba(11, 10, 26, 0.92); color: var(--paper);
