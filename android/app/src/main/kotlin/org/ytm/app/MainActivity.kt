@@ -142,6 +142,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A music app: the screen stays awake for as long as Tarane is on it (only while visible).
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (savedInstanceState == null) readInvitation(intent)
         val music = (application as YtmApplication).music
         setContent {
