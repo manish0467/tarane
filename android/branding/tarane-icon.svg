@@ -13,7 +13,8 @@
   <rect width="108" height="108" fill="url(#bg)"/>
   <g fill="none" stroke="url(#ink)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
     <path d="M28 41 C35 32 45 32 54 41 S73 50 80 41"/>
-    <path d="M54 41 V72"/>
   </g>
-  <ellipse cx="46.2" cy="74" rx="9" ry="6.8" transform="rotate(-22 46.2 74)" fill="url(#ink)"/>
+  <!-- The stem ends flat where it meets the note head, its right edge on the head's widest point. -->
+  <path d="M54 41 V72.6" fill="none" stroke="url(#ink)" stroke-width="8"/>
+  <ellipse cx="49.28" cy="74" rx="9" ry="6.8" transform="rotate(-22 49.28 74)" fill="url(#ink)"/>
 </svg>
