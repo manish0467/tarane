@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- The social card (public/og.png). Rebuild from tarane-site/ with:
+     chromium --headless=new --hide-scrollbars --window-size=1200,630 --virtual-time-budget=3000 --screenshot=public/og.png og/og.html -->
+<html><head><meta charset="utf-8"><style>
+@font-face { font-family: Inter; src: url(../public/fonts/inter_regular.woff2); font-weight: 400; }
+@font-face { font-family: Inter; src: url(../public/fonts/inter_semibold.woff2); font-weight: 600; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1200px; height: 630px; overflow: hidden; background: #0B0A1A; color: #F7EFE8; font-family: Inter, sans-serif; -webkit-font-smoothing: antialiased; }
+.sky { position: absolute; inset: 0;
+  background: linear-gradient(180deg, #0B0A1A 0%, #15112E 16%, #2B1745 32%, #5A2752 46%, #A8435C 58%, #E2735A 67%, #FFB347 73%, #E98952 77%, #3A1A3A 85%, #0B0A1A 100%); }
+.sun { position: absolute; left: 66%; top: 70%; width: 1100px; height: 420px; translate: -50% -50%;
+  background: radial-gradient(closest-side, rgba(255,210,140,.85), rgba(255,140,90,.35) 40%, transparent 75%); filter: blur(8px); }
+svg { position: absolute; left: 0; top: 60%; width: 100%; height: 40%; }
+.dots { position: absolute; inset: 0; background-image: radial-gradient(rgba(11,10,26,.55) 1px, transparent 1.6px); background-size: 5px 5px;
+  -webkit-mask-image: linear-gradient(180deg, transparent 25%, #000 60%, #000 80%, transparent); opacity: .6; }
+.copy { position: absolute; left: 80px; top: 92px; width: 640px; }
+.brand { display: flex; align-items: center; gap: 14px; font-weight: 600; font-size: 30px; letter-spacing: -0.02em; }
+.brand img { width: 52px; height: 52px; border-radius: 13px; }
+h1 { margin-top: 54px; font-weight: 600; font-size: 76px; line-height: 1.02; letter-spacing: -0.045em; }
+h1 span { display: block; }
+.sung { background: linear-gradient(90deg, #FFB347, #FF5C8A); -webkit-background-clip: text; color: transparent; }
+.dim { color: rgba(247,239,232,.55); }
+p { margin-top: 26px; font-size: 24px; color: #D9CFE3; }
+.phone { position: absolute; right: 96px; top: 70px; width: 300px; padding: 9px; border-radius: 42px;
+  background: linear-gradient(160deg, rgba(255,255,255,.24), rgba(255,255,255,.05)); border: 1px solid rgba(255,255,255,.2);
+  box-shadow: 0 40px 80px -20px rgba(0,0,0,.7); transform: rotate(4deg); }
+.phone img { display: block; width: 100%; border-radius: 33px; }
+.fade { position: absolute; left: 0; right: 0; bottom: 0; height: 120px; background: linear-gradient(180deg, transparent, #0B0A1A 85%); }
+</style></head><body>
+<div class="sky"></div><div class="sun"></div>
+<svg viewBox="0 0 1440 420" preserveAspectRatio="none">
+  <path fill="#3A1C40" opacity=".85" d="M0 250 C 160 190, 300 170, 430 210 S 700 150, 860 190 S 1150 120, 1300 170 L 1440 160 V420 H0Z"/>
+  <path fill="#1F1230" d="M0 300 C 200 250, 340 270, 520 240 S 820 290, 1000 250 S 1300 230, 1440 270 V420 H0Z"/>
+  <path fill="#0B0A1A" d="M0 350 C 240 320, 420 340, 640 320 S 1040 350, 1240 330 L 1440 340 V420 H0Z"/>
+</svg>
+<div class="dots"></div>
+<div class="phone"><img src="../public/shots/player.webp"></div>
+<div class="fade"></div>
+<div class="copy">
+  <div class="brand"><img src="../public/icon.svg"> Tarane</div>
+  <h1><span class="sung">Play it, sing along,</span><span class="dim">pass it on.</span></h1>
+  <p>A free music player for Android.</p>
+</div>
+</body></html>
