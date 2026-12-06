@@ -97,6 +97,7 @@ fun LibraryScreen(
     openTransfer: () -> Unit,
     openHistory: () -> Unit = {},
     openJamStats: () -> Unit = {},
+    openOfflinePlaylist: () -> Unit = {},
     headerAction: (@Composable () -> Unit)? = null,
 ) {
     val model = viewModel { LibraryViewModel(music) }
@@ -106,6 +107,10 @@ fun LibraryScreen(
     var selected by remember(account) { mutableStateOf<Card?>(null) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val glass = LocalGlass.current
+    val downloads by music.downloads.rows.collectAsStateWithLifecycle(initialValue = emptyList())
+    val offline = remember(downloads) {
+        downloads.filter { it.status == org.ytm.app.core.DownloadStatus.DONE }.sortedByDescending { it.queuedAt }.map { it.track() }
+    }
     if (creating) PlaylistManagementDialog(music, null) { creating = false }
     selected?.let { card -> PlaylistManagementDialog(music, card) { selected = null } }
     val pull = rememberPullToRefreshState()
@@ -143,7 +148,8 @@ fun LibraryScreen(
             is LoadState.Ready -> {
                 val library = result.value
                 val groups = listOf("Playlists" to library.playlists, "Albums" to library.albums,
-                    "Artists" to library.artists, "Shows" to library.podcasts).filter { it.second.isNotEmpty() }
+                    "Artists" to library.artists, "Shows" to library.podcasts)
+                    .filter { it.second.isNotEmpty() || (it.first == "Playlists" && offline.isNotEmpty()) }
                 val failures = listOf("playlists" to library.playlistsFailed, "albums" to library.albumsFailed,
                     "artists" to library.artistsFailed).filter { it.second }.map { it.first }
                 if (groups.isNotEmpty()) {
@@ -153,10 +159,13 @@ fun LibraryScreen(
                             Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 18.dp)) { tab = it }
                     }
                     val (title, cards) = groups[current]
-                    items(cards.chunked(2)) { pair ->
+                    // The Offline playlist (every downloaded song) comes first among the playlists; null stands for it.
+                    val shown: List<Card?> = if (title == "Playlists" && offline.isNotEmpty()) listOf(null) + cards else cards
+                    items(shown.chunked(2)) { pair ->
                         Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             pair.forEach { card ->
-                                LibraryCard(card, Modifier.weight(1f),
+                                if (card == null) org.ytm.app.core.OfflinePlaylistTile(offline, Modifier.weight(1f), openOfflinePlaylist)
+                                else LibraryCard(card, Modifier.weight(1f),
                                     manage = if (title == "Playlists" && (card.target as? Target.Playlist)?.id?.startsWith("PL") == true) {
                                         { selected = card }
                                     } else null) { onTarget(card.target) }

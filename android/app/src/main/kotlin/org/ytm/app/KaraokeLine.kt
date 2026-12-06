@@ -57,10 +57,13 @@ internal fun sungChars(parts: List<PlacedPart>, now: Long): Float {
  * every frame without recomposing).
  */
 @Composable
-internal fun KaraokeText(text: String, style: TextStyle, dim: Color, bright: Color, sung: () -> Float, modifier: Modifier = Modifier) {
+internal fun KaraokeText(
+    text: String, style: TextStyle, dim: Color, bright: Color, sung: () -> Float,
+    modifier: Modifier = Modifier, onLayout: (TextLayoutResult) -> Unit = {},
+) {
     var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
     Box(modifier) {
-        Text(text, Modifier.fillMaxWidth(), style = style, color = dim, onTextLayout = { layout = it })
+        Text(text, Modifier.fillMaxWidth(), style = style, color = dim, onTextLayout = { layout = it; onLayout(it) })
         Text(
             text,
             Modifier.fillMaxWidth().drawWithContent {

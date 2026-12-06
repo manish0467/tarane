@@ -66,6 +66,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.ytm.app.core.Artwork
+import org.ytm.app.core.CoverMosaic
+import org.ytm.app.core.OFFLINE_PLAYLIST
+import org.ytm.app.core.offlinePlaylistSubtitle
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.DownloadRow
 import org.ytm.app.core.DownloadStatus
@@ -86,28 +89,23 @@ import org.ytm.app.core.glassFill
 import org.ytm.app.core.load
 import org.ytm.app.core.pressable
 
-/** How the downloaded songs are ordered. */
-private enum class DownloadSort(val title: String) { RECENT("Recently added"), TITLE("Title"), ARTIST("Artist") }
-
 /**
- * The Downloads tab, kept quiet like a library page: how much is saved, one card for Smart
- * Offline and the songs played on this phone, then the songs themselves. Downloads still on
- * their way and ones that failed fold into one line above the songs; a song's ⋯ menu removes it.
+ * The Downloads tab, kept quiet like a library page: how much is saved, the Offline playlist
+ * (every downloaded song, opened as one playlist), and one card for Smart Offline and the songs
+ * played on this phone. Downloads still on their way and ones that failed fold into one line.
  */
 @Composable
-internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, model: PlayerModel, openSmart: () -> Unit, openOnPhone: () -> Unit) {
+internal fun DownloadsScreen(
+    music: MusicRepository, rows: List<DownloadRow>, model: PlayerModel,
+    openSmart: () -> Unit, openOnPhone: () -> Unit, openOffline: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val glass = LocalGlass.current
     val requestNotifications = LocalDownloadNotificationPermission.current
     val settings by music.settings.values.collectAsStateWithLifecycle()
     var message by remember { mutableStateOf<String?>(null) }
-    var find by rememberSaveable { mutableStateOf("") }
-    var finding by rememberSaveable { mutableStateOf(false) }
-    var sort by rememberSaveable { mutableStateOf(DownloadSort.RECENT) }
-    var menu by remember { mutableStateOf(false) }
     var queueOpen by rememberSaveable { mutableStateOf(false) }
-    var confirmAll by remember { mutableStateOf(false) }
 
     fun change(action: suspend () -> Unit) {
         scope.launch { message = (load(action) as? LoadState.Failed)?.message }
@@ -119,18 +117,7 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
     val paused = rows.filter { it.status == DownloadStatus.PAUSED }
     val gone = done.filter { it.unavailable }
     var showGone by rememberSaveable { mutableStateOf(false) }
-    val needle = find.trim()
-    val shown = done.filter {
-        needle.isEmpty() || it.title.contains(needle, true) || it.album?.contains(needle, true) == true ||
-            it.track().artists.any { a -> a.name.contains(needle, true) }
-    }.let { list ->
-        when (sort) {
-            DownloadSort.RECENT -> list.sortedByDescending { it.queuedAt }
-            DownloadSort.TITLE -> list.sortedBy { it.title.lowercase() }
-            DownloadSort.ARTIST -> list.sortedBy { it.track().artists.firstOrNull()?.name?.lowercase().orEmpty() }
-        }
-    }
-    val tracks = remember(shown) { shown.map { it.track() } }
+    val offline = remember(done) { done.offlineOrder().map { it.track() } }
     val bytes = done.sumOf { it.total ?: it.completed }
     // The mix counts as kept when its songs are downloaded or held whole by the song cache.
     val cached by music.songCache.songs.collectAsStateWithLifecycle()
@@ -155,6 +142,8 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
                 drawStopIndicator = {},
             )
         }
+        // Every download, as one playlist you open, play and shuffle.
+        if (done.isNotEmpty()) item { OfflinePlaylistCard(offline, model, openOffline) }
         item {
             OfflineCard(settings?.smartOffline == true, mixKept, mixIds?.isEmpty() == true, done.size + played.size, openSmart, openOnPhone) {
                 change { music.settings.smartOffline(it) }
@@ -239,65 +228,31 @@ internal fun DownloadsScreen(music: MusicRepository, rows: List<DownloadRow>, mo
                 }
             }
         }
-        if (done.isNotEmpty()) {
-            item {
-                Row(Modifier.padding(start = Dimens.gutter, end = 8.dp, top = 16.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlowButton("Play", Icons.Filled.PlayArrow) { model.play(tracks, 0) }
-                    GlassButton("Shuffle", Icons.Filled.Shuffle) { model.playShuffled(tracks) }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { finding = !finding; if (!finding) find = "" }) {
-                        Icon(Icons.Filled.Search, "Find in downloads", tint = if (finding) glass.glow else glass.ink)
-                    }
-                    Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort: ${sort.title}", tint = glass.ink) }
-                        DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                            DownloadSort.entries.forEach { option ->
-                                DropdownMenuItem(text = { Text(option.title + if (option == sort) "  ✓" else "") },
-                                    onClick = { sort = option; menu = false })
-                            }
-                            HorizontalDivider(color = glass.hairline)
-                            DropdownMenuItem(text = { Text("Delete all downloads") }, onClick = { menu = false; confirmAll = true },
-                                leadingIcon = { Icon(Icons.Filled.DeleteOutline, null) })
-                        }
-                    }
-                }
-            }
-            if (finding) item {
-                TextField(
-                    value = find, onValueChange = { find = it },
-                    placeholder = { Text("Title, artist or album") },
-                    leadingIcon = { Icon(Icons.Filled.Search, null) },
-                    trailingIcon = {
-                        IconButton(onClick = { find = ""; finding = false }) { Icon(Icons.Filled.Close, "Close search") }
-                    },
-                    singleLine = true, shape = CircleShape,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = glass.fillStrong, unfocusedContainerColor = glass.fill,
-                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp),
-                )
-            }
-            if (shown.isEmpty()) item { MessageRow("No downloads match “$needle”.") }
-            items(tracks.size, key = { "d-" + tracks[it].id }) { TrackRow(tracks, it) }
-        }
         if (rows.isEmpty()) item {
             MessageRow("Download songs from their ⋯ menu, a whole album or playlist from its page, or turn on Smart Offline.")
         }
     }
-    if (confirmAll) AlertDialog(
-        onDismissRequest = { confirmAll = false },
-        title = { Text("Delete all downloads?") },
-        text = { Text("${done.size} songs (${Formatter.formatShortFileSize(context, bytes)}) will be removed from this phone. Smart Offline will download its mix again on Wi-Fi if it's on.") },
-        confirmButton = {
-            TextButton(onClick = {
-                confirmAll = false
-                change { rows.forEach { music.downloads.remove(it.videoId) } }
-            }) { Text("Delete all") }
-        },
-        dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Cancel") } },
-    )
+}
+
+/** The Offline playlist in Downloads: its cover, name and size, and Play; tap to open it. */
+@Composable
+private fun OfflinePlaylistCard(songs: List<uniffi.ytm_ffi.Track>, model: PlayerModel, open: () -> Unit) {
+    val glass = LocalGlass.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 8.dp).clip(Shapes.card)
+            .glassFill(Shapes.card).pressable(onClick = open).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        CoverMosaic(songs, Modifier.size(76.dp), shape = Shapes.art)
+        Column(Modifier.weight(1f)) {
+            Text(OFFLINE_PLAYLIST, style = MaterialTheme.typography.titleMedium, color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(offlinePlaylistSubtitle(songs.size), style = MaterialTheme.typography.bodySmall, color = glass.inkDim,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        org.ytm.app.core.GlassIconButton(Icons.Filled.Shuffle, "Shuffle $OFFLINE_PLAYLIST", size = 44.dp) { model.playShuffled(songs) }
+        org.ytm.app.core.GlassIconButton(Icons.Filled.PlayArrow, "Play $OFFLINE_PLAYLIST", size = 44.dp, tint = glass.glow) { model.play(songs, 0) }
+    }
 }
 
 /** A download still on its way or one that failed: the song, why (two lines, so the reason reads), and what to do. */
