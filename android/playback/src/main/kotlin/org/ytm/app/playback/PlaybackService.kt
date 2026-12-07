@@ -177,8 +177,11 @@ class PlaybackService : MediaLibraryService() {
         }
         // While a crossfade brings the next song in, its volume rises from nothing to its own.
         fun updateVolume() {
-            engine.volume = volumeOf(engine.currentMediaItem) * crossfader.incoming * SleepTimer.volume.value
+            engine.volume = volumeOf(engine.currentMediaItem) * crossfader.incoming * SleepTimer.volume.value * JamControls.duck.value
         }
+        // A Jam voice note playing turns the music down, and back up after.
+        scope.launch { JamControls.duck.collect { updateVolume() } }
+        JamControls.voiceDir = java.io.File(cacheDir, "jam-voice")
         SleepTimer.applyVolume = ::updateVolume
         crossfader = Crossfader(players, scope,
             fadeMs = { music.settings.current.crossfadeSeconds * 1000L },
@@ -217,7 +220,7 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 lastRefreshMs = null
-                engine.volume = crossfader.incoming * SleepTimer.volume.value
+                engine.volume = crossfader.incoming * SleepTimer.volume.value * JamControls.duck.value
                 if (music.settings.current.hideExplicit) queue.removeHidden()
             }
 

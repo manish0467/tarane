@@ -456,6 +456,8 @@ private fun App(
                 playerState.current?.takeIf { !playerDismissed || sheetShown }?.let { SharedCover(it, cover, sheet) }
                 // Jam reactions float over everything, wherever you are in the app.
                 JamReactionsOverlay(Modifier.fillMaxSize())
+                // Others' Jam messages pop up at the top; their voice notes play as they come.
+                JamChatBubbles({ model.showJam() }, Modifier.fillMaxSize())
                 if (immersive) Box(Modifier.fillMaxSize()) {
                     SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                 }

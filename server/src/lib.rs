@@ -22,7 +22,12 @@ const REACTIONS: &[&str] = &["🔥", "❤️", "😂", "🙌", "😮", "💃"];
 const MAX_VOTED: usize = 200;
 /// What this relay does beyond protocol v1, told in the welcome so newer clients
 /// only send what it understands (it refuses an unknown message as `bad`).
-const FEATURES: &[&str] = &["react", "vote"];
+const FEATURES: &[&str] = &["react", "vote", "chat", "voice"];
+/// A chat message's longest, in characters.
+const MAX_CHAT: usize = 500;
+/// A voice note's longest: 30 seconds, and its audio as base64 within a frame.
+const MAX_VOICE_MS: u64 = 30_000;
+const MAX_VOICE_B64: usize = 200 * 1024;
 
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
@@ -303,6 +308,24 @@ impl DurableObject for Room {
                 let (up, down) = tally(&votes, &present, &vid);
                 self.broadcast(&json!({ "t": "votes", "vid": vid, "up": up, "down": down }), None);
             }
+            // Chat and voice notes are passed on, never stored: a late joiner sees what comes after.
+            "chat" => {
+                let text = m.get("text").and_then(Value::as_str).map(clean_chat).unwrap_or_default();
+                if text.is_empty() {
+                    return error(&ws, "bad", "chat needs text");
+                }
+                self.broadcast(&json!({ "t": "chat", "from": me.id, "name": me.name, "text": text }), Some(&ws));
+            }
+            "voice" => {
+                let data = m.get("data").and_then(Value::as_str).filter(|d| {
+                    !d.is_empty() && d.len() <= MAX_VOICE_B64 && d.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+                });
+                let ms = m.get("ms").and_then(Value::as_u64).filter(|ms| (1..=MAX_VOICE_MS).contains(ms));
+                let (Some(data), Some(ms)) = (data, ms) else {
+                    return error(&ws, "bad", "voice needs data (base64) and ms (up to 30 s)");
+                };
+                self.broadcast(&json!({ "t": "voice", "from": me.id, "name": me.name, "data": data, "ms": ms }), Some(&ws));
+            }
             "bye" => {
                 self.leave(&ws).await?;
                 let _ = ws.close(Some(1000), Some("bye"));
@@ -458,6 +481,11 @@ fn tally(votes: &Votes, present: &[&str], vid: &str) -> (u32, u32) {
         if *v > 0 { up += 1 } else { down += 1 }
     }
     (up, down)
+}
+
+/// A chat message as it's passed on: trimmed, control characters out (line breaks kept), at most [MAX_CHAT].
+fn clean_chat(raw: &str) -> String {
+    raw.trim().chars().filter(|c| *c == '\n' || !c.is_control()).take(MAX_CHAT).collect()
 }
 
 fn now() -> f64 {
