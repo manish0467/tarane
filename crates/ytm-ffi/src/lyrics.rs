@@ -20,6 +20,25 @@ pub struct LyricsLine {
     /// The line's own words with their timing, in order; empty when only the line is timed.
     /// Background vocals are left out.
     pub parts: Vec<LyricsPart>,
+    /// The line in Latin letters, when the lyrics came with it (Apple-style TTML).
+    pub romanized: Option<String>,
+    /// Translations the lyrics came with, by language.
+    pub translations: Vec<LyricsTranslation>,
+}
+
+#[derive(Debug, uniffi::Record)]
+pub struct LyricsTranslation {
+    /// A BCP 47 tag such as `en` or `pt-BR`.
+    pub language: String,
+    pub text: String,
+}
+
+/// Romanization and translation fetched for lyrics, index-aligned with the lines asked about.
+/// A line that needs neither (already in Latin letters, already in the language) has `None`.
+#[derive(Debug, uniffi::Record)]
+pub struct LyricsExtras {
+    pub romanized: Vec<Option<String>>,
+    pub translated: Vec<Option<String>>,
 }
 
 #[derive(Debug, uniffi::Record)]
@@ -27,6 +46,8 @@ pub struct Lyrics {
     pub source: String,
     pub lines: Vec<LyricsLine>,
     pub plain_text: Option<String>,
+    /// The language the source says the lyrics are in.
+    pub language: Option<String>,
 }
 
 fn select(set: lyrics::LyricsSet) -> Option<Lyrics> {
@@ -48,12 +69,20 @@ fn select(set: lyrics::LyricsSet) -> Option<Lyrics> {
                     start_ms: line.start.max(0) as u32,
                     end_ms: (line.dur > 0).then(|| line.end().max(0) as u32),
                     parts: if chosen.sync == lyrics::Sync::Word { parts(line) } else { vec![] },
+                    romanized: line.romanization.clone().filter(|r| !r.trim().is_empty()),
+                    translations: line
+                        .translations
+                        .iter()
+                        .filter(|(_, text)| !text.trim().is_empty())
+                        .map(|(language, text)| LyricsTranslation { language: language.clone(), text: text.clone() })
+                        .collect(),
                 })
                 .collect()
         } else {
             vec![]
         },
         plain_text: (!synced).then(|| lyrics::plain_words(chosen)),
+        language: chosen.language.clone().filter(|l| !l.trim().is_empty()),
     })
 }
 
@@ -97,6 +126,35 @@ impl YtmClient {
                     .await
                     .map(select),
             )
+        })
+        .await
+    }
+}
+
+#[uniffi::export]
+impl YtmClient {
+    /// Romanization (for lines not in Latin letters) and a translation into `target` (a
+    /// language code such as `en`) for `lines` of a song's lyrics from `source`. `language`
+    /// is what the lyrics say they're in. Answers are kept on the phone per song, source
+    /// and target, so a song asked about again doesn't go to the network. `None` when there's
+    /// nothing to fetch or the services couldn't be reached.
+    pub async fn lyrics_extras(
+        self: Arc<Self>,
+        video_id: String,
+        source: String,
+        lines: Vec<String>,
+        language: Option<String>,
+        target: String,
+    ) -> Result<Option<LyricsExtras>, YtmError> {
+        run(async move {
+            require_video_id(&video_id)?;
+            let target = target.trim();
+            if target.is_empty() || target.len() > 16 || lines.len() > 2_000 {
+                return Err(YtmError::InvalidArgument);
+            }
+            let key = format!("{video_id}_{source}");
+            let extras = self.translate.extras(&key, &lines, language.as_deref(), target).await;
+            Ok(extras.map(|e| LyricsExtras { romanized: e.roman, translated: e.trans }))
         })
         .await
     }

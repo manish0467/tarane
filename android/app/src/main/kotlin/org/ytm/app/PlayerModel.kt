@@ -17,6 +17,7 @@ import org.ytm.app.playback.asMediaItem
 import uniffi.ytm_ffi.SearchScope
 import uniffi.ytm_ffi.Track
 import uniffi.ytm_ffi.Lyrics
+import uniffi.ytm_ffi.LyricsExtras
 import uniffi.ytm_ffi.SongRating
 import androidx.core.content.ContextCompat
 
@@ -48,6 +49,9 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     val dismissed = dismissedState.asStateFlow()
     private val lyricsState = MutableStateFlow<Pair<String, LoadState<Lyrics?>>?>(null)
     val lyrics = lyricsState.asStateFlow()
+    private val extrasState = MutableStateFlow<Pair<String, LoadState<LyricsExtras?>>?>(null)
+    /** The playing song's lyrics translated and in English letters, while either is switched on. */
+    val lyricsExtras = extrasState.asStateFlow()
 
     val settings = music.settings
     /** The phone's play log, for what's played in the Jam so far. */
@@ -72,6 +76,17 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
             state.map { it.current?.mediaId?.substringBefore('/') }.distinctUntilChanged().collectLatest { id ->
                 lyricsState.value = id?.let { it to LoadState.Loading }
                 if (id != null) lyricsState.value = id to load { music.client().lyrics(id) }
+            }
+        }
+        viewModelScope.launch {
+            val wanted = settings.values.map { it?.lyricsTranslate == true || it?.lyricsRomanize == true }.distinctUntilChanged()
+            combine(lyricsState, wanted) { lyrics, on -> lyrics.takeIf { on } }.distinctUntilChanged().collectLatest { loaded ->
+                val (id, state) = loaded ?: run { extrasState.value = null; return@collectLatest }
+                val words = (state as? LoadState.Ready)?.value ?: run { extrasState.value = null; return@collectLatest }
+                extrasState.value = id to LoadState.Loading
+                extrasState.value = id to load {
+                    music.client().lyricsExtras(id, words.source, words.textLines(), words.language, translationLanguage())
+                }
             }
         }
         viewModelScope.launch {
@@ -283,6 +298,9 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         if (settings.current.tapToToggle && playingId != null && songs.getOrNull(index)?.id == playingId) toggle()
         else play(songs, index, playlist)
     }
+
+    fun lyricsTranslate(on: Boolean) = viewModelScope.launch { settings.lyricsTranslate(on) }
+    fun lyricsRomanize(on: Boolean) = viewModelScope.launch { settings.lyricsRomanize(on) }
 
     fun toggle() = command { p ->
         if (jam.value.guest) { JamControls.request(JamAction.Toggle); return@command }

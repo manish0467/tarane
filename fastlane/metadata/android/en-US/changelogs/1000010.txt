@@ -1,4 +1,5 @@
 • An artist's Share button now sits at the top right of their page instead of half off the screen.
 • The screen stays awake while Tarane is open.
-• Swipe the mini player down to stop the music and put it away; Play picks up where it stopped.
-• New setting, Tap the playing song to pause: tapping the song that's playing, its cover, or Play on a one-song album pauses and resumes it instead of starting over.
+• Swipe the mini player down to stop the music.
+• Optional: tap the playing song to pause it.
+• Lyrics can be translated, or shown in English letters.

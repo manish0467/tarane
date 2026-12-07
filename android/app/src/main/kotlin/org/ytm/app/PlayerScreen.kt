@@ -500,6 +500,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
         // The title opens its album and the artist their page, closing the player first.
         val openArtist = artistId?.let { { close(); openTarget(Target.Artist(it)) } }
         val response by model.lyrics.collectAsStateWithLifecycle()
+        val lyricAddOns = rememberLyricsAddOns(model)
         // The cover's view and the lyrics or queue panel share this space; [panel] moves
         // between them while the cover layer shrinks into the panel's header and back.
         Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(sheet.nestedScroll)) {
@@ -584,7 +585,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                 }
                 // Between lyrics and the queue the cover stays put and only the content swaps.
                 Crossfade(panelKind, Modifier.weight(1f).fillMaxWidth().fadeEdges().nestedScroll(lyricsScroll), tween(Motion.STANDARD), label = "panel") { shown ->
-                    if (shown == PlayerMode.LYRICS) LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty(), playing = state.playing, togglePlay = model::toggle) {
+                    if (shown == PlayerMode.LYRICS) LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty(), playing = state.playing, togglePlay = model::toggle, addOns = lyricAddOns) {
                         position = it
                         model.seek(it)
                     } else InlineQueue(model, state)
@@ -695,8 +696,9 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                     GlassIconButton(Icons.Filled.CloseFullscreen, "Close full-screen lyrics", size = 40.dp) { fullLyrics = false }
                 }
                 val response by model.lyrics.collectAsStateWithLifecycle()
+                val lyricAddOns = rememberLyricsAddOns(model)
                 Box(Modifier.weight(1f).fadeEdges()) {
-                    LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty(), playing = state.playing, togglePlay = model::toggle) {
+                    LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty(), playing = state.playing, togglePlay = model::toggle, addOns = lyricAddOns) {
                         position = it
                         model.seek(it)
                     }
