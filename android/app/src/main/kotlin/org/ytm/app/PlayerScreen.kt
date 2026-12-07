@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Snooze
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
@@ -461,6 +462,10 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                         onClick = { options = false; controls = AudioControls.SPEED })
                     DropdownMenuItem(text = { Text("Equalizer") }, leadingIcon = { Icon(Icons.Filled.Equalizer, null) },
                         onClick = { options = false; controls = AudioControls.EQUALIZER })
+                    val karaoke by org.ytm.app.playback.Karaoke.level.collectAsStateWithLifecycle()
+                    DropdownMenuItem(text = { Text(if (karaoke > 0f) "Karaoke · ${(karaoke * 100).toInt()}%" else "Karaoke") },
+                        leadingIcon = { Icon(Icons.Filled.Mic, null) },
+                        onClick = { options = false; controls = AudioControls.KARAOKE })
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text("Start radio") }, leadingIcon = { Icon(Icons.Filled.Radio, null) },
                         onClick = { options = false; model.radio(song.toTrack()) })
