@@ -109,7 +109,7 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 // Crossfade: songs blend into each other, each at its own matched loudness.
                 Text("Crossfade", Modifier.padding(start = 16.dp, top = 14.dp),
                     style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.ink)
-                Text("Songs blend into the next, DJ-style. Albums still play gapless; off in a Jam.",
+                Text("Songs blend into the next, DJ-style, each at its own matched loudness. Off in a Jam.",
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
                     style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkDim)
                 PillSegmentedControl(org.ytm.app.core.CROSSFADE_CHOICES.map { if (it == 0) "Off" else "${it}s" },

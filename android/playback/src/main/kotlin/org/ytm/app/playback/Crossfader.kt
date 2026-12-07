@@ -1,19 +1,17 @@
-// Builds a second player from Media3's internals, which it marks unstable.
+// Drives Media3's ExoPlayer directly, which it marks unstable.
 @file:OptIn(UnstableApi::class)
 
 package org.ytm.app.playback
 
-import android.content.Context
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.MediaSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -22,24 +20,23 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * Crossfading between songs (Settings, Crossfade), DJ style. A few seconds before a song
- * ends a second, silent-to-the-world "tail" player picks up its last seconds while the main
- * player moves on to the next song, and their volumes cross on equal-power curves, each at
- * its own song's normalized loudness. The main player stays the one the session, queue,
- * Jam, widget and notification follow; the tail is sound only, and goes the moment the fade
- * is done or anything interrupts it (a pause, a skip, a seek).
+ * Crossfading between songs (Settings, Crossfade), DJ style, on the two players of a
+ * [PlayerSwitch]. Some seconds before the fade, the standby player gets the queue at the next
+ * song and readies it, silent and paused. When the fade starts it plays from the top while the
+ * active player carries on with the song ending; the two swap roles at once, so the session,
+ * queue and notification move to the new song, and their volumes cross on equal-power curves,
+ * each at its own normalized loudness, trimmed while they overlap so two loud songs don't clip.
+ * The two players never play the same audio, so there's no seam to hide, and the next song is
+ * already buffered, so there's no gap. A pause, skip or seek during the fade ends it at once.
  *
- * No crossfade when it would be wrong: in a Jam (everyone's position must match), with
- * "end of this song" on the sleep timer, on repeat-one, at the end of the queue, for songs
- * too short to fade, and between songs of the same album, which play gapless as made.
+ * No crossfade in a Jam (everyone's position must match), with "end of this song" on the
+ * sleep timer, on repeat-one, at the end of the queue, or for songs too short to fade.
  */
 internal class Crossfader(
-    context: Context,
-    renderers: DefaultRenderersFactory,
-    sources: MediaSource.Factory,
-    private val engine: ExoPlayer,
+    private val players: PlayerSwitch,
     private val scope: CoroutineScope,
     /** The fade's length in ms, 0 when off. */
     private val fadeMs: () -> Long,
@@ -47,156 +44,190 @@ internal class Crossfader(
     private val allowed: () -> Boolean,
     /** A song's volume once its loudness is normalized, 0..1. */
     private val volumeOf: (MediaItem) -> Float,
-    /** Sets the main player's volume again; it reads [incoming] for the fade's share. */
+    /** Sets the active player's volume again; it reads [incoming] for the fade's share. */
     private val applyVolume: () -> Unit,
-) : Player.Listener {
-    private val tail: ExoPlayer = ExoPlayer.Builder(context, renderers)
-        .setMediaSourceFactory(sources)
-        // The main player holds audio focus; the tail only finishes what it was playing.
-        .setAudioAttributes(AudioAttributes.DEFAULT, false)
-        .setWakeMode(C.WAKE_MODE_NETWORK)
-        .build()
-
-    /** How much of its own volume the main player plays at: 0 → 1 while the next song fades in. */
+) {
+    /** How much of its own volume the active player plays at: 0 → 1 while a new song fades in. */
     var incoming = 1f
         private set
 
-    /** The song and position the tail is ready to take over from, before the fade starts. */
-    private var armed: Pair<String, Long>? = null
+    /** The standby, readied with the queue at the next song, for the fade starting at [start] in [song]. */
+    private class Armed(val song: String, val next: String, val start: Long, val queue: List<String>)
+    private var armed: Armed? = null
+    /** The song fading out, on the player that's now the standby. */
+    private var outgoing: ExoPlayer? = null
     private var fading: Job? = null
-    /**
-     * Our own skip to the next song (its id, and when), which shouldn't end the fade it starts.
-     * The player reports it a moment later, so it's recognised by the song and a short window.
-     */
-    private var ownSkip: Pair<String, Long>? = null
     private var watch: Job? = null
 
+    private val attributes = AudioAttributes.DEFAULT
+    /** While our own swap tells the listeners the song moved on, which isn't a skip. */
+    private var swapping = false
+
     fun start() {
-        engine.addListener(this)
+        players.player.addListener(activeEvents)
         watch = scope.launch {
             while (isActive) {
                 delay(if (nearEnd()) 100 else 500)
-                check()
+                tick()
             }
         }
     }
 
     fun release() {
         watch?.cancel()
-        engine.removeListener(this)
-        stop()
-        tail.release()
+        players.player.removeListener(activeEvents)
+        finish()
+        disarm()
     }
 
     private fun nearEnd(): Boolean {
-        val duration = engine.duration
-        return duration != C.TIME_UNSET && duration - engine.currentPosition < fadeMs() + 8_000
+        val active = players.active
+        val duration = active.duration
+        return duration != C.TIME_UNSET && duration - active.currentPosition < fadeMs() + 10_000
     }
 
-    /** Whether the playing song should crossfade into the next, and if so where the fade starts. */
+    /** Where the fade into the next song starts in the playing one, or null for none. */
     private fun fadeStart(): Long? {
+        val active = players.active
         val fade = fadeMs()
-        if (fade <= 0 || !allowed() || !engine.isPlaying || engine.repeatMode == Player.REPEAT_MODE_ONE) return null
-        if (!engine.hasNextMediaItem()) return null
-        val duration = engine.duration
+        if (fade <= 0 || !allowed() || !active.isPlaying || active.repeatMode == Player.REPEAT_MODE_ONE) return null
+        if (!active.hasNextMediaItem()) return null
+        val duration = active.duration
         if (duration == C.TIME_UNSET || duration < fade * 2 + 10_000) return null
-        val current = engine.currentMediaItem ?: return null
-        val next = engine.getMediaItemAt(engine.nextMediaItemIndex)
-        if (sameAlbum(current, next)) return null
         return duration - fade
     }
 
-    private fun check() {
-        if (fading != null) return
+    private fun tick() {
+        if (fading != null) {
+            // A Jam started, or the end-of-song sleep timer was set, mid-fade: the new song carries on alone.
+            if (!allowed()) finish()
+            return
+        }
+        val active = players.active
+        val song = active.currentMediaItem
         val start = fadeStart()
-        val current = engine.currentMediaItem
-        if (start == null || current == null) { disarm(); return }
-        val position = engine.currentPosition
-        val key = current.mediaId to start
+        if (song == null || start == null) { disarm(); return }
+        val position = active.currentPosition
+        val queue = ids(active)
+        val ready = armed
         when {
-            // Ready the tail a few seconds ahead, paused where the fade will start, so it doesn't buffer then.
-            position < start && start - position < 8_000 && armed != key -> {
-                armed = key
-                tail.setMediaItem(current, start)
-                tail.playbackParameters = engine.playbackParameters
-                tail.playWhenReady = false
-                tail.prepare()
-            }
-            position >= start && armed == key -> begin(current)
-            // Seeked past the fade's start before the tail was ready: this one ends as it always did.
-            position >= start -> {}
+            ready != null && (ready.song != song.mediaId || ready.start != start || ready.queue != queue) -> disarm()
+            // Ready the next song a few seconds ahead, so it doesn't buffer when the fade starts.
+            ready == null && position < start && start - position < 8_000 -> arm(active, song, start, queue)
+            ready != null && position >= start -> begin(ready)
         }
     }
 
-    private fun begin(outgoing: MediaItem) {
-        if (tail.playbackState != Player.STATE_READY) { disarm(); return }
+    private fun ids(player: Player) = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+
+    private fun arm(active: ExoPlayer, song: MediaItem, start: Long, queue: List<String>) {
+        val next = active.nextMediaItemIndex
+        if (next == C.INDEX_UNSET) return
+        val into = players.standby
+        into.stop()
+        into.setMediaItems(List(active.mediaItemCount) { active.getMediaItemAt(it) }, next, 0)
+        into.repeatMode = active.repeatMode
+        into.shuffleModeEnabled = active.shuffleModeEnabled
+        into.playbackParameters = active.playbackParameters
+        into.skipSilenceEnabled = active.skipSilenceEnabled
+        into.volume = 0f
+        into.playWhenReady = false
+        into.prepare()
+        armed = Armed(song.mediaId, queue[next], start, queue)
+    }
+
+    private fun disarm() {
+        if (armed == null) return
         armed = null
-        val volume = volumeOf(outgoing)
-        tail.seekTo(engine.currentPosition)
-        tail.volume = volume
-        tail.play()
+        val standby = players.standby
+        if (standby !== outgoing) {
+            standby.stop()
+            standby.clearMediaItems()
+        }
+    }
+
+    private fun begin(ready: Armed) {
+        val out = players.active
+        val into = players.standby
+        // Not buffered in time, or something moved: this song ends as it always did.
+        if (into.playbackState != Player.STATE_READY || into.currentMediaItem?.mediaId != ready.next) { disarm(); return }
+        armed = null
+        val volume = out.currentMediaItem?.let(volumeOf) ?: 1f
         incoming = 0f
+        into.volume = 0f
+        into.play()
+        // The new song's player takes over audio focus and the headphones-unplugged pause.
+        out.setAudioAttributes(attributes, false)
+        out.setHandleAudioBecomingNoisy(false)
+        into.setAudioAttributes(attributes, true)
+        into.setHandleAudioBecomingNoisy(true)
+        swapping = true
+        try { players.swap() } finally { swapping = false }
+        outgoing = out
+        out.addListener(outgoingEvents)
         applyVolume()
-        ownSkip = engine.getMediaItemAt(engine.nextMediaItemIndex).mediaId to SystemClock.elapsedRealtime()
-        engine.seekToNextMediaItem()
-        val length = (fadeMs() / engine.playbackParameters.speed.coerceAtLeast(0.25f)).toLong()
+        val length = (fadeMs() / into.playbackParameters.speed.coerceAtLeast(0.25f)).toLong()
         fading = scope.launch {
             val started = SystemClock.elapsedRealtime()
             while (isActive) {
                 val f = ((SystemClock.elapsedRealtime() - started).toFloat() / length).coerceIn(0f, 1f)
-                // Equal power: the two together stay as loud as one song all the way through.
-                tail.volume = volume * cos(f * PI.toFloat() / 2)
-                incoming = sin(f * PI.toFloat() / 2)
+                // Equal power: together as loud as one song all the way through. Their peaks can
+                // still add past full scale, so both are trimmed a little while they overlap.
+                val down = cos(f * PI.toFloat() / 2)
+                val up = sin(f * PI.toFloat() / 2)
+                val trim = 1f / sqrt((up + down).coerceAtLeast(1f))
+                out.volume = volume * down * trim
+                incoming = up * trim
                 applyVolume()
                 if (f >= 1f) break
-                delay(30)
+                delay(25)
             }
-            stop()
+            finish()
         }
     }
 
-    /** Ends any fade now: the tail goes quiet and the main player is back at its full volume. */
-    private fun stop() {
+    /** Ends a fade now: the song fading out stops, and the new one is at its full volume. */
+    private fun finish() {
         fading?.cancel()
         fading = null
-        disarm()
+        outgoing?.let { out ->
+            out.removeListener(outgoingEvents)
+            out.volume = 0f
+            out.stop()
+            out.clearMediaItems()
+        }
+        outgoing = null
         if (incoming != 1f) {
             incoming = 1f
             applyVolume()
         }
     }
 
-    private fun disarm() {
-        if (armed == null && fading == null && tail.mediaItemCount == 0) return
-        armed = null
-        tail.stop()
-        tail.clearMediaItems()
+    /** What the listener hears on the active player ends a fade early; a move there undoes readying. */
+    private val activeEvents = object : Player.Listener {
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (swapping) return
+            // Paused mid-fade (by hand, a call, unplugged headphones): the old song goes now.
+            if (!playWhenReady) { finish(); disarm() }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (swapping) return
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || fading != null) finish()
+            disarm()
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) { finish(); disarm() }
+        }
+
+        override fun onPlayerError(error: PlaybackException) { finish(); disarm() }
     }
 
-    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        // Paused mid-fade (by hand, a call, unplugged headphones): finish the fade at once.
-        if (!playWhenReady) stop()
-    }
-
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        if (!isOwnSkip(mediaItem)) stop()
-    }
-
-    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK && !isOwnSkip(newPosition.mediaItem)) stop()
-    }
-
-    private fun isOwnSkip(item: MediaItem?): Boolean {
-        val (id, at) = ownSkip ?: return false
-        return item?.mediaId == id && SystemClock.elapsedRealtime() - at < 1_000
-    }
-
-    private fun sameAlbum(a: MediaItem, b: MediaItem): Boolean {
-        val album = a.mediaMetadata.albumTitle?.toString()?.trim().orEmpty()
-        if (album.isEmpty() || !album.equals(b.mediaMetadata.albumTitle?.toString()?.trim(), ignoreCase = true)) return false
-        val idA = a.mediaMetadata.extras?.getString("albumId")
-        val idB = b.mediaMetadata.extras?.getString("albumId")
-        // Same name, and the same album id where both have one (two albums can share a title).
-        return idA.isNullOrBlank() || idB.isNullOrBlank() || idA == idB
+    /** The song fading out reaching its end, or failing, is the end of the fade. */
+    private val outgoingEvents = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = finish()
+        override fun onPlaybackStateChanged(playbackState: Int) { if (playbackState == Player.STATE_ENDED) finish() }
+        override fun onPlayerError(error: PlaybackException) = finish()
     }
 }

@@ -114,13 +114,17 @@ class PlaybackService : MediaLibraryService() {
                     .build()
         }
         val sources = SongSources(this, music.downloads, music.songCache, streams)
-        engine = ExoPlayer.Builder(this, renderers)
+        // Two players behind one (see PlayerSwitch): the second starts the next song for a crossfade.
+        // Only the one playing for the listener holds audio focus and pauses for unplugged headphones.
+        fun player(main: Boolean) = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(sources)
-            .setAudioAttributes(AudioAttributes.DEFAULT, true)
-            .setHandleAudioBecomingNoisy(true)
+            .setAudioAttributes(AudioAttributes.DEFAULT, main)
+            .setHandleAudioBecomingNoisy(main)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setUseLazyPreparation(true)
             .build()
+        val players = PlayerSwitch(player(true), player(false))
+        engine = players.player
         val queue = SongQueue(engine, music, scope)
         jam = JamSession(engine, queue, music, scope, ::roomChanged)
         JamControls.session = jam
@@ -175,7 +179,7 @@ class PlaybackService : MediaLibraryService() {
         fun updateVolume() {
             engine.volume = volumeOf(engine.currentMediaItem) * crossfader.incoming
         }
-        crossfader = Crossfader(this, renderers, sources, engine, scope,
+        crossfader = Crossfader(players, scope,
             fadeMs = { music.settings.current.crossfadeSeconds * 1000L },
             allowed = { JamControls.status.value.code == null && SleepTimer.until.value != SleepTimer.END_OF_SONG },
             volumeOf = ::volumeOf,
