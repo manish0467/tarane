@@ -22,13 +22,15 @@
 }
 
 * { box-sizing: border-box; }
-html { background: var(--night); color: var(--paper); scroll-behavior: smooth; }
+/* Clip, not just hide: phone browsers let you drag sideways into whatever pokes past body's overflow-x: hidden. */
+html { background: var(--night); color: var(--paper); scroll-behavior: smooth; overflow-x: clip; }
 body {
   margin: 0;
   font: 400 1.0625rem/1.6 Inter, system-ui, sans-serif;
   background: var(--night);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  overflow-x: clip;
 }
 img { max-width: 100%; }
 a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
@@ -365,7 +367,8 @@ section h2 { margin: 0 0 1.25rem; font-weight: 600; font-size: clamp(1.9rem, 4.2
 /* ---------- Install ---------- */
 .install { position: relative; max-width: calc(52rem + 2 * var(--gutter)); margin: 0 auto; }
 .install-glow {
-  position: absolute; inset: 2rem -20% auto; height: 26rem; z-index: -1;
+  /* Spreads past the column on wide screens, but never past the screen's own edges. */
+  position: absolute; inset: 2rem max(-20%, calc((100% - 100vw) / 2)) auto; height: 26rem; z-index: -1;
   background: radial-gradient(closest-side, rgba(255, 140, 90, 0.16), transparent);
 }
 .install ol { list-style: none; counter-reset: step; margin: 2rem 0 0; padding: 0; display: grid; gap: 1rem; }
