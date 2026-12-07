@@ -176,6 +176,7 @@ async fn main() -> R {
         check(w["members"] == json!([{ "id": w["you"], "name": "Alice" }]), &format!("members/name cleaned: {w}"))?;
         check(w["state"].is_null() && w["tick"].is_null(), "no state yet")?;
         check(w["now"].is_number(), "now")?;
+        check(w["features"] == json!(["react", "vote"]) && w["votes"] == json!({}), "features and votes")?;
         Ok::<_, Box<dyn std::error::Error>>(w)
     }.await);
     let a_id = wa["you"].clone();
@@ -298,6 +299,28 @@ async fn main() -> R {
             let m = expect(ws, "control").await?;
             check(m["queue"] == true, &m.to_string())?;
         }
+        R::Ok(())
+    }.await);
+
+    step!("reactions and votes", async {
+        send(&mut b, json!({ "t": "react", "e": "🔥" })).await?;
+        for ws in [&mut a, &mut c] {
+            let m = expect(ws, "react").await?;
+            check(m["e"] == "🔥" && m["name"] == "Guest", &m.to_string())?;
+        }
+        expect_none(&mut b, "react").await?;
+        send(&mut b, json!({ "t": "react", "e": "<script>" })).await?;
+        expect_error(&mut b, "bad").await?;
+        send(&mut b, json!({ "t": "vote", "vid": "bbbbbbbbbbb", "v": -1 })).await?;
+        send(&mut c, json!({ "t": "vote", "vid": "bbbbbbbbbbb", "v": -1 })).await?;
+        expect(&mut a, "votes").await?;
+        let m = expect(&mut a, "votes").await?;
+        check(m["vid"] == "bbbbbbbbbbb" && m["up"] == 0 && m["down"] == 2, &m.to_string())?;
+        send(&mut c, json!({ "t": "vote", "vid": "bbbbbbbbbbb", "v": 1 })).await?;
+        let m = expect(&mut a, "votes").await?;
+        check(m["up"] == 1 && m["down"] == 1, &m.to_string())?;
+        send(&mut b, json!({ "t": "vote", "vid": "../x", "v": 1 })).await?;
+        expect_error(&mut b, "bad").await?;
         R::Ok(())
     }.await);
 

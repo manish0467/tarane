@@ -313,6 +313,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
     var sleepPicker by remember { mutableStateOf(false) }
     var nerd by rememberSaveable { mutableStateOf(false) }
     val sleepUntil by model.sleepTimer.collectAsStateWithLifecycle()
+    val jam by model.jam.collectAsStateWithLifecycle()
     var options by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf<AudioControls?>(null) }
     val tick = rememberTick()
@@ -672,6 +673,8 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
             ) { model.repeat() }
         }
         Spacer(Modifier.height(18.dp))
+        // In a Jam, reactions for everyone to see.
+        if (jam.canReact) ReactionBar(Modifier.padding(bottom = 10.dp))
         // The secondary panels, on one glass pill.
         Row(
             Modifier.fillMaxWidth().height(52.dp).glassFill(CircleShape, strong = true).padding(horizontal = 6.dp),

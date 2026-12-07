@@ -56,16 +56,23 @@ The client side is `src/jam.rs` (connection) and `src/ui/jam.rs` (sync). Here is
   the object.
 - **Server to client** messages:
   - `welcome` holds you, host, control, members, the stored state and tick, and the server time.
+    It also lists `features` beyond v1 (`react`, `vote`) and the songs' `votes` (`{vid: [up, down]}`).
+    A relay without them refuses those messages as `bad`, so clients check before sending.
   - `members` goes out on every join, leave and host change.
   - `control` tells everyone whether guests may control playback.
   - `state` and `tick` are stamped with `ts` and go to everyone except the sender.
   - `req` reaches the host only.
+  - `react {from, name, e}` goes to everyone except the sender.
+  - `votes {vid, up, down}` goes to everyone when a song's votes change, counting only
+    members still in the room.
   - `pong`, `error`, and `ended` round out the set.
 - **Client to server**:
   - `ping {c}` is for clock sync.
   - Only the host can send `state`, `tick`, `control {on}` and `end`. Anyone else gets `denied`.
   - `req {cmd}` is forwarded to the host. `add` and `next` are always allowed.
     `toggle`, `skip`, `prev`, `seek` and `jump` need guest control on.
+  - `react {e}` sends a reaction, one of 🔥 ❤️ 😂 🙌 😮 💃. Anyone may.
+  - `vote {vid, v}` votes on a song: 1 up, -1 down, 0 takes the vote back. Anyone may.
   - `bye` leaves the room.
 - **Errors** are `not_found`, `taken`, `full` and `bad`. These close the socket with
   4004, 4009, 4029 and 4000. `rate`, `denied`, and `bad` for a single bad frame keep the

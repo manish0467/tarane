@@ -12,6 +12,14 @@ pub struct JamMember {
     pub name: String,
 }
 
+/// A song's votes in a room, from those in it now.
+#[derive(uniffi::Record)]
+pub struct JamVotes {
+    pub video_id: String,
+    pub up: u32,
+    pub down: u32,
+}
+
 #[derive(uniffi::Record)]
 pub struct JamPlayback {
     pub video_id: String,
@@ -94,6 +102,18 @@ pub enum JamUpdate {
         control: bool,
         queue: bool,
         members: Vec<JamMember>,
+        /// Whether the relay passes on reactions and votes (an older one refuses them).
+        reactions: bool,
+        votes: Vec<JamVotes>,
+    },
+    /// Someone else reacted; `emoji` is one of [`jam_reactions`].
+    Reaction {
+        from: String,
+        name: String,
+        emoji: String,
+    },
+    Votes {
+        votes: JamVotes,
     },
     Members {
         host: String,
@@ -140,12 +160,27 @@ impl From<Event> for JamUpdate {
                 control,
                 queue,
                 members: m,
+                features,
+                votes,
             } => Self::Welcome {
                 you,
                 host,
                 control,
                 queue,
                 members: members(m),
+                reactions: ["react", "vote"].iter().all(|f| features.iter().any(|x| x == f)),
+                votes: votes
+                    .into_iter()
+                    .map(|(video_id, (up, down))| JamVotes { video_id, up, down })
+                    .collect(),
+            },
+            Event::Reaction { from, name, emoji } => Self::Reaction { from, name, emoji },
+            Event::Votes { vid, up, down } => Self::Votes {
+                votes: JamVotes {
+                    video_id: vid,
+                    up,
+                    down,
+                },
             },
             Event::Members { host, members: m } => Self::Members {
                 host,
@@ -192,6 +227,11 @@ pub struct JamRoom {
     conn: Jam,
     // Dropping the foreign handle also releases the sleeping event pump.
     pump: Mutex<Option<crate::AbortOnDrop>>,
+}
+/// The reactions a room passes on, in the order to offer them.
+#[uniffi::export]
+pub fn jam_reactions() -> Vec<String> {
+    jam::REACTIONS.iter().map(|e| e.to_string()).collect()
 }
 #[uniffi::export]
 pub fn jam_code(input: String) -> Option<String> {
@@ -282,6 +322,14 @@ impl JamRoom {
     pub fn request(&self, action: JamAction) {
         self.conn.request(action.into())
     }
+    /// Only when the welcome said `reactions`.
+    pub fn react(&self, emoji: String) {
+        self.conn.react(&emoji)
+    }
+    /// 1 up, -1 down, 0 takes it back. Only when the welcome said `reactions`.
+    pub fn vote(&self, video_id: String, value: i8) {
+        self.conn.vote(&video_id, value)
+    }
     pub fn send_state(&self, queue: JamQueue, playback: JamPlayback) {
         self.conn.send_state(&RoomState {
             queue: queue.tracks.into_iter().map(Into::into).collect(),
@@ -317,12 +365,17 @@ mod tests {
         assert_eq!(jam_code("INVALID".into()), None);
         room.permissions(true, false);
         room.request(JamAction::Seek { ms: 920 });
+        room.react("🔥".into());
+        room.react("nope".into());
+        room.vote("dQw4w9WgXcQ".into(), -1);
         room.leave(true);
         assert_eq!(
             messages(),
             vec![
                 json!({"t":"control","on":true,"queue":false}),
                 json!({"t":"req","cmd":{"k":"seek","pos":920}}),
+                json!({"t":"react","e":"🔥"}),
+                json!({"t":"vote","vid":"dQw4w9WgXcQ","v":-1}),
                 json!({"t":"end"}),
                 json!({"t":"bye"})
             ]

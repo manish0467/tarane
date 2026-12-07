@@ -87,7 +87,10 @@ internal fun JamSheet(model: PlayerModel, invitation: String) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Header(room)
-            if (room.code == null) Lobby(model, invitation, online)
+            if (room.code == null) {
+                LastJam(model)
+                Lobby(model, invitation, online)
+            }
             else Room(model, room, invitation)
             room.message?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = glass.inkDim,
@@ -133,6 +136,25 @@ private fun LiveBadge(live: Boolean) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(8.dp).graphicsLayer { alpha = if (live) pulse else 1f }.background(color, CircleShape))
         Text(if (live) "LIVE" else "SYNCING", style = MaterialTheme.typography.labelSmall, color = glass.ink, letterSpacing = 0.1.em)
+    }
+}
+
+/** The Jam that ended in the last few hours, with its recap to share. */
+@Composable
+private fun LastJam(model: PlayerModel) {
+    val glass = LocalGlass.current
+    val jams by remember { model.plays.observeJams() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val plays by remember { model.plays.observeJamPlays() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val last = jams.maxByOrNull { it.startedAt } ?: return
+    val ended = last.endedAt ?: return
+    if (System.currentTimeMillis() - ended > 12 * 60 * 60_000L) return
+    val heard = plays.count { it.jamId == last.id }
+    if (heard == 0) return
+    Column(Modifier.fillMaxWidth().glassFill(Shapes.card, strong = true).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Your last Jam", style = MaterialTheme.typography.titleMedium, color = glass.ink)
+        Text("Room ${last.code} · $heard ${if (heard == 1) "song" else "songs"} · ${listenTime(ended - last.startedAt)} together",
+            style = MaterialTheme.typography.bodyMedium, color = glass.inkDim)
+        ShareRecapWideButton(model, last.id, Modifier.fillMaxWidth())
     }
 }
 

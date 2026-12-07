@@ -6,6 +6,7 @@ import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
@@ -74,6 +75,22 @@ data class JamMemberRow(
     val leftAt: Long?,
 )
 
+/** A reaction sent in a Jam (by this phone when [you]), and the song it was sent during. */
+@Entity(tableName = "jam_reactions", indices = [Index("jamId")])
+data class JamReactionRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val jamId: String,
+    val videoId: String?,
+    val emoji: String,
+    val name: String,
+    val you: Boolean,
+    val at: Long,
+)
+
+/** A song's latest votes in a Jam: how many up and down from those in the room. */
+@Entity(tableName = "jam_votes", primaryKeys = ["jamId", "videoId"])
+data class JamVoteRow(val jamId: String, val videoId: String, val up: Int, val down: Int)
+
 @Dao
 internal interface PlayDao {
     @Insert
@@ -115,6 +132,24 @@ internal interface PlayDao {
     @Query("SELECT * FROM jam_members ORDER BY joinedAt")
     fun observeMembers(): Flow<List<JamMemberRow>>
 
+    @Insert
+    suspend fun insertReaction(row: JamReactionRow)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putVotes(row: JamVoteRow)
+
+    @Query("SELECT * FROM jam_reactions ORDER BY at")
+    fun observeReactions(): Flow<List<JamReactionRow>>
+
+    @Query("SELECT * FROM jam_votes")
+    fun observeVotes(): Flow<List<JamVoteRow>>
+
+    @Query("DELETE FROM jam_reactions")
+    suspend fun clearReactions()
+
+    @Query("DELETE FROM jam_votes")
+    suspend fun clearVotes()
+
     @Query("DELETE FROM jams")
     suspend fun clearJams()
 
@@ -122,7 +157,7 @@ internal interface PlayDao {
     suspend fun clearMembers()
 }
 
-@Database(entities = [PlayRow::class, JamRow::class, JamMemberRow::class], version = 2, exportSchema = false)
+@Database(entities = [PlayRow::class, JamRow::class, JamMemberRow::class, JamReactionRow::class, JamVoteRow::class], version = 3, exportSchema = false)
 internal abstract class PlayDatabase : RoomDatabase() {
     abstract fun plays(): PlayDao
 }
@@ -141,9 +176,20 @@ private val TO_2 = object : Migration(1, 2) {
     }
 }
 
+/** Version 3: Jam reactions, and the votes songs got. */
+private val TO_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS jam_reactions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, jamId TEXT NOT NULL, " +
+            "videoId TEXT, emoji TEXT NOT NULL, name TEXT NOT NULL, you INTEGER NOT NULL, at INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_jam_reactions_jamId ON jam_reactions (jamId)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS jam_votes (jamId TEXT NOT NULL, videoId TEXT NOT NULL, up INTEGER NOT NULL, " +
+            "down INTEGER NOT NULL, PRIMARY KEY(jamId, videoId))")
+    }
+}
+
 /** The listening history kept on this phone (never sent anywhere), Jams included. */
 class PlayLog internal constructor(app: Application) {
-    private val dao = Room.databaseBuilder(app, PlayDatabase::class.java, "plays.db").addMigrations(TO_2).build().plays()
+    private val dao = Room.databaseBuilder(app, PlayDatabase::class.java, "plays.db").addMigrations(TO_2, TO_3).build().plays()
 
     suspend fun record(row: PlayRow) = withContext(Dispatchers.IO) { dao.insert(row) }
 
@@ -166,6 +212,14 @@ class PlayLog internal constructor(app: Application) {
 
     suspend fun memberLeft(jamId: String, memberId: String, at: Long) = withContext(Dispatchers.IO) { dao.memberLeft(jamId, memberId, at) }
 
+    suspend fun reacted(row: JamReactionRow) = withContext(Dispatchers.IO) { dao.insertReaction(row) }
+
+    suspend fun voted(row: JamVoteRow) = withContext(Dispatchers.IO) { dao.putVotes(row) }
+
+    fun observeJamReactions(): Flow<List<JamReactionRow>> = dao.observeReactions()
+
+    fun observeJamVotes(): Flow<List<JamVoteRow>> = dao.observeVotes()
+
     suspend fun jamEnded(jamId: String, at: Long) = withContext(Dispatchers.IO) {
         dao.everyoneLeft(jamId, at)
         dao.endJam(jamId, at)
@@ -174,6 +228,8 @@ class PlayLog internal constructor(app: Application) {
     suspend fun clear() = withContext(Dispatchers.IO) {
         dao.clear()
         dao.clearMembers()
+        dao.clearReactions()
+        dao.clearVotes()
         dao.clearJams()
     }
 }
