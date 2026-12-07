@@ -1,11 +1,12 @@
-• Fixed an artist's Share button sitting off screen.
-• The screen stays awake while Tarane is open.
-• Swipe the mini player down to stop the music.
-• Optional: tap the playing song to pause it.
-• Lyrics can be translated or romanized.
-• Share a lyric as an animated story card.
+• Fixed an artist's Share button off screen.
+• The screen stays on while Tarane is open.
+• Swipe the mini player down to stop.
+• Optional: tap the playing song to pause.
+• Translated or romanized lyrics.
+• Lyric story cards to share.
 • Crossfade songs, DJ-style.
-• Jam: reactions, song votes, a recap to share.
-• On this day: replay what you played on this date.
-• Search by lyrics: type a line stuck in your head.
+• Jam: reactions, song votes, a recap.
+• On this day: what you played on this date.
+• Search by lyrics: type a line you remember.
 • Snooze a song or artist for a while.
+• The sleep timer fades out gently.

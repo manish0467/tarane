@@ -177,8 +177,9 @@ class PlaybackService : MediaLibraryService() {
         }
         // While a crossfade brings the next song in, its volume rises from nothing to its own.
         fun updateVolume() {
-            engine.volume = volumeOf(engine.currentMediaItem) * crossfader.incoming
+            engine.volume = volumeOf(engine.currentMediaItem) * crossfader.incoming * SleepTimer.volume.value
         }
+        SleepTimer.applyVolume = ::updateVolume
         crossfader = Crossfader(players, scope,
             fadeMs = { music.settings.current.crossfadeSeconds * 1000L },
             allowed = { JamControls.status.value.code == null && SleepTimer.until.value != SleepTimer.END_OF_SONG },
@@ -216,7 +217,7 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 lastRefreshMs = null
-                engine.volume = crossfader.incoming
+                engine.volume = crossfader.incoming * SleepTimer.volume.value
                 if (music.settings.current.hideExplicit) queue.removeHidden()
             }
 
@@ -341,6 +342,7 @@ class PlaybackService : MediaLibraryService() {
         JamControls.session = null
         SleepTimer.set(null)
         SleepTimer.player = null
+        SleepTimer.applyVolume = {}
         jam.leave(end = false)
         scope.cancel()
         NowPlayingWidget.clear(this)
