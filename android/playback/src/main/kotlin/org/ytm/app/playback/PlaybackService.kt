@@ -104,11 +104,11 @@ class PlaybackService : MediaLibraryService() {
         val music = (application as YtmApplication).music
         val streams = Streams(music)
         equalizer = SessionEqualizer(music)
-        // The equalizer runs in the player's own audio path, ahead of speed and pitch.
+        // Karaoke and the equalizer run in the player's own audio path, ahead of speed and pitch.
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(EqAudioProcessor(equalizer.params)))
+                    .setAudioProcessors(arrayOf(KaraokeAudioProcessor(), EqAudioProcessor(equalizer.params)))
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()

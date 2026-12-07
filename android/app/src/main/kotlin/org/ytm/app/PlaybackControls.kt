@@ -26,6 +26,7 @@ import org.ytm.app.core.load
 import kotlin.math.roundToInt
 import androidx.compose.foundation.horizontalScroll
 import org.ytm.app.core.GlassChip
+import androidx.compose.material3.MaterialTheme
 
 /** The desktop app's equalizer presets, as gain in dB for each band (31 Hz to 16 kHz). */
 internal enum class EqPreset(val title: String, private val gains: List<Float>) {
@@ -51,7 +52,7 @@ internal enum class EqPreset(val title: String, private val gains: List<Float>) 
     }
 }
 
-internal enum class AudioControls { SPEED, EQUALIZER }
+internal enum class AudioControls { SPEED, EQUALIZER, KARAOKE }
 
 @Composable
 internal fun PlaybackControls(model: PlayerModel, controls: AudioControls, close: () -> Unit) {
@@ -68,11 +69,22 @@ internal fun PlaybackControls(model: PlayerModel, controls: AudioControls, close
 
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(if (controls == AudioControls.SPEED) "Speed and pitch" else "Equalizer") },
+        title = { Text(when (controls) { AudioControls.SPEED -> "Speed and pitch"; AudioControls.EQUALIZER -> "Equalizer"; AudioControls.KARAOKE -> "Karaoke" }) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val preferences = values
-                if (preferences != null && controls == AudioControls.SPEED) {
+                if (controls == AudioControls.KARAOKE) {
+                    val level by org.ytm.app.playback.Karaoke.level.collectAsStateWithLifecycle()
+                    Text("Turns the lead voice down so you can sing it yourself. Works best on studio recordings; " +
+                        "live songs and some mixes keep more of the voice. Bass and drums stay.",
+                        style = MaterialTheme.typography.bodyMedium)
+                    AudioSlider("Voice taken out", level * 100f, 0f..100f, 9, "%.0f%%") { org.ytm.app.playback.Karaoke.set(it / 100f) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Off" to 0f, "Half" to 0.5f, "Full" to 1f).forEach { (label, value) ->
+                            GlassChip(label, selected = level == value) { org.ytm.app.playback.Karaoke.set(value) }
+                        }
+                    }
+                } else if (preferences != null && controls == AudioControls.SPEED) {
                     AudioSlider("Speed", preferences.speed, 0.5f..2f, 14, "%.2f×") { save { model.settings.speed(it) } }
                     AudioSlider("Pitch", preferences.pitch, 0.5f..2f, 14, "%.2f×") { save { model.settings.pitch(it) } }
                 } else if (preferences != null) {
