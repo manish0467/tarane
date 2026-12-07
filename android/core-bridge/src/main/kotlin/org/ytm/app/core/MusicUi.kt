@@ -193,6 +193,8 @@ interface SongActions {
     fun removeDownload(track: Track) {}
     fun addToPlaylist(track: Track)
     fun removeFromPlaylist(track: Track, playlistId: String, setId: String)
+    /** Takes a song or an artist out of rotation for a while (see [Snooze]). */
+    fun snooze(snooze: Snooze) {}
 }
 
 val LocalDownloadedSongs = staticCompositionLocalOf<Set<String>> { emptySet() }
@@ -215,6 +217,8 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
     val context = androidx.compose.ui.platform.LocalContext.current
     val requestNotifications = LocalDownloadNotificationPermission.current
     var open by remember { mutableStateOf(false) }
+    var snoozing by remember { mutableStateOf(false) }
+    if (snoozing) SnoozeDialog(track) { snoozing = false }
     Box {
         IconButton(onClick = { open = true }) {
             Icon(Icons.Filled.MoreVert, contentDescription = "More options for ${track.title}",
@@ -240,6 +244,7 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
                 DropdownMenuItem(text = { Text("Go to album") }, onClick = { open = false; openTarget(Target.Album(album)) })
             }
             DropdownMenuItem(text = { Text("Share") }, onClick = { open = false; share(context, track.title, Links.song(track.id)) })
+            DropdownMenuItem(text = { Text("Snooze…") }, onClick = { open = false; snoozing = true })
             if (playlistId != null && setId != null) {
                 DropdownMenuItem(text = { Text("Remove from playlist") }, onClick = {
                     open = false
@@ -248,6 +253,50 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
             }
         }
     }
+}
+
+/**
+ * Snooze: this song, or one of its artists, for a day to three months. Radio, autoplay and
+ * the rest of a playlist leave it out meanwhile; picking it yourself still plays it.
+ */
+@Composable
+fun SnoozeDialog(track: Track, close: () -> Unit) {
+    val actions = LocalSongActions.current
+    val glass = LocalGlass.current
+    // What to snooze: the song, or one of its artists (by name on the dialog).
+    val choices = listOf(Triple(Snooze.Kind.SONG, track.id, "This song · ${track.title}")) +
+        track.artists.filter { it.name.isNotBlank() }.map { Triple(Snooze.Kind.ARTIST, Snooze.artistKey(it.id, it.name), it.name) }
+    var what by remember { mutableStateOf(0) }
+    var length by remember { mutableStateOf(1) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Snooze") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Radio, autoplay and playlists skip it meanwhile. You can still play it yourself.",
+                    style = MaterialTheme.typography.bodyMedium, color = glass.inkDim)
+                choices.forEachIndexed { i, (_, _, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { what = i }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(selected = what == i, onClick = { what = i })
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    Snooze.CHOICES.forEachIndexed { i, (label, _) -> GlassChip(label, length == i) { length = i } }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                val (kind, id, label) = choices[what]
+                val days = Snooze.CHOICES[length].second
+                actions.snooze(Snooze(kind, id, if (kind == Snooze.Kind.SONG) track.title else label,
+                    System.currentTimeMillis() + days * 86_400_000L))
+                close()
+            }) { Text("Snooze") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = close) { Text("Cancel") } },
+    )
 }
 
 /** Opens an album, playlist or artist page, or plays a song; provided by the app's navigation. */

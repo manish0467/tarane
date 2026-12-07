@@ -188,7 +188,13 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             music.settings.read()
             var previous = music.streamQuality()
+            var snoozes = music.settings.current.snoozed
             music.settings.values.filterNotNull().collect { preferences ->
+                // A new snooze takes its songs out of what's still to come.
+                if (preferences.snoozed != snoozes) {
+                    if (preferences.snoozed.any { it !in snoozes }) queue.removeSnoozed()
+                    snoozes = preferences.snoozed
+                }
                 updateVolume()
                 val parameters = PlaybackParameters(if (JamControls.status.value.code == null) preferences.speed else 1f, preferences.pitch)
                 if (engine.playbackParameters != parameters) engine.playbackParameters = parameters

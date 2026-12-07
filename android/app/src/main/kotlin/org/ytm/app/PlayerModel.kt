@@ -11,9 +11,11 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.ytm.app.core.*
 import org.ytm.app.playback.JamControls
+import org.ytm.app.core.covers
 import uniffi.ytm_ffi.JamAction
 import org.ytm.app.playback.PlaybackService
 import org.ytm.app.playback.asMediaItem
+import org.ytm.app.playback.toTrack
 import uniffi.ytm_ffi.SearchScope
 import uniffi.ytm_ffi.Track
 import uniffi.ytm_ffi.Lyrics
@@ -287,6 +289,19 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     fun closePlaylistEdit() { playlistEdit.value = null }
 
     override fun addToPlaylist(track: Track) { playlistEdit.value = SongPlaylistEdit.Add(track) }
+
+    /** Snoozes a song or artist; when that's what's playing, it moves on to the next song. */
+    override fun snooze(snooze: org.ytm.app.core.Snooze) {
+        command { p ->
+            music.settings.snooze(snooze)
+            val days = ((snooze.until - System.currentTimeMillis() + 3_600_000) / 86_400_000).coerceAtLeast(1)
+            messages.emit("${snooze.label} snoozed for ${if (days == 1L) "a day" else "$days days"}")
+            val playing = p.currentMediaItem?.toTrack() ?: return@command
+            if (!jam.value.guest && listOf(snooze).covers(playing) && p.hasNextMediaItem()) p.seekToNextMediaItem()
+        }
+    }
+
+    fun wake(snooze: org.ytm.app.core.Snooze) = viewModelScope.launch { music.settings.wake(snooze.kind, snooze.id) }
 
     override fun removeFromPlaylist(track: Track, playlistId: String, setId: String) {
         playlistEdit.value = SongPlaylistEdit.Remove(track, playlistId, setId)

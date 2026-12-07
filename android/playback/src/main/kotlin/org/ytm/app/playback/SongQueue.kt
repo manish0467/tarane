@@ -3,6 +3,8 @@
 
 package org.ytm.app.playback
 
+import org.ytm.app.core.covers
+
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 
@@ -181,6 +183,25 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
     private fun hidden(item: MediaItem): Boolean =
         music.settings.current.hideExplicit && item.mediaMetadata.extras?.getBoolean("explicit") == true
 
+    /** Snoozed (Settings, Snoozed): left out of what plays on by itself, though a song picked still plays. */
+    private fun snoozed(item: MediaItem): Boolean {
+        val snoozes = music.settings.current.snoozed
+        if (snoozes.isEmpty()) return false
+        val extras = item.mediaMetadata.extras
+        return snoozes.covers(item.videoId, extras?.getStringArray("artistIds")?.toList().orEmpty(),
+            extras?.getStringArray("artistNames")?.toList().orEmpty())
+    }
+
+    private fun left(item: MediaItem) = hidden(item) || snoozed(item)
+
+    /** Takes what's snoozed out of the songs still to come, after a new snooze. */
+    fun removeSnoozed() {
+        if (guest) return
+        for (i in engine.mediaItemCount - 1 downTo engine.currentMediaItemIndex + 1) {
+            if (snoozed(engine.getMediaItemAt(i))) engine.removeMediaItem(i)
+        }
+    }
+
     fun removeHidden() {
         if (guest) return
         for (i in engine.mediaItemCount - 1 downTo 0) {
@@ -273,7 +294,8 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
             val track = (selected ?: mediaItems.firstOrNull())?.jamTrack() ?: return Futures.immediateVoidFuture()
             return request(if (track.id == engine.currentMediaItem?.videoId) JamAction.Toggle else JamAction.Add(track))
         }
-        val visible = mediaItems.filterNot(::hidden)
+        // Snoozed songs stay out of a playlist or album you play, except the one you picked.
+        val visible = mediaItems.filterNot { hidden(it) || (it !== selected && snoozed(it)) }
         if (mediaItems.isNotEmpty() && (visible.isEmpty() || selected?.let(::hidden) == true)) {
             return Futures.immediateVoidFuture()
         }
@@ -316,7 +338,7 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
             try {
                 val songs = music.client().moreQuickPicks(seed)
                 val seen = items().map { it.videoId }.toMutableSet()
-                append(songs.filter { seen.add(it.id) }.map { it.asMediaItem() }.filterNot(::hidden))
+                append(songs.filter { seen.add(it.id) }.map { it.asMediaItem() }.filterNot(::left))
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { android.util.Log.w("YtmApp", "Radio failed: ${e.javaClass.simpleName}") }
         }
@@ -342,7 +364,7 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
                 val overlap = minOf(tracks.size, loaded.size - offset)
                 if (tracks.take(overlap).map { it.id } != loaded.subList(offset, offset + overlap)) return
                 offset += overlap
-                val more = tracks.drop(overlap).map { it.asMediaItem() }.filterNot(::hidden)
+                val more = tracks.drop(overlap).map { it.asMediaItem() }.filterNot(::left)
                 val order = original
                 if (order == null) append(more)
                 else if (more.isNotEmpty()) {
