@@ -106,6 +106,17 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 SettingSwitch("Autoplay", settings.autoplay, subtitle = "When the queue ends, keep playing similar songs") {
                     change { music.settings.autoplay(it) }
                 }
+                // Crossfade: songs blend into each other, each at its own matched loudness.
+                Text("Crossfade", Modifier.padding(start = 16.dp, top = 14.dp),
+                    style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.ink)
+                Text("Songs blend into the next, DJ-style, each at its own matched loudness. Off in a Jam.",
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkDim)
+                PillSegmentedControl(org.ytm.app.core.CROSSFADE_CHOICES.map { if (it == 0) "Off" else "${it}s" },
+                    org.ytm.app.core.CROSSFADE_CHOICES.indexOf(settings.crossfadeSeconds).coerceAtLeast(0),
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                    change { music.settings.crossfade(org.ytm.app.core.CROSSFADE_CHOICES[it]) }
+                }
                 SettingSwitch("Tap the playing song to pause", settings.tapToToggle,
                     subtitle = "Tapping the song that's playing (in a list, on its cover, or Play on a one-song album or playlist) pauses or resumes it instead of starting it over") {
                     change { music.settings.tapToToggle(it) }
