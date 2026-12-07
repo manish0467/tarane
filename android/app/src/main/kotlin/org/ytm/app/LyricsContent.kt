@@ -1,5 +1,7 @@
 package org.ytm.app
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +37,110 @@ import org.ytm.app.core.LoadState
 import org.ytm.app.core.LoadingRow
 import org.ytm.app.core.MessageRow
 import uniffi.ytm_ffi.Lyrics
+import uniffi.ytm_ffi.LyricsExtras
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontStyle
+
+/**
+ * Translation and romanization under each lyric line: the two switches, and what was
+ * fetched for the playing song while either is on ([PlayerModel.lyricsExtras]).
+ */
+internal class LyricsAddOns(
+    val translate: Boolean,
+    val romanize: Boolean,
+    val extras: Pair<String, LoadState<LyricsExtras?>>?,
+    val setTranslate: (Boolean) -> Unit,
+    val setRomanize: (Boolean) -> Unit,
+)
+
+@Composable
+internal fun rememberLyricsAddOns(model: PlayerModel): LyricsAddOns {
+    val preferences by model.settings.values.collectAsStateWithLifecycle()
+    val extras by model.lyricsExtras.collectAsStateWithLifecycle()
+    return LyricsAddOns(preferences?.lyricsTranslate == true, preferences?.lyricsRomanize == true, extras,
+        { model.lyricsTranslate(it) }, { model.lyricsRomanize(it) })
+}
+
+/** The lines the lyrics show, one string each and in order: the timed lines, else the plain text's. */
+internal fun Lyrics.textLines(): List<String> =
+    if (lines.isNotEmpty()) lines.sortedBy { it.startMs }.map { it.text } else plainText.orEmpty().lines()
+
+/** The language lyrics are translated into: the phone's, named as the translators name it. */
+internal fun translationLanguage(): String {
+    val locale = java.util.Locale.getDefault()
+    val language = locale.toLanguageTag().substringBefore('-').lowercase()
+    if (language != "zh") return language
+    return if (locale.script == "Hant" || locale.country in setOf("TW", "HK", "MO")) "zh-TW" else "zh-CN"
+}
+
+private fun sameLanguage(a: String?, b: String?) =
+    a != null && b != null && a.substringBefore('-').substringBefore('_').equals(b.substringBefore('-').substringBefore('_'), ignoreCase = true)
+
+private val latinScripts = setOf(Character.UnicodeScript.LATIN, Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED)
+
+/** Whether [text] has letters outside the Latin alphabet (Devanagari, Gurmukhi, Hangul, kana…). */
+internal fun nonLatin(text: String): Boolean = text.any { it.isLetter() && Character.UnicodeScript.of(it.code) !in latinScripts }
+
+/** What shows under each line: its romanization and translation, either null. */
+private class LineExtras(val romanized: String?, val translated: String?)
+
+private fun lineExtras(lyrics: Lyrics, texts: List<String>, addOns: LyricsAddOns?, videoId: String): List<LineExtras>? {
+    if (addOns == null || (!addOns.translate && !addOns.romanize)) return null
+    val fetched = (addOns.extras?.takeIf { it.first == videoId }?.second as? LoadState.Ready)?.value
+    val target = translationLanguage()
+    val timed = lyrics.lines.sortedBy { it.startMs }
+    return texts.mapIndexed { i, text ->
+        val shipped = timed.getOrNull(i)?.takeIf { lyrics.lines.isNotEmpty() }
+        val romanized = if (addOns.romanize && nonLatin(text)) shipped?.romanized ?: fetched?.romanized?.getOrNull(i) else null
+        val translated = if (addOns.translate) {
+            shipped?.translations?.firstOrNull { sameLanguage(it.language, target) }?.text ?: fetched?.translated?.getOrNull(i)
+        } else null
+        LineExtras(romanized?.takeIf { it.isNotBlank() && it != text }, translated?.takeIf { it.isNotBlank() && !it.equals(text, ignoreCase = true) })
+    }
+}
+
+/** "Translate" and "Romanized", shown only when they'd change something, and how the fetch is going. */
+@Composable
+private fun LyricsSwitches(lyrics: Lyrics, texts: List<String>, addOns: LyricsAddOns, videoId: String) {
+    val glass = LocalGlass.current
+    val canTranslate = !sameLanguage(lyrics.language, translationLanguage()) || texts.any(::nonLatin)
+    val canRomanize = remember(texts) { texts.any(::nonLatin) }
+    if (!canTranslate && !canRomanize) return
+    val colors = FilterChipDefaults.filterChipColors(
+        labelColor = glass.inkDim, selectedLabelColor = glass.page, selectedContainerColor = glass.ink,
+    )
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = Dimens.gap),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (canTranslate) FilterChip(addOns.translate, { addOns.setTranslate(!addOns.translate) }, { Text("Translate") }, colors = colors)
+        if (canRomanize) FilterChip(addOns.romanize, { addOns.setRomanize(!addOns.romanize) }, { Text("Romanized") }, colors = colors)
+        if (addOns.translate || addOns.romanize) {
+            when (addOns.extras?.takeIf { it.first == videoId }?.second) {
+                LoadState.Loading -> Text("Translating…", style = MaterialTheme.typography.labelMedium, color = glass.inkDim)
+                is LoadState.Failed -> Text("Couldn't translate right now", style = MaterialTheme.typography.labelMedium, color = glass.inkDim)
+                else -> {}
+            }
+        }
+    }
+}
+
+/** A line's romanization and translation, under it. */
+@Composable
+private fun ExtraLines(extras: LineExtras?, alpha: Float) {
+    if (extras == null) return
+    val glass = LocalGlass.current
+    extras.romanized?.let {
+        Text(it, style = MaterialTheme.typography.titleLarge.copy(lineHeight = 28.sp), color = glass.ink.copy(alpha = 0.78f * alpha),
+            modifier = Modifier.padding(top = 4.dp))
+    }
+    extras.translated?.let {
+        Text(it, style = MaterialTheme.typography.titleMedium.copy(fontStyle = FontStyle.Italic), color = glass.inkDim.copy(alpha = alpha),
+            modifier = Modifier.padding(top = 4.dp))
+    }
+}
 
 @Composable
 internal fun LyricsContent(
@@ -45,6 +151,8 @@ internal fun LyricsContent(
     playing: Boolean = false,
     /** Plays or pauses: holding a word pauses the song while its meaning shows. */
     togglePlay: () -> Unit = {},
+    /** Translation and romanization under the lines; null leaves them out. */
+    addOns: LyricsAddOns? = null,
     seek: (Long) -> Unit,
 ) {
     val state = response?.takeIf { it.first == videoId }?.second ?: LoadState.Loading
@@ -54,19 +162,22 @@ internal fun LyricsContent(
         is LoadState.Ready -> {
             val lyrics = state.value
             if (lyrics == null) MessageRow("No lyrics for this song.")
-            else key(videoId) { LyricsLines(lyrics, position, song, playing, togglePlay, seek) }
+            else key(videoId) { LyricsLines(videoId, lyrics, position, song, playing, togglePlay, addOns, seek) }
         }
     }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun LyricsLines(lyrics: Lyrics, position: Long, song: String, playing: Boolean, togglePlay: () -> Unit, seek: (Long) -> Unit) {
+private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: String, playing: Boolean, togglePlay: () -> Unit,
+    addOns: LyricsAddOns?, seek: (Long) -> Unit) {
     val glass = LocalGlass.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val list = rememberLazyListState()
     val lines = remember(lyrics) { lyrics.lines.sortedBy { it.startMs } }
     val placed = remember(lyrics) { lines.map { placeParts(it.text, it.parts) } }
+    val texts = remember(lyrics) { lyrics.textLines() }
+    val extras = lineExtras(lyrics, texts, addOns, videoId)
     // Each line's laid-out text, to find the word under a finger.
     val layouts = remember(lyrics) { HashMap<Int, androidx.compose.ui.text.TextLayoutResult>() }
     // A held word's meaning box: the song pauses while it's open, and plays again when it closes.
@@ -113,11 +224,24 @@ private fun LyricsLines(lyrics: Lyrics, position: Long, song: String, playing: B
         // The player already pads its sides; only room at the ends here.
         contentPadding = PaddingValues(vertical = Dimens.gap)) {
         item {
-            Text("Lyrics · ${lyrics.source}", style = MaterialTheme.typography.labelMedium,
-                color = glass.inkDim, modifier = Modifier.padding(bottom = Dimens.gap))
+            Column {
+                Text("Lyrics · ${lyrics.source}", style = MaterialTheme.typography.labelMedium,
+                    color = glass.inkDim, modifier = Modifier.padding(bottom = Dimens.gap))
+                if (addOns != null) LyricsSwitches(lyrics, texts, addOns, videoId)
+            }
         }
         lyrics.plainText?.let { words ->
-            item { Text(words, style = MaterialTheme.typography.titleLarge.copy(lineHeight = 32.sp), color = glass.ink) }
+            // Untimed lyrics are one block, or a line at a time with their translations under them.
+            if (extras == null) item { Text(words, style = MaterialTheme.typography.titleLarge.copy(lineHeight = 32.sp), color = glass.ink) }
+            else item {
+                Column {
+                    texts.forEachIndexed { i, text ->
+                        Text(text, style = MaterialTheme.typography.titleLarge.copy(lineHeight = 32.sp), color = glass.ink,
+                            modifier = Modifier.padding(top = if (i == 0 || text.isBlank()) 0.dp else 10.dp))
+                        ExtraLines(extras.getOrNull(i), 1f)
+                    }
+                }
+            }
         }
         itemsIndexed(lines) { i, entry ->
             val distance = if (active == null) 1 else kotlin.math.abs(i - active)
@@ -153,12 +277,16 @@ private fun LyricsLines(lyrics: Lyrics, position: Long, song: String, playing: B
                     }
                     .semantics { onClick(label = "Play from this line") { seek(entry.startMs.toLong()); true } }
                     .padding(vertical = 12.dp)
-            // Timed word by word: the sung line fills in as it's sung, karaoke style.
-            if (i == active && words.isNotEmpty()) {
-                KaraokeText(entry.text, style, dim = glass.ink.copy(alpha = 0.48f), bright = glass.ink,
-                    sung = { sungChars(words, clock.longValue) }, modifier = lineModifier, onLayout = { layouts[i] = it })
-            } else {
-                Text(entry.text, style = style, color = color, modifier = lineModifier, onTextLayout = { layouts[i] = it })
+            // The line on top, so a held word is found where it was before; its translation under it.
+            Column(lineModifier) {
+                // Timed word by word: the sung line fills in as it's sung, karaoke style.
+                if (i == active && words.isNotEmpty()) {
+                    KaraokeText(entry.text, style, dim = glass.ink.copy(alpha = 0.48f), bright = glass.ink,
+                        sung = { sungChars(words, clock.longValue) }, onLayout = { layouts[i] = it })
+                } else {
+                    Text(entry.text, style = style, color = color, onTextLayout = { layouts[i] = it })
+                }
+                ExtraLines(extras?.getOrNull(i), color.alpha / glass.ink.alpha.coerceAtLeast(0.01f))
             }
         }
         item { Spacer(Modifier.height(360.dp)) }
