@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -307,6 +308,8 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
     val song = state.current
     var mode by rememberSaveable { mutableStateOf(PlayerMode.COVER) }
     var fullLyrics by rememberSaveable { mutableStateOf(false) }
+    // A lyric story card being made, from this line of the lyrics (see StoryCardSheet).
+    var cardLine by remember { mutableStateOf<Int?>(null) }
     var sleepPicker by remember { mutableStateOf(false) }
     var nerd by rememberSaveable { mutableStateOf(false) }
     val sleepUntil by model.sleepTimer.collectAsStateWithLifecycle()
@@ -459,6 +462,14 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                         onClick = { options = false; model.radio(song.toTrack()) })
                     DropdownMenuItem(text = { Text("Full-screen lyrics") }, leadingIcon = { Icon(Icons.Filled.Lyrics, null) },
                         onClick = { options = false; fullLyrics = true })
+                    // A story card from the line being sung, once the song's lyrics are in.
+                    val cardLyrics = (model.lyrics.value?.takeIf { it.first == id }?.second as? org.ytm.app.core.LoadState.Ready)?.value
+                    if (cardLyrics != null) DropdownMenuItem(text = { Text("Lyric card") }, leadingIcon = { Icon(Icons.Filled.Movie, null) },
+                        onClick = {
+                            options = false
+                            val timed = cardLyrics.lines.sortedBy { it.startMs }
+                            cardLine = timed.indexOfLast { it.startMs.toLong() <= position }.coerceAtLeast(0)
+                        })
                     DropdownMenuItem(text = { Text(if (sleepUntil != null) "Sleep timer · on" else "Sleep timer") },
                         leadingIcon = { Icon(Icons.Filled.Bedtime, null) },
                         onClick = { options = false; sleepPicker = true })
@@ -585,7 +596,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                 }
                 // Between lyrics and the queue the cover stays put and only the content swaps.
                 Crossfade(panelKind, Modifier.weight(1f).fillMaxWidth().fadeEdges().nestedScroll(lyricsScroll), tween(Motion.STANDARD), label = "panel") { shown ->
-                    if (shown == PlayerMode.LYRICS) LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty(), playing = state.playing, togglePlay = model::toggle, addOns = lyricAddOns) {
+                    if (shown == PlayerMode.LYRICS) LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty(), playing = state.playing, togglePlay = model::toggle, addOns = lyricAddOns, card = { cardLine = it }) {
                         position = it
                         model.seek(it)
                     } else InlineQueue(model, state)
@@ -596,6 +607,11 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
         // Back first brings hidden controls back, then leaves the lyrics.
         BackHandler(enabled = controlsHidden) { controlsHidden = false }
         if (nerd) NerdStats(id) { nerd = false }
+        cardLine?.let { line ->
+            val ready = (response?.takeIf { it.first == id }?.second as? org.ytm.app.core.LoadState.Ready)?.value
+            if (ready == null) cardLine = null
+            else StoryCardSheet(song, ready, line) { cardLine = null }
+        }
         // Reading lyrics folds the controls away so the words get the whole sheet.
         AnimatedVisibility(
             !controlsHidden,
@@ -698,7 +714,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                 val response by model.lyrics.collectAsStateWithLifecycle()
                 val lyricAddOns = rememberLyricsAddOns(model)
                 Box(Modifier.weight(1f).fadeEdges()) {
-                    LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty(), playing = state.playing, togglePlay = model::toggle, addOns = lyricAddOns) {
+                    LyricsContent(id, response, position, song.mediaMetadata.title?.toString().orEmpty() + " · " + song.mediaMetadata.artist?.toString().orEmpty(), playing = state.playing, togglePlay = model::toggle, addOns = lyricAddOns, card = { cardLine = it }) {
                         position = it
                         model.seek(it)
                     }
