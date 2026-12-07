@@ -562,7 +562,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.topResult(
             else -> ""
         }
         val subtitle = if (shown != null) "$label · " + shown.artists.joinToString { it.name } else card?.subtitle.orEmpty()
-        val open = { if (shown != null) actions.play(listOf(shown), 0) else card?.let { onTarget(it.target) } }
+        val open = { if (shown != null) actions.tap(listOf(shown), 0) else card?.let { onTarget(it.target) } }
         Column(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp)) {
             SectionHeaderInline("Top result")
             Row(

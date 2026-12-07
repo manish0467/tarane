@@ -66,6 +66,12 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.animation.core.animate
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -167,11 +173,12 @@ private fun rememberPosition(model: PlayerModel, state: Playing, mediaId: String
 internal fun MiniPlayer(model: PlayerModel, sheet: PlayerSheet, layer: CoverLayer, open: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val jam by model.jam.collectAsStateWithLifecycle()
+    val dismissed by model.dismissed.collectAsStateWithLifecycle()
     val glass = LocalGlass.current
     val song = state.current
     val jamLine = jam.code?.let { "Jam · $it · " + if (jam.reconnecting) "Reconnecting" else "${jam.members.size} listening" }
-    if (song == null) {
-        // With nothing playing there's no Now Playing to open, so Jam needs its own way in.
+    if (song == null || dismissed) {
+        // With nothing playing (or the mini player swiped away) there's no Now Playing to open, so Jam needs its own way in.
         Row(
             Modifier.height(44.dp).glassSurface(CircleShape).pressable { model.showJam() }.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -187,16 +194,49 @@ internal fun MiniPlayer(model: PlayerModel, sheet: PlayerSheet, layer: CoverLaye
     var drag by remember(song.mediaId) { mutableFloatStateOf(0f) }
     val shiftState = animateFloatAsState(drag, tween(Motion.QUICK), label = "swipe")
     val shift by shiftState
-    // The cover is drawn by the shared cover layer, so it follows the swipe from there.
-    DisposableEffect(layer, shiftState) {
+    // How far it's pulled down to be swiped away, in px.
+    val dropState = remember(song.mediaId) { mutableFloatStateOf(0f) }
+    var drop by dropState
+    val dismissAt = with(density) { PlayerMotion.MINI_DISMISS_DISTANCE.toPx() }
+    val fadeAt = with(density) { PlayerMotion.MINI_DISMISS_FADE.toPx() }
+    val flick = with(density) { PlayerMotion.MINI_DISMISS_VELOCITY.dp.toPx() }
+    // A guest's player follows the host's, so a guest can't stop it.
+    val canDismiss = !jam.guest
+    // The cover is drawn by the shared cover layer, so it follows the swipes from there.
+    DisposableEffect(layer, shiftState, dropState) {
         layer.miniSwipe = { shiftState.value }
-        onDispose { layer.miniSwipe = { 0f } }
+        layer.miniDrop = { dropState.floatValue }
+        onDispose {
+            layer.miniSwipe = { 0f }
+            layer.miniDrop = { 0f }
+        }
     }
     Box(
         Modifier.fillMaxWidth().height(60.dp)
+            .graphicsLayer {
+                translationY = drop
+                alpha = (1f - drop / fadeAt).coerceIn(0f, 1f)
+            }
             .glassSurface(CircleShape, tint = glass.glow, strong = true)
-            // Drag up to open Now Playing with the finger.
-            .sheetDrag(sheet)
+            // Drag up to open Now Playing with the finger; drag down to stop the music and put the mini player away.
+            .draggable(
+                rememberDraggableState { delta ->
+                    if (canDismiss && sheet.progress <= 0f && (drop > 0f || delta > 0f)) drop = (drop + delta).coerceAtLeast(0f)
+                    else sheet.dragBy(delta)
+                },
+                Orientation.Vertical,
+                onDragStopped = { velocity ->
+                    when {
+                        drop <= 0f -> sheet.settle(velocity)
+                        (drop > dismissAt && velocity > -flick) || (velocity > flick && drop > dismissAt / 3f) -> {
+                            tick()
+                            animate(drop, fadeAt, velocity, tween(Motion.QUICK)) { value, _ -> drop = value }
+                            model.dismiss()
+                        }
+                        else -> animate(drop, 0f, velocity, spring(stiffness = Spring.StiffnessMediumLow)) { value, _ -> drop = value }
+                    }
+                },
+            )
             // Swipe sideways to skip, as on the cover in Now Playing.
             .pointerInput(song.mediaId) {
                 val threshold = with(density) { PlayerMotion.MINI_SKIP_DISTANCE.toPx() }
@@ -210,7 +250,10 @@ internal fun MiniPlayer(model: PlayerModel, sheet: PlayerSheet, layer: CoverLaye
                 ) { change, delta -> change.consume(); drag += delta }
             }
             .pressable(onClick = open)
-            .semantics { contentDescription = "Now playing: ${song.mediaMetadata.title}. Open player" },
+            .semantics {
+                contentDescription = "Now playing: ${song.mediaMetadata.title}. Open player"
+                if (canDismiss) customActions = listOf(CustomAccessibilityAction("Stop and hide player") { model.dismiss(); true })
+            },
     ) {
         // The cover's slot sits outside the swiping row: the cover layer adds the swipe itself.
         Box(Modifier.align(Alignment.CenterStart).padding(start = 10.dp).size(42.dp).coverSlot(layer, CoverSlot.MINI))
@@ -258,6 +301,8 @@ private fun ModeButton(image: ImageVector, label: String, on: Boolean, action: (
 @Composable
 internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLayer, close: () -> Unit) = NowPlayingTheme {
     val state by model.state.collectAsStateWithLifecycle()
+    val preferences by model.settings.values.collectAsStateWithLifecycle()
+    val tapToToggle = preferences?.tapToToggle == true
     val glass = LocalGlass.current
     val song = state.current
     var mode by rememberSaveable { mutableStateOf(PlayerMode.COVER) }
@@ -480,9 +525,10 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                             ) { change, delta -> change.consume(); swipe += delta }
                         }
                         // Double-tap the right half to jump forward, the left half to jump back;
-                        // taps in quick succession add up, as on a video.
-                        .pointerInput(song.mediaId) {
-                            detectTapGestures(onDoubleTap = { at ->
+                        // taps in quick succession add up, as on a video. With "Tap the playing
+                        // song to pause" on, a single tap pauses or resumes.
+                        .pointerInput(song.mediaId, tapToToggle) {
+                            detectTapGestures(onTap = if (tapToToggle) ({ _: Offset -> tick(); model.toggle() }) else null, onDoubleTap = { at ->
                                 val forward = at.x > size.width / 2f
                                 val prefs = model.settings.current
                                 val seconds = if (forward) prefs.skipForwardSeconds else prefs.skipBackSeconds

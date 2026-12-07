@@ -79,6 +79,7 @@ import org.ytm.app.core.LocalNowPlayingId
 import org.ytm.app.core.LocalNowPlayingActive
 import org.ytm.app.core.LocalSongActions
 import org.ytm.app.core.LocalHideExplicit
+import org.ytm.app.core.LocalTapToToggle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -149,6 +150,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val model: PlayerModel = viewModel()
             val state by model.state.collectAsStateWithLifecycle()
+            val dismissed by model.dismissed.collectAsStateWithLifecycle()
+            // Once the mini player is swiped away the app looks as it does with nothing playing:
+            // no highlighted song in the lists, no colours from its cover.
+            val current = state.current?.takeUnless { dismissed }
             val preferences by music.settings.values.collectAsStateWithLifecycle()
             val mode = preferences?.theme ?: ThemeMode.DARK
             val dark = mode == ThemeMode.DARK || (mode == ThemeMode.SYSTEM && isSystemInDarkTheme())
@@ -157,11 +162,11 @@ class MainActivity : ComponentActivity() {
                 val bars = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
-            val cover = rememberArtColors(state.current?.mediaMetadata?.artworkUri)
+            val cover = rememberArtColors(current?.mediaMetadata?.artworkUri)
             YtmTheme(cover.takeIf { preferences?.coverColors != false }, mode, preferences?.reduceMotion == true) {
                 CompositionLocalProvider(
-                    LocalNowPlayingId provides state.current?.mediaId?.substringBefore('/'),
-                    LocalNowPlayingActive provides state.playing,
+                    LocalNowPlayingId provides current?.mediaId?.substringBefore('/'),
+                    LocalNowPlayingActive provides (state.playing && !dismissed),
                 ) {
                     val model: PlayerModel = viewModel()
                     LaunchedEffect(songRequest) {
@@ -236,7 +241,7 @@ private fun App(
 
     fun target(target: Target) {
         when (target) {
-            is Target.Song -> model.play(listOf(target.track), 0)
+            is Target.Song -> model.tap(listOf(target.track), 0)
             is Target.Album -> detail(CollectionKind.ALBUM, target.id)
             is Target.Playlist -> detail(CollectionKind.PLAYLIST, target.id)
             is Target.Artist -> detail(CollectionKind.ARTIST, target.id)
@@ -263,6 +268,7 @@ private fun App(
         LocalSongActions provides model,
         LocalOpenTarget provides ::target,
         LocalHideExplicit provides (preferences?.hideExplicit == true),
+        LocalTapToToggle provides (preferences?.tapToToggle == true),
         LocalDownloadedSongs provides downloaded,
         LocalPlayableOffline provides playableOffline,
         LocalDownloadNotificationPermission provides requestNotifications,
@@ -280,6 +286,7 @@ private fun App(
         sheet.flingVelocity = with(density) { PlayerMotion.FLING_VELOCITY.dp.toPx() }
         val sheetShown by remember { derivedStateOf { sheet.open || sheet.progress > 0f } }
         val playerState by model.state.collectAsStateWithLifecycle()
+        val playerDismissed by model.dismissed.collectAsStateWithLifecycle()
         val immersive = sheet.open
         val tabs = remember {
             listOf(
@@ -445,7 +452,8 @@ private fun App(
                     PlayerScreen(model, sheet, cover) { sheet.close() }
                 }
                 // The one cover image, above everything it moves between.
-                playerState.current?.let { SharedCover(it, cover, sheet) }
+                // Not while the mini player is swiped away, unless Now Playing is open.
+                playerState.current?.takeIf { !playerDismissed || sheetShown }?.let { SharedCover(it, cover, sheet) }
                 if (immersive) Box(Modifier.fillMaxSize()) {
                     SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                 }

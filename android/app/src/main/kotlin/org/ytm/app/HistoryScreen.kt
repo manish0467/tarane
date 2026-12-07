@@ -102,7 +102,7 @@ internal fun HistoryScreen(music: MusicRepository, model: PlayerModel, openAccou
                 }
                 item(key = play.id) {
                     HistoryRow(play, ago(play.playedAt, now), play.jamId?.let { codes[it] }, Modifier.animateItem()) {
-                        model.play(tracks, i)
+                        model.tap(tracks, i)
                     }
                 }
             }
@@ -130,7 +130,7 @@ internal fun LazyListScope.jamSessions(summaries: List<JamSummary>, now: Long, l
         val tracks = summary.plays.map { it.track() }
         items(summary.plays.take(songsEach), key = { "jp-${it.id}" }) { play ->
             HistoryRow(play, clock(play.playedAt), null, Modifier.animateItem(), addedBy = play.addedBy) {
-                model.play(tracks, summary.plays.indexOf(play))
+                model.tap(tracks, summary.plays.indexOf(play))
             }
         }
         if (summary.plays.size > songsEach) item(key = "jm-" + summary.jam.id) {

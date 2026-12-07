@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.compositeOver
 import org.ytm.app.core.GlassButton
 import org.ytm.app.core.GlowButton
+import org.ytm.app.core.PlayButton
 import org.ytm.app.core.LocalChromePadding
 import org.ytm.app.core.LocalGlass
 import org.ytm.app.core.Motion
@@ -580,10 +581,8 @@ private fun ReleaseHeader(
             } else if (details.tracks.isNotEmpty() || hasMore) {
                 // Play, then round buttons: four labelled buttons don't fit a phone, and pushed ⋯ (Share) off the edge.
                 Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlowButton("Play", Icons.Filled.PlayArrow, enabled = playable.isNotEmpty()) {
-                        val first = details.tracks.visibleSongIndices(hideExplicit).firstOrNull() ?: return@GlowButton
-                        actions.play(details.tracks, first, playlist)
-                    }
+                    PlayButton(details.tracks, details.tracks.visibleSongIndices(hideExplicit).firstOrNull() ?: 0, playlist,
+                        enabled = playable.isNotEmpty(), single = !hasMore && playable.size == 1)
                     GlassIconButton(Icons.Filled.Shuffle, "Shuffle", size = 48.dp, enabled = playable.isNotEmpty()) { actions.playShuffled(playable, playlist) }
                     val downloaded = LocalDownloadedSongs.current
                     val all = !hasMore && details.tracks.isNotEmpty() && details.tracks.all { it.id in downloaded }
@@ -653,7 +652,7 @@ private fun ArtistHeader(details: Details, page: Color, playlist: String?, subsc
             }
             Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (playable.isNotEmpty()) {
-                    GlowButton("Play", Icons.Filled.PlayArrow) { actions.play(playable, 0, playlist) }
+                    PlayButton(playable, 0, playlist)
                     GlassIconButton(Icons.Filled.Shuffle, "Shuffle", size = 48.dp) { actions.playShuffled(playable, playlist) }
                 }
                 if (details.channelId != null) {
