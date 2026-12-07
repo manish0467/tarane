@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use ytm_core::{lyrics, ytm};
 
-use crate::{YtmClient, YtmError, require_video_id, run};
+use crate::{Track, YtmClient, YtmError, require_text, require_video_id, run};
 
 /// A word or syllable of a line, timed: the line fills in as each is sung (karaoke).
 #[derive(Debug, uniffi::Record)]
@@ -97,6 +97,28 @@ fn parts(line: &lyrics::Line) -> Vec<LyricsPart> {
             end_ms: (p.start + p.dur.max(0)).max(0) as u32,
         })
         .collect()
+}
+
+/// A song found by a line of its lyrics (Search › By lyrics), with the passage that matched
+/// when its lyrics were checked and hold it.
+#[derive(Debug, uniffi::Record)]
+pub struct LyricsHit {
+    pub track: Track,
+    pub line: Option<String>,
+}
+
+#[uniffi::export]
+impl YtmClient {
+    /// Songs whose lyrics hold `query`, a line remembered (it needn't be exact): those
+    /// whose lyrics were checked and hold it first, with the line, then other likely songs.
+    pub async fn search_lyrics(self: Arc<Self>, query: String) -> Result<Vec<LyricsHit>, YtmError> {
+        run(async move {
+            require_text(&query)?;
+            let hits = self.finish(ytm_core::lyric_search::search(&self.api, query.trim(), self.auth()).await)?;
+            Ok(hits.into_iter().map(|h| LyricsHit { track: h.track.into(), line: h.line }).collect())
+        })
+        .await
+    }
 }
 
 #[uniffi::export]

@@ -10,6 +10,7 @@ pub mod lastfm;
 pub mod link;
 pub mod listenbrainz;
 pub mod locale;
+pub mod lyric_search;
 pub mod lyrics;
 pub mod model;
 pub mod musicbrainz;
