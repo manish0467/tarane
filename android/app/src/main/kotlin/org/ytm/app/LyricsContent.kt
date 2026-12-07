@@ -153,6 +153,8 @@ internal fun LyricsContent(
     togglePlay: () -> Unit = {},
     /** Translation and romanization under the lines; null leaves them out. */
     addOns: LyricsAddOns? = null,
+    /** Makes a story card from a line (its index in [storyLines]); null shares the line's words instead. */
+    card: ((Int) -> Unit)? = null,
     seek: (Long) -> Unit,
 ) {
     val state = response?.takeIf { it.first == videoId }?.second ?: LoadState.Loading
@@ -162,7 +164,7 @@ internal fun LyricsContent(
         is LoadState.Ready -> {
             val lyrics = state.value
             if (lyrics == null) MessageRow("No lyrics for this song.")
-            else key(videoId) { LyricsLines(videoId, lyrics, position, song, playing, togglePlay, addOns, seek) }
+            else key(videoId) { LyricsLines(videoId, lyrics, position, song, playing, togglePlay, addOns, card, seek) }
         }
     }
 }
@@ -170,7 +172,7 @@ internal fun LyricsContent(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: String, playing: Boolean, togglePlay: () -> Unit,
-    addOns: LyricsAddOns?, seek: (Long) -> Unit) {
+    addOns: LyricsAddOns?, card: ((Int) -> Unit)?, seek: (Long) -> Unit) {
     val glass = LocalGlass.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val list = rememberLazyListState()
@@ -271,7 +273,8 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
                                     if (inText.x > it.getLineRight(row) + linePad) null
                                     else lyricWordAt(entry.text, it.getOffsetForPosition(inText))
                                 }
-                                if (word != null) hold(word, entry.text) else shareLine(entry.text)
+                                // Off the words: a story card of the line, where the player offers one.
+                                if (word != null) hold(word, entry.text) else if (card != null) card(i) else shareLine(entry.text)
                             },
                         )
                     }
