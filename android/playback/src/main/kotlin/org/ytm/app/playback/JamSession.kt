@@ -8,9 +8,13 @@ import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.ytm.app.core.JamMemberRow
+import org.ytm.app.core.JamReactionRow
+import org.ytm.app.core.JamVoteRow
 import org.ytm.app.core.JamRow
 import org.ytm.app.core.MusicRepository
 import uniffi.ytm_ffi.*
@@ -23,20 +27,41 @@ data class JamStatus(
     val message: String? = null,
     /** This Jam's entry in the phone's play log ([org.ytm.app.core.JamRow.id]), while in a room. */
     val logId: String? = null,
+    /** Whether the room passes on reactions and votes: an older relay doesn't. */
+    val reactions: Boolean = false,
+    /** Each song's votes (by video id), from those in the room now. */
+    val votes: Map<String, JamTally> = emptyMap(),
+    /** How this phone voted on each song: 1 up, -1 down. */
+    val voted: Map<String, Int> = emptyMap(),
 ) {
     val guest get() = code != null && !host
+    /** Whether reactions and votes can be sent right now. */
+    val canReact get() = code != null && reactions && you.isNotEmpty() && !reconnecting
 }
+
+data class JamTally(val up: Int, val down: Int)
+
+/** A reaction to float up the screen: someone else's, or this phone's own ([you]). */
+data class JamReaction(val name: String, val emoji: String, val you: Boolean)
 
 /** UI accesses this on the main thread after its MediaController connects. */
 object JamControls {
     internal var session: JamSession? = null
     internal val mutable = MutableStateFlow(JamStatus())
     val status = mutable.asStateFlow()
+    internal val sent = MutableSharedFlow<JamReaction>(extraBufferCapacity = 32)
+    /** Reactions as they come, for the screen to float up. */
+    val reactions = sent.asSharedFlow()
+    /** What can be sent, in order. */
+    val emoji: List<String> by lazy { jamReactions() }
 
     fun open(input: String?, name: String) = session?.open(input, name)
     fun leave() = session?.leave()
     fun permissions(control: Boolean, queue: Boolean) = session?.permissions(control, queue)
     fun request(action: JamAction) = session?.request(action)
+    fun react(emoji: String) = session?.react(emoji)
+    /** 1 up, -1 down, 0 takes the vote back. */
+    fun vote(videoId: String, value: Int) = session?.vote(videoId, value)
 
     /** Who put [videoId] in the Jam's queue, if a guest did. */
     internal fun addedBy(videoId: String): String? = session?.addedBy(videoId)
@@ -63,6 +88,9 @@ internal class JamSession(
     private var by = mutableMapOf<String, String>()
     /** Who is in the room as the play log has it: member id to name. */
     private val present = mutableMapOf<String, String>()
+    private var lastReaction = 0L
+    /** Songs the host's app skipped because the room voted them off, so each goes only once. */
+    private val votedOff = mutableSetOf<String>()
 
     fun addedBy(videoId: String): String? = if (status.code != null) by[videoId] else null
 
@@ -106,6 +134,7 @@ internal class JamSession(
             scope.launch { quietly("Jam log") { music.plays.jamEnded(log, at) } }
         }
         present.clear()
+        votedOff.clear()
         by.clear()
         owner.clear()
         last = null
@@ -123,6 +152,48 @@ internal class JamSession(
 
     fun permissions(control: Boolean, add: Boolean) {
         if (status.host) room?.permissions(control, add)
+    }
+
+    fun react(emoji: String) {
+        val handle = room ?: return
+        if (!status.canReact || emoji !in JamControls.emoji) return
+        // Two or three a second is a lot of hearts already, and the relay limits how fast anyone sends.
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastReaction < 300) return
+        lastReaction = now
+        handle.react(emoji)
+        reacted(status.members.firstOrNull { it.id == status.you }?.name ?: "You", emoji, you = true)
+    }
+
+    private fun reacted(name: String, emoji: String, you: Boolean) {
+        JamControls.sent.tryEmit(JamReaction(name, emoji, you))
+        val log = status.logId ?: return
+        val row = JamReactionRow(jamId = log, videoId = engine.currentMediaItem?.videoId, emoji = emoji, name = name, you = you,
+            at = System.currentTimeMillis())
+        scope.launch { quietly("Jam log") { music.plays.reacted(row) } }
+    }
+
+    fun vote(videoId: String, value: Int) {
+        val handle = room ?: return
+        if (!status.canReact) return
+        val v = value.coerceIn(-1, 1)
+        handle.vote(videoId, v.toByte())
+        show(status.copy(voted = if (v == 0) status.voted - videoId else status.voted + (videoId to v)))
+    }
+
+    /**
+     * The host's app skips the song playing when most of the room voted it down (more down than
+     * up, from over half of those in it), once per song.
+     */
+    private fun skipVotedOff() {
+        if (!status.host) return
+        val song = engine.currentMediaItem ?: return
+        val id = song.videoId
+        val tally = status.votes[id] ?: return
+        if (tally.down <= tally.up || tally.down * 2 <= status.members.size || id in votedOff || !engine.hasNextMediaItem()) return
+        votedOff += id
+        engine.seekToNextMediaItem()
+        show(status.copy(message = "“${song.mediaMetadata.title ?: "That song"}” was voted off"))
     }
 
     private fun waiting(id: String) = (engine.currentMediaItemIndex + 1 until engine.mediaItemCount)
@@ -145,8 +216,11 @@ internal class JamSession(
     private fun receive(event: JamUpdate, received: Long) {
         when (event) {
             is JamUpdate.Welcome -> {
+                // A rejoin is a new member to the relay: this phone's earlier votes no longer count.
                 show(status.copy(host = event.host == event.you, you = event.you, hostId = event.host,
-                    members = event.members, control = event.control, queue = event.queue, reconnecting = false, message = null))
+                    members = event.members, control = event.control, queue = event.queue, reconnecting = false, message = null,
+                    reactions = event.reactions, voted = emptyMap(),
+                    votes = event.votes.associate { it.videoId to JamTally(it.up.toInt(), it.down.toInt()) }))
                 logMembers(event.members)
                 roleChanged()
             }
@@ -157,6 +231,16 @@ internal class JamSession(
                 if (wasHost != status.host) roleChanged()
             }
             is JamUpdate.Permissions -> show(status.copy(control = event.control, queue = event.queue))
+            is JamUpdate.Reaction -> if (event.emoji in JamControls.emoji) reacted(event.name, event.emoji, you = false)
+            is JamUpdate.Votes -> {
+                val v = event.votes
+                val tally = JamTally(v.up.toInt(), v.down.toInt())
+                show(status.copy(votes = if (tally.up + tally.down == 0) status.votes - v.videoId else status.votes + (v.videoId to tally)))
+                status.logId?.let { log ->
+                    scope.launch { quietly("Jam log") { music.plays.voted(JamVoteRow(log, v.videoId, tally.up, tally.down)) } }
+                }
+                skipVotedOff()
+            }
             is JamUpdate.State -> if (status.guest) applyState(event, received)
             is JamUpdate.Tick -> if (status.guest) {
                 last = event.playback
@@ -259,6 +343,8 @@ internal class JamSession(
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
+        // A song voted off while it waited in the queue goes when it comes up.
+        if (status.host && events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) skipVotedOff()
         if (status.host && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_TIMELINE_CHANGED,
                 Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_POSITION_DISCONTINUITY)) publish(events.contains(Player.EVENT_POSITION_DISCONTINUITY))
         else if (status.guest && events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.playbackState == Player.STATE_READY) {

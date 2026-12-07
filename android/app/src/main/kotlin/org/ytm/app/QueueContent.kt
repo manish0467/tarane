@@ -27,6 +27,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,11 +44,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import org.ytm.app.playback.JamControls
+import org.ytm.app.playback.JamStatus
+import org.ytm.app.playback.JamTally
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,6 +125,7 @@ private fun QueueRow(model: PlayerModel, state: Playing, index: Int, item: Media
     val tick = rememberTick()
     // With "Tap the playing song to pause" on, the playing row pauses or resumes it.
     val tapToToggle = model.settings.values.collectAsStateWithLifecycle().value?.tapToToggle == true
+    val jam by model.jam.collectAsStateWithLifecycle()
     val swipe = remember(item.mediaId) { Animatable(0f) }
     // Read the live queue inside gestures that outlive a recomposition.
     val queue by rememberUpdatedState(state.queue)
@@ -186,6 +196,7 @@ private fun QueueRow(model: PlayerModel, state: Playing, index: Int, item: Media
                 Text(item.mediaMetadata.artist?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
             }
+            if (jam.canReact) Votes(jam, item.mediaId.substringBefore('/'), item.mediaMetadata.title?.toString().orEmpty())
             if (!playing) {
                 // Hold and drag the handle to move the song; it moves one slot per row of travel.
                 val row = with(density) { ROW.toPx() }
@@ -207,6 +218,32 @@ private fun QueueRow(model: PlayerModel, state: Playing, index: Int, item: Media
                     },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.DragHandle, "Move ${item.mediaMetadata.title}", tint = glass.inkFaint) }
+            }
+        }
+    }
+}
+
+/** In a Jam: thumbs up and down on a song, with the room's counts. Tapping your vote again takes it back. */
+@Composable
+private fun Votes(jam: JamStatus, videoId: String, title: String) {
+    val glass = LocalGlass.current
+    val tally = jam.votes[videoId] ?: JamTally(0, 0)
+    val mine = jam.voted[videoId] ?: 0
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        for ((value, count) in listOf(1 to tally.up, -1 to tally.down)) {
+            val chosen = mine == value
+            Row(
+                Modifier.clip(CircleShape).clickable { JamControls.vote(videoId, if (chosen) 0 else value) }
+                    .semantics { contentDescription = (if (value > 0) "Vote up" else "Vote down") + " $title, $count so far" }
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    if (value > 0) (if (chosen) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp)
+                    else (if (chosen) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown),
+                    null, Modifier.size(18.dp), tint = if (chosen) glass.glow else glass.inkDim,
+                )
+                if (count > 0) Text(" $count", style = MaterialTheme.typography.labelMedium, color = if (chosen) glass.glow else glass.inkDim)
             }
         }
     }

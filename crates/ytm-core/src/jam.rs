@@ -30,6 +30,9 @@ const SERVER: &str = "wss://jam.gettarane.workers.dev";
 pub const ALPHABET: &str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 pub const CODE_LEN: usize = 6;
 
+/// The reactions anyone in a room can send (the relay refuses others).
+pub const REACTIONS: [&str; 6] = ["🔥", "❤️", "😂", "🙌", "😮", "💃"];
+
 /// The Tarane website, whose `/jam/` page hands a share link to the app.
 pub const SITE_HOST: &str = "tarane.gettarane.workers.dev";
 
@@ -123,8 +126,13 @@ impl Cmd {
 
 #[derive(Debug)]
 pub enum Event {
-    /// Joined (or rejoined after a dropped connection).
-    Welcome { you: String, host: String, control: bool, queue: bool, members: Vec<Member> },
+    /// Joined (or rejoined after a dropped connection). `features` is what the relay does
+    /// beyond protocol v1 (`react`, `vote`); `votes` each song's votes up and down.
+    Welcome { you: String, host: String, control: bool, queue: bool, members: Vec<Member>, features: Vec<String>, votes: HashMap<String, (u32, u32)> },
+    /// Someone else in the room reacted.
+    Reaction { from: String, name: String, emoji: String },
+    /// A song's votes changed: how many up and down from those in the room.
+    Votes { vid: String, up: u32, down: u32 },
     Members { host: String, members: Vec<Member> },
     /// What guests may do: control playback, add songs.
     Control { on: bool, queue: bool },
@@ -204,6 +212,21 @@ impl Jam {
         self.send(serde_json::json!({ "t": "req", "cmd": cmd }));
     }
 
+    /// A reaction for everyone else in the room: one of [`REACTIONS`]. Only for a relay
+    /// whose welcome lists `react`.
+    pub fn react(&self, emoji: &str) {
+        if REACTIONS.contains(&emoji) {
+            self.send(serde_json::json!({ "t": "react", "e": emoji }));
+        }
+    }
+
+    /// A vote on a song: 1 up, -1 down, 0 to take it back. Only for a relay whose welcome lists `vote`.
+    pub fn vote(&self, vid: &str, v: i8) {
+        if is_video_id(vid) {
+            self.send(serde_json::json!({ "t": "vote", "vid": vid, "v": v.clamp(-1, 1) }));
+        }
+    }
+
     /// Host: close the room for everyone.
     pub fn end(&self) {
         self.send(serde_json::json!({ "t": "end" }));
@@ -233,8 +256,14 @@ enum In {
         state: Option<Stamped<RoomState>>,
         tick: Option<Stamped<Tick>>,
         now: i64,
+        #[serde(default)]
+        features: Vec<String>,
+        #[serde(default)]
+        votes: HashMap<String, (u32, u32)>,
     },
     Members { host: String, members: Vec<Member> },
+    React { from: String, name: String, e: String },
+    Votes { vid: String, up: u32, down: u32 },
     Control {
         on: bool,
         #[serde(default = "yes")]
@@ -253,13 +282,16 @@ impl In {
     /// fails, since a queue missing a song would no longer match its index.
     fn checked(self) -> Option<Self> {
         Some(match self {
-            In::Welcome { you, host, control, queue, members, state, tick, now } => {
+            In::Welcome { you, host, control, queue, members, state, tick, now, features, mut votes } => {
                 let state = match state {
                     Some(s) => Some(Stamped { v: s.v.checked()?, ts: s.ts }),
                     None => None,
                 };
-                In::Welcome { you, host, control, queue, members, state, tick, now }
+                votes.retain(|vid, _| is_video_id(vid));
+                In::Welcome { you, host, control, queue, members, state, tick, now, features, votes }
             }
+            In::React { e, .. } if !REACTIONS.contains(&e.as_str()) => return None,
+            In::Votes { vid, .. } if !is_video_id(&vid) => return None,
             In::State(s) => In::State(Stamped { v: s.v.checked()?, ts: s.ts }),
             In::Req { from, name, cmd: Cmd::Add { track } } => In::Req { from, name, cmd: Cmd::Add { track: peer_track(track)? } },
             In::Req { from, name, cmd: Cmd::Next { track } } => In::Req { from, name, cmd: Cmd::Next { track: peer_track(track)? } },
@@ -455,16 +487,16 @@ impl Conn {
                     };
                     // What other members sent is checked before anything uses it.
                     let Some(m) = m.checked() else {
-                        log::warn!("jam: dropped a message with a song that isn't a YouTube video");
+                        log::warn!("jam: dropped a message with a song that isn't a YouTube video, or an unknown reaction");
                         continue;
                     };
                     match m {
-                        In::Welcome { you, host, control, queue, members, state, tick, now } => {
+                        In::Welcome { you, host, control, queue, members, state, tick, now, features, votes } => {
                             // A first guess until the pings answer.
                             self.offset.store(now - (crate::unix_ms() as i64), Ordering::Relaxed);
                             pings_left = 5;
                             self.create = false;
-                            self.emit(Event::Welcome { you, host, control, queue, members });
+                            self.emit(Event::Welcome { you, host, control, queue, members, features, votes });
                             if let Some(s) = state {
                                 let at = self.local_instant(s.ts);
                                 self.emit(Event::State(s.v, at));
@@ -475,6 +507,8 @@ impl Conn {
                             }
                         }
                         In::Members { host, members } => self.emit(Event::Members { host, members }),
+                        In::React { from, name, e } => self.emit(Event::Reaction { from, name, emoji: e }),
+                        In::Votes { vid, up, down } => self.emit(Event::Votes { vid, up, down }),
                         In::Control { on, queue } => self.emit(Event::Control { on, queue }),
                         In::State(s) => {
                             let at = self.local_instant(s.ts);
@@ -578,5 +612,15 @@ mod tests {
         assert!(matches!(m, In::Req { cmd: Cmd::Seek { pos: 3000 }, .. }));
         let m: In = serde_json::from_str(r#"{"t":"welcome","you":"a","host":"a","control":false,"members":[{"id":"a","name":"Sam"}],"state":null,"tick":null,"now":1}"#).unwrap();
         assert!(matches!(m, In::Welcome { .. }));
+        let m: In = serde_json::from_str(r#"{"t":"welcome","you":"a","host":"a","control":false,"members":[],"state":null,"tick":null,"now":1,"features":["react","vote"],"votes":{"dQw4w9WgXcQ":[2,1],"../x":[1,0]}}"#).unwrap();
+        let Some(In::Welcome { features, votes, .. }) = m.checked() else { panic!() };
+        assert_eq!(features, ["react", "vote"]);
+        assert_eq!(votes.into_iter().collect::<Vec<_>>(), [("dQw4w9WgXcQ".to_string(), (2, 1))]);
+        let m: In = serde_json::from_str(r#"{"t":"react","from":"b","name":"Sam","e":"🔥"}"#).unwrap();
+        assert!(matches!(m.checked(), Some(In::React { .. })));
+        let m: In = serde_json::from_str(r#"{"t":"react","from":"b","name":"Sam","e":"<b>"}"#).unwrap();
+        assert!(m.checked().is_none());
+        let m: In = serde_json::from_str(r#"{"t":"votes","vid":"dQw4w9WgXcQ","up":0,"down":3}"#).unwrap();
+        assert!(matches!(m.checked(), Some(In::Votes { down: 3, .. })));
     }
 }

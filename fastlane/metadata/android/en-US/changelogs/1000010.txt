@@ -1,7 +1,8 @@
-• An artist's Share button now sits at the top right of their page instead of half off the screen.
+• An artist's Share button no longer sits half off the screen.
 • The screen stays awake while Tarane is open.
 • Swipe the mini player down to stop the music.
 • Optional: tap the playing song to pause it.
 • Lyrics can be translated, or shown in English letters.
 • Share a lyric as an animated story card for Instagram or WhatsApp.
 • Crossfade: songs blend into the next, DJ-style (Settings, Playback).
+• Jam: send reactions, vote songs up or down, share a recap.

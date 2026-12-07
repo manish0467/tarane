@@ -3,6 +3,7 @@
 //! See README.md for the protocol.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use serde_json::{json, Map, Value};
 use worker::*;
 
@@ -15,6 +16,13 @@ const RATE_PER_SEC: f64 = 5.0;
 /// How often a room with people in it reports to Stats, so a room whose
 /// object died without saying so drops out of the live counts.
 const BEAT_MS: i64 = 10 * 60 * 1000;
+/// The reactions anyone in a room can send, floating up on everyone's screen.
+const REACTIONS: &[&str] = &["🔥", "❤️", "😂", "🙌", "😮", "💃"];
+/// Songs with votes a room keeps at most; past it, songs no longer in the queue go.
+const MAX_VOTED: usize = 200;
+/// What this relay does beyond protocol v1, told in the welcome so newer clients
+/// only send what it understands (it refuses an unknown message as `bad`).
+const FEATURES: &[&str] = &["react", "vote"];
 
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
@@ -145,11 +153,17 @@ impl DurableObject for Room {
         let mut list = member_list(&members);
         list.push(json!({ "id": me.id, "name": me.name }));
         let stored = |s: Option<String>| s.and_then(|s| serde_json::from_str::<Value>(&s).ok());
+        let present: Vec<&str> = members.iter().map(|(_, m)| m.id.as_str()).collect();
+        let votes = load_votes(&storage).await;
+        let tallies: Map<String, Value> = votes.keys()
+            .filter_map(|vid| { let (up, down) = tally(&votes, &present, vid); (up + down > 0).then(|| (vid.clone(), json!([up, down]))) })
+            .collect();
         send(&ws, &json!({
             "t": "welcome", "you": me.id, "host": meta.host, "control": meta.control, "queue": !meta.no_queue,
             "members": list, "now": now as u64,
             "state": stored(storage.get("state").await?),
             "tick": stored(storage.get("tick").await?),
+            "features": FEATURES, "votes": tallies,
         }));
         // The newcomer already has the list in its welcome.
         let update = json!({ "t": "members", "host": meta.host, "members": list });
@@ -258,6 +272,36 @@ impl DurableObject for Room {
                 if let Some((host, _)) = self.members(None).iter().find(|(_, x)| x.id == meta.host) {
                     send(host, &fwd);
                 }
+            }
+            "react" => {
+                let Some(e) = m.get("e").and_then(Value::as_str).filter(|e| REACTIONS.contains(e)) else {
+                    return error(&ws, "bad", "unknown reaction");
+                };
+                self.broadcast(&json!({ "t": "react", "from": me.id, "name": me.name, "e": e }), Some(&ws));
+            }
+            "vote" => {
+                let vid = m.get("vid").and_then(Value::as_str).filter(|v| is_video_id(v)).map(String::from);
+                let v = m.get("v").and_then(Value::as_i64).filter(|v| (-1..=1).contains(v));
+                let (Some(vid), Some(v)) = (vid, v) else {
+                    return error(&ws, "bad", "vote needs vid and v: -1, 0 or 1");
+                };
+                let mut votes = load_votes(&storage).await;
+                let song = votes.entry(vid.clone()).or_default();
+                if v == 0 { song.remove(&me.id); } else { song.insert(me.id.clone(), v as i8); }
+                votes.retain(|_, voters| !voters.is_empty());
+                if votes.len() > MAX_VOTED {
+                    let queued: Vec<String> = storage.get::<String>("state").await.ok().flatten()
+                        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                        .and_then(|s| s.get("queue").and_then(Value::as_array).map(|q| q.iter()
+                            .filter_map(|t| t.get("id").and_then(Value::as_str).map(String::from)).collect()))
+                        .unwrap_or_default();
+                    votes.retain(|k, _| *k == vid || queued.contains(k));
+                }
+                storage.put("votes", &votes).await?;
+                let present: Vec<String> = self.members(None).into_iter().map(|(_, x)| x.id).collect();
+                let present: Vec<&str> = present.iter().map(String::as_str).collect();
+                let (up, down) = tally(&votes, &present, &vid);
+                self.broadcast(&json!({ "t": "votes", "vid": vid, "up": up, "down": down }), None);
             }
             "bye" => {
                 self.leave(&ws).await?;
@@ -372,12 +416,48 @@ impl Room {
             meta.host = rest[0].1.id.clone();
             storage.put("meta", &meta).await?;
         }
+        // Votes count only while their voter is here: the songs this member voted on lose theirs.
+        let mut votes = load_votes(&storage).await;
+        let voted: Vec<String> = votes.iter().filter(|(_, v)| v.contains_key(&me.id)).map(|(k, _)| k.clone()).collect();
+        if !voted.is_empty() {
+            votes.values_mut().for_each(|v| { v.remove(&me.id); });
+            votes.retain(|_, v| !v.is_empty());
+            storage.put("votes", &votes).await?;
+            let present: Vec<&str> = rest.iter().map(|(_, m)| m.id.as_str()).collect();
+            for vid in voted {
+                let (up, down) = tally(&votes, &present, &vid);
+                let msg = json!({ "t": "votes", "vid": vid, "up": up, "down": down });
+                for (other, _) in &rest {
+                    send(other, &msg);
+                }
+            }
+        }
         let update = json!({ "t": "members", "host": meta.host, "members": member_list(&rest) });
         for (other, _) in &rest {
             send(other, &update);
         }
         Ok(())
     }
+}
+
+/// Who voted what on each song (video ID → member ID → 1 or -1), kept under "votes".
+type Votes = HashMap<String, HashMap<String, i8>>;
+
+async fn load_votes(storage: &Storage) -> Votes {
+    storage.get::<Votes>("votes").await.ok().flatten().unwrap_or_default()
+}
+
+/// A song's votes up and down from the members in `present`.
+fn tally(votes: &Votes, present: &[&str], vid: &str) -> (u32, u32) {
+    let mut up = 0;
+    let mut down = 0;
+    for (who, v) in votes.get(vid).into_iter().flatten() {
+        if !present.contains(&who.as_str()) {
+            continue;
+        }
+        if *v > 0 { up += 1 } else { down += 1 }
+    }
+    (up, down)
 }
 
 fn now() -> f64 {

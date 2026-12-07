@@ -454,6 +454,8 @@ private fun App(
                 // The one cover image, above everything it moves between.
                 // Not while the mini player is swiped away, unless Now Playing is open.
                 playerState.current?.takeIf { !playerDismissed || sheetShown }?.let { SharedCover(it, cover, sheet) }
+                // Jam reactions float over everything, wherever you are in the app.
+                JamReactionsOverlay(Modifier.fillMaxSize())
                 if (immersive) Box(Modifier.fillMaxSize()) {
                     SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                 }
