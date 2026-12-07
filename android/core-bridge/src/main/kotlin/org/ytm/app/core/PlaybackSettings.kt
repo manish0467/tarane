@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import uniffi.ytm_ffi.ScrobbleService
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,8 @@ data class PlaybackPreferences(
     val lyricsRomanize: Boolean = false,
     /** Seconds songs blend into each other (DJ-style crossfade); 0 is off. */
     val crossfadeSeconds: Int = 0,
+    /** Songs and artists taken out of rotation for a while (expired ones included until cleared). */
+    val snoozed: List<Snooze> = emptyList(),
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -110,6 +113,7 @@ private val tapToToggle = booleanPreferencesKey("tap_to_toggle")
 private val lyricsTranslate = booleanPreferencesKey("lyrics_translate")
 private val lyricsRomanize = booleanPreferencesKey("lyrics_romanize")
 private val crossfade = intPreferencesKey("crossfade_seconds")
+private val snoozed = stringSetPreferencesKey("snoozed")
 
 /** The crossfade lengths offered, in seconds; 0 is off. */
 val CROSSFADE_CHOICES = listOf(0, 3, 6, 9, 12)
@@ -162,6 +166,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             lyricsTranslate = prefs[lyricsTranslate] ?: false,
             lyricsRomanize = prefs[lyricsRomanize] ?: false,
             crossfadeSeconds = prefs[crossfade]?.takeIf { it in CROSSFADE_CHOICES } ?: 0,
+            snoozed = prefs[snoozed].orEmpty().mapNotNull(Snooze::decode).sortedBy { it.until },
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -206,6 +211,20 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun lyricsTranslate(enabled: Boolean) { store.edit { it[lyricsTranslate] = enabled } }
     suspend fun lyricsRomanize(enabled: Boolean) { store.edit { it[lyricsRomanize] = enabled } }
     suspend fun crossfade(seconds: Int) { store.edit { it[crossfade] = seconds } }
+
+    /** Snoozes [snooze] (a song or an artist), replacing an earlier snooze of it; ended ones are cleared. */
+    suspend fun snooze(snooze: Snooze) = editSnoozes { list -> list.filterNot { it.kind == snooze.kind && it.id == snooze.id } + snooze }
+
+    /** Ends a snooze early. */
+    suspend fun wake(kind: Snooze.Kind, id: String) = editSnoozes { list -> list.filterNot { it.kind == kind && it.id == id } }
+
+    private suspend fun editSnoozes(change: (List<Snooze>) -> List<Snooze>) {
+        store.edit { prefs ->
+            val now = System.currentTimeMillis()
+            val list = change(prefs[snoozed].orEmpty().mapNotNull(Snooze::decode).active(now))
+            prefs[snoozed] = list.map { it.encode() }.toSet()
+        }
+    }
     /** Null goes back to the device's country. */
     suspend fun country(code: String?) { store.edit { if (code == null) it.remove(country) else it[country] = code } }
     suspend fun storageLimitMb(mb: Int) { store.edit { it[storageLimit] = mb.coerceAtLeast(100) } }

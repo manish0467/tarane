@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.LoadingRow
+import org.ytm.app.core.active
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
 import org.ytm.app.account.AccountSection
@@ -120,6 +121,31 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 SettingSwitch("Tap the playing song to pause", settings.tapToToggle,
                     subtitle = "Tapping the song that's playing (in a list, on its cover, or Play on a one-song album or playlist) pauses or resumes it instead of starting it over") {
                     change { music.settings.tapToToggle(it) }
+                }
+                // What's snoozed (from a song's menu, Snooze…), each with when it ends and a way to end it now.
+                val snoozes = settings.snoozed.active()
+                if (snoozes.isNotEmpty()) {
+                    androidx.compose.material3.Text("Snoozed", Modifier.padding(start = 16.dp, top = 12.dp),
+                        style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    snoozes.forEach { snooze ->
+                        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                                androidx.compose.material3.Text(snooze.label, maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                androidx.compose.material3.Text(
+                                    (if (snooze.kind == org.ytm.app.core.Snooze.Kind.SONG) "Song" else "Artist") + " · until " +
+                                        android.text.format.DateUtils.formatDateTime(context, snooze.until,
+                                            android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_MONTH),
+                                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                                    color = org.ytm.app.core.LocalGlass.current.inkDim)
+                            }
+                            androidx.compose.material3.TextButton(onClick = { change { music.settings.wake(snooze.kind, snooze.id) } }) {
+                                androidx.compose.material3.Text("Wake")
+                            }
+                        }
+                    }
                 }
                 SettingSwitch("High quality on Wi-Fi", settings.quality == StreamQuality.HIGH) { change { music.settings.quality(it) } }
                 SettingSwitch("High quality on mobile data", settings.mobileQuality == StreamQuality.HIGH,

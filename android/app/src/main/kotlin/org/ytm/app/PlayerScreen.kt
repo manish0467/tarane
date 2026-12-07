@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
@@ -315,6 +316,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
     val sleepUntil by model.sleepTimer.collectAsStateWithLifecycle()
     val jam by model.jam.collectAsStateWithLifecycle()
     var options by remember { mutableStateOf(false) }
+    var snoozing by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf<AudioControls?>(null) }
     val tick = rememberTick()
     val context = LocalContext.current
@@ -461,6 +463,8 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text("Start radio") }, leadingIcon = { Icon(Icons.Filled.Radio, null) },
                         onClick = { options = false; model.radio(song.toTrack()) })
+                    DropdownMenuItem(text = { Text("Snooze…") }, leadingIcon = { Icon(Icons.Filled.Snooze, null) },
+                        onClick = { options = false; snoozing = true })
                     DropdownMenuItem(text = { Text("Full-screen lyrics") }, leadingIcon = { Icon(Icons.Filled.Lyrics, null) },
                         onClick = { options = false; fullLyrics = true })
                     // A story card from the line being sung, once the song's lyrics are in.
@@ -608,6 +612,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
         // Back first brings hidden controls back, then leaves the lyrics.
         BackHandler(enabled = controlsHidden) { controlsHidden = false }
         if (nerd) NerdStats(id) { nerd = false }
+        if (snoozing) org.ytm.app.core.SnoozeDialog(song.toTrack()) { snoozing = false }
         cardLine?.let { line ->
             val ready = (response?.takeIf { it.first == id }?.second as? org.ytm.app.core.LoadState.Ready)?.value
             if (ready == null) cardLine = null
