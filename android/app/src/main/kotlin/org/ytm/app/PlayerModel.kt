@@ -339,6 +339,12 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     /** Pause after [minutes], at the end of this song ([SLEEP_END_OF_SONG]), or never (null). */
     fun sleepIn(minutes: Int?) = org.ytm.app.playback.SleepTimer.set(minutes)
 
+    /** Gives the running sleep timer [minutes] more. */
+    fun sleepLonger(minutes: Int) = org.ytm.app.playback.SleepTimer.extend(minutes)
+
+    /** 1 normally, falling to 0 while the sleep timer fades the music out. */
+    val sleepFade = org.ytm.app.playback.SleepTimer.volume
+
     override fun playShuffled(songs: List<Track>, playlist: String?) {
         if (songs.isEmpty()) return
         play(songs, songs.indices.random(), playlist)

@@ -449,7 +449,8 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                 Text("PLAYING FROM", style = MaterialTheme.typography.labelSmall, color = glass.inkDim)
                 Text(song.mediaMetadata.albumTitle?.toString() ?: "Your queue", style = MaterialTheme.typography.labelLarge,
                     color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                sleepUntil?.let { until -> SleepChip(until) { sleepPicker = true } }
+                val sleepFade by model.sleepFade.collectAsStateWithLifecycle()
+                sleepUntil?.let { until -> SleepChip(until, fading = sleepFade < 1f) { sleepPicker = true } }
             }
             Box {
                 GlassIconButton(Icons.Filled.MoreHoriz, "Playback options", size = 40.dp) { options = true }
@@ -698,7 +699,10 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
         Spacer(Modifier.height(12.dp))
     }
     controls?.let { PlaybackControls(model, it) { controls = null } }
-    if (sleepPicker) SleepTimerDialog(sleepUntil != null, { sleepPicker = false }) { minutes -> sleepPicker = false; model.sleepIn(minutes) }
+    if (sleepPicker) SleepTimerDialog(sleepUntil != null, { sleepPicker = false }, { sleepPicker = false; model.sleepLonger(10) }) { minutes ->
+        sleepPicker = false
+        model.sleepIn(minutes)
+    }
     // The lyrics alone, over the cover's mesh, for reading along.
     AnimatedVisibility(fullLyrics, enter = fadeIn(tween(Motion.STANDARD)), exit = fadeOut(tween(Motion.QUICK))) {
         BackHandler { fullLyrics = false }
@@ -754,11 +758,11 @@ internal enum class PlayerMode { COVER, LYRICS, QUEUE }
 
 /** "Sleeps in 12 min" under the header while the sleep timer runs; tap to change it. */
 @Composable
-private fun SleepChip(until: Long, open: () -> Unit) {
+private fun SleepChip(until: Long, fading: Boolean, open: () -> Unit) {
     val glass = LocalGlass.current
     var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(until) { while (true) { now = android.os.SystemClock.elapsedRealtime(); delay(15_000) } }
-    val label = if (until == SLEEP_END_OF_SONG) "Sleeps after this song"
+    val label = if (fading) "Fading out… tap for more time" else if (until == SLEEP_END_OF_SONG) "Sleeps after this song"
         else "Sleeps in ${((until - now) / 60_000L + 1).coerceAtLeast(1)} min"
     Row(Modifier.padding(top = 4.dp).clip(CircleShape).background(glass.fillStrong).clickable(onClick = open)
         .padding(horizontal = 10.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -770,12 +774,17 @@ private fun SleepChip(until: Long, open: () -> Unit) {
 
 /** Pick when playback stops: in a number of minutes, after this song, or never. */
 @Composable
-private fun SleepTimerDialog(running: Boolean, dismiss: () -> Unit, pick: (Int?) -> Unit) {
+private fun SleepTimerDialog(running: Boolean, dismiss: () -> Unit, longer: () -> Unit, pick: (Int?) -> Unit) {
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text("Sleep timer") },
         text = {
             Column {
+                Text("The music fades out gently over the last minute, or the last seconds of the song.",
+                    style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkDim, modifier = Modifier.padding(bottom = 8.dp))
+                if (running) TextButton(onClick = longer, modifier = Modifier.fillMaxWidth()) {
+                    Text("10 more minutes", Modifier.fillMaxWidth())
+                }
                 listOf(15, 30, 45, 60, 90).forEach { minutes ->
                     TextButton(onClick = { pick(minutes) }, modifier = Modifier.fillMaxWidth()) {
                         Text("$minutes minutes", Modifier.fillMaxWidth())
