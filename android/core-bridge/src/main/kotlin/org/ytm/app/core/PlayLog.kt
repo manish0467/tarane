@@ -102,6 +102,9 @@ internal interface PlayDao {
     @Query("SELECT * FROM plays WHERE playedAt >= :since ORDER BY playedAt DESC")
     fun observeSince(since: Long): Flow<List<PlayRow>>
 
+    @Query("SELECT * FROM plays WHERE playedAt >= :from AND playedAt < :until ORDER BY playedAt")
+    suspend fun between(from: Long, until: Long): List<PlayRow>
+
     @Query("SELECT * FROM plays ORDER BY playedAt DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<PlayRow>>
 
@@ -196,6 +199,9 @@ class PlayLog internal constructor(app: Application) {
     suspend fun since(since: Long): List<PlayRow> = withContext(Dispatchers.IO) { dao.since(since) }
 
     fun observeSince(since: Long): Flow<List<PlayRow>> = dao.observeSince(since)
+
+    /** Plays that started from [from] up to [until] (epoch ms), oldest first. */
+    suspend fun between(from: Long, until: Long): List<PlayRow> = withContext(Dispatchers.IO) { dao.between(from, until) }
 
     /** The latest [limit] plays, newest first; a new play shows the moment it's logged. */
     fun observeRecent(limit: Int = 500): Flow<List<PlayRow>> = dao.observeRecent(limit)
