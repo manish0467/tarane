@@ -209,6 +209,7 @@ private fun Room(model: PlayerModel, room: JamStatus, invitation: String) {
                 context.startActivity(Intent.createChooser(share, "Share Jam"))
             }
         }
+        if (room.chat) JamChatPanel(room)
         SoFar(model, room)
         Text("Listening · ${room.members.size}", style = MaterialTheme.typography.titleMedium, color = glass.ink, modifier = Modifier.padding(top = 4.dp))
         Column(Modifier.fillMaxWidth().glassFill(Shapes.card), verticalArrangement = Arrangement.spacedBy(2.dp)) {

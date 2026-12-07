@@ -33,11 +33,23 @@ data class JamStatus(
     val votes: Map<String, JamTally> = emptyMap(),
     /** How this phone voted on each song: 1 up, -1 down. */
     val voted: Map<String, Int> = emptyMap(),
+    /** Whether the room passes on chat and voice notes: an older relay doesn't. */
+    val chat: Boolean = false,
 ) {
     val guest get() = code != null && !host
     /** Whether reactions and votes can be sent right now. */
     val canReact get() = code != null && reactions && you.isNotEmpty() && !reconnecting
+    /** Whether chat and voice notes can be sent right now. */
+    val canChat get() = code != null && chat && you.isNotEmpty() && !reconnecting
 }
+
+/** A chat message or voice note in a Jam: someone else's, or this phone's own ([you]). */
+data class JamMessage(
+    val id: Long, val name: String, val you: Boolean, val at: Long,
+    val text: String? = null,
+    /** A voice note's audio file on this phone, and its length. */
+    val voice: java.io.File? = null, val durationMs: Long = 0,
+)
 
 data class JamTally(val up: Int, val down: Int)
 
@@ -55,11 +67,32 @@ object JamControls {
     /** What can be sent, in order. */
     val emoji: List<String> by lazy { jamReactions() }
 
+    internal val chatLog = MutableStateFlow<List<JamMessage>>(emptyList())
+    /** This room's chat and voice notes, oldest first (the latest 200), until you leave. */
+    val messages = chatLog.asStateFlow()
+    internal val arrived = MutableSharedFlow<JamMessage>(extraBufferCapacity = 16)
+    /** Messages from others as they come, for a bubble on screen and to play voice notes. */
+    val incoming = arrived.asSharedFlow()
+    internal val unseen = MutableStateFlow(0)
+    /** Messages from others since the chat was last open. */
+    val unread = unseen.asStateFlow()
+    fun markRead() { unseen.value = 0 }
+    /** Where voice notes are kept while in a room (the service sets it). */
+    internal var voiceDir: java.io.File? = null
+
+    private val ducked = MutableStateFlow(1f)
+    /** How loud the music plays while a voice note does: 1 normally. */
+    val duck = ducked.asStateFlow()
+    fun duck(on: Boolean) { ducked.value = if (on) 0.25f else 1f }
+
     fun open(input: String?, name: String) = session?.open(input, name)
     fun leave() = session?.leave()
     fun permissions(control: Boolean, queue: Boolean) = session?.permissions(control, queue)
     fun request(action: JamAction) = session?.request(action)
     fun react(emoji: String) = session?.react(emoji)
+    fun chat(text: String) = session?.chat(text)
+    /** Sends a recorded voice note (AAC in MP4) of [durationMs]. */
+    fun voice(file: java.io.File, durationMs: Long) = session?.voice(file, durationMs)
     /** 1 up, -1 down, 0 takes the vote back. */
     fun vote(videoId: String, value: Int) = session?.vote(videoId, value)
 
@@ -89,6 +122,8 @@ internal class JamSession(
     /** Who is in the room as the play log has it: member id to name. */
     private val present = mutableMapOf<String, String>()
     private var lastReaction = 0L
+    private var lastChat = 0L
+    private var nextMessage = 0L
     /** Songs the host's app skipped because the room voted them off, so each goes only once. */
     private val votedOff = mutableSetOf<String>()
 
@@ -135,6 +170,10 @@ internal class JamSession(
         }
         present.clear()
         votedOff.clear()
+        JamControls.chatLog.value = emptyList()
+        JamControls.unseen.value = 0
+        JamControls.duck(false)
+        JamControls.voiceDir?.let { dir -> scope.launch(Dispatchers.IO) { dir.deleteRecursively() } }
         by.clear()
         owner.clear()
         last = null
@@ -171,6 +210,48 @@ internal class JamSession(
         val row = JamReactionRow(jamId = log, videoId = engine.currentMediaItem?.videoId, emoji = emoji, name = name, you = you,
             at = System.currentTimeMillis())
         scope.launch { quietly("Jam log") { music.plays.reacted(row) } }
+    }
+
+    private fun yourName() = status.members.firstOrNull { it.id == status.you }?.name ?: "You"
+
+    private fun post(message: JamMessage) {
+        JamControls.chatLog.value = (JamControls.chatLog.value + message).takeLast(200)
+        if (!message.you) {
+            JamControls.unseen.value++
+            JamControls.arrived.tryEmit(message)
+        }
+    }
+
+    fun chat(text: String) {
+        val handle = room ?: return
+        val clean = text.trim().take(500)
+        if (!status.canChat || clean.isEmpty()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastChat < 400) return
+        lastChat = now
+        handle.chat(clean)
+        post(JamMessage(nextMessage++, yourName(), you = true, at = System.currentTimeMillis(), text = clean))
+    }
+
+    fun voice(file: java.io.File, durationMs: Long) {
+        val handle = room ?: return
+        if (!status.canChat) return
+        val audio = file.readBytes()
+        if (audio.isEmpty() || audio.size > 150 * 1024) { show(status.copy(message = "That voice note is too long to send")); return }
+        handle.voice(audio, durationMs.coerceIn(1, 30_000).toULong())
+        post(JamMessage(nextMessage++, yourName(), you = true, at = System.currentTimeMillis(), voice = file, durationMs = durationMs))
+    }
+
+    private fun received(name: String, audio: ByteArray, durationMs: Long) {
+        val dir = JamControls.voiceDir ?: return
+        val id = nextMessage++
+        scope.launch {
+            val file = withContext(Dispatchers.IO) {
+                dir.mkdirs()
+                java.io.File(dir, "in-$id.m4a").also { it.writeBytes(audio) }
+            }
+            post(JamMessage(id, name, you = false, at = System.currentTimeMillis(), voice = file, durationMs = durationMs))
+        }
     }
 
     fun vote(videoId: String, value: Int) {
@@ -219,7 +300,7 @@ internal class JamSession(
                 // A rejoin is a new member to the relay: this phone's earlier votes no longer count.
                 show(status.copy(host = event.host == event.you, you = event.you, hostId = event.host,
                     members = event.members, control = event.control, queue = event.queue, reconnecting = false, message = null,
-                    reactions = event.reactions, voted = emptyMap(),
+                    reactions = event.reactions, voted = emptyMap(), chat = event.chat,
                     votes = event.votes.associate { it.videoId to JamTally(it.up.toInt(), it.down.toInt()) }))
                 logMembers(event.members)
                 roleChanged()
@@ -232,6 +313,8 @@ internal class JamSession(
             }
             is JamUpdate.Permissions -> show(status.copy(control = event.control, queue = event.queue))
             is JamUpdate.Reaction -> if (event.emoji in JamControls.emoji) reacted(event.name, event.emoji, you = false)
+            is JamUpdate.Chat -> post(JamMessage(nextMessage++, event.name, you = false, at = System.currentTimeMillis(), text = event.text))
+            is JamUpdate.Voice -> received(event.name, event.audio, event.durationMs.toLong())
             is JamUpdate.Votes -> {
                 val v = event.votes
                 val tally = JamTally(v.up.toInt(), v.down.toInt())
