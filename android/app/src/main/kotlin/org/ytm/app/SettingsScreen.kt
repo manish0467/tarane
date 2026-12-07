@@ -106,6 +106,10 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 SettingSwitch("Autoplay", settings.autoplay, subtitle = "When the queue ends, keep playing similar songs") {
                     change { music.settings.autoplay(it) }
                 }
+                SettingSwitch("Tap the playing song to pause", settings.tapToToggle,
+                    subtitle = "Tapping the song that's playing (in a list, on its cover, or Play on a one-song album or playlist) pauses or resumes it instead of starting it over") {
+                    change { music.settings.tapToToggle(it) }
+                }
                 SettingSwitch("High quality on Wi-Fi", settings.quality == StreamQuality.HIGH) { change { music.settings.quality(it) } }
                 SettingSwitch("High quality on mobile data", settings.mobileQuality == StreamQuality.HIGH,
                     subtitle = "Uses more data; standard is lighter on your plan") { change { music.settings.mobileQuality(it) } }

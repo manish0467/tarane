@@ -1,5 +1,7 @@
 package org.ytm.app
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -112,6 +114,8 @@ private fun QueueRow(model: PlayerModel, state: Playing, index: Int, item: Media
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val tick = rememberTick()
+    // With "Tap the playing song to pause" on, the playing row pauses or resumes it.
+    val tapToToggle = model.settings.values.collectAsStateWithLifecycle().value?.tapToToggle == true
     val swipe = remember(item.mediaId) { Animatable(0f) }
     // Read the live queue inside gestures that outlive a recomposition.
     val queue by rememberUpdatedState(state.queue)
@@ -146,7 +150,7 @@ private fun QueueRow(model: PlayerModel, state: Playing, index: Int, item: Media
             Modifier.fillMaxSize()
                 .offset { IntOffset(swipe.value.roundToInt(), 0) }
                 .background(if (playing) glass.fillStrong else glass.page.copy(alpha = if (swipe.value != 0f) 1f else 0f))
-                .clickable(enabled = !playing) { model.jump(indexNow()) }
+                .clickable(enabled = !playing || tapToToggle) { if (playing) { tick(); model.toggle() } else model.jump(indexNow()) }
                 .then(if (playing) Modifier else Modifier.pointerInput(item.mediaId) {
                     detectHorizontalDragGestures(
                         onDragEnd = {

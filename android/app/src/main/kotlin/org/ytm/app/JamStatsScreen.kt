@@ -89,7 +89,7 @@ internal fun JamStatsScreen(music: MusicRepository, model: PlayerModel, close: (
             }
             items(songs.take(10).withIndex().toList(), key = { "s-" + it.value.play.videoId }) { (i, song) ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { model.play(songs.take(50).map { it.play.track() }, i) }
+                    Modifier.fillMaxWidth().clickable { model.tap(songs.take(50).map { it.play.track() }, i) }
                         .padding(horizontal = Dimens.gutter, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
                 ) {

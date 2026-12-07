@@ -28,6 +28,7 @@ import org.ytm.app.core.Dimens
 import org.ytm.app.core.GlassButton
 import org.ytm.app.core.GlassIconButton
 import org.ytm.app.core.GlowButton
+import org.ytm.app.core.PlayButton
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.LocalHideExplicit
 import org.ytm.app.core.LocalSongActions
@@ -83,7 +84,7 @@ fun TrackListScreen(music: MusicRepository, list: TrackList, back: () -> Unit) {
                     else {
                         item {
                             Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp)) {
-                                GlowButton("Play", Icons.Filled.PlayArrow) { actions.play(songs, visible.first()) }
+                                PlayButton(songs, visible.first())
                                 Spacer(Modifier.padding(5.dp))
                                 GlassButton("Shuffle", Icons.Filled.Shuffle) { actions.playShuffled(visible.map { songs[it] }) }
                             }

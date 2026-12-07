@@ -43,6 +43,9 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     private val mutable = MutableStateFlow(Playing())
     val state = mutable.asStateFlow()
+    private val dismissedState = MutableStateFlow(false)
+    /** The mini player was swiped away: playback stopped, the queue kept, and the mini player hidden until something plays. */
+    val dismissed = dismissedState.asStateFlow()
     private val lyricsState = MutableStateFlow<Pair<String, LoadState<Lyrics?>>?>(null)
     val lyrics = lyricsState.asStateFlow()
 
@@ -87,9 +90,24 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
 
     private fun update() {
         val p = player ?: return
+        val playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playerError == null
         mutable.value = Playing(List(p.mediaItemCount, p::getMediaItemAt), p.currentMediaItemIndex,
-            p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playerError == null,
-            p.shuffleModeEnabled, p.repeatMode, p.duration.coerceAtLeast(0), p.playerError != null, position())
+            playing, p.shuffleModeEnabled, p.repeatMode, p.duration.coerceAtLeast(0), p.playerError != null, position())
+        // Playing again, from wherever it was started, brings the mini player back.
+        if (playing) dismissedState.value = false
+    }
+
+    /**
+     * Swiping the mini player down: stops playback and hides the mini player. The queue and
+     * the position stay, so Play (a headset, the car, a tap on the song) picks up from there.
+     */
+    fun dismiss() = command { p ->
+        // A guest's player follows the host's, so there's nothing here for a guest to stop.
+        if (jam.value.guest) return@command
+        p.pause()
+        // In a Jam the room follows this player: pause it, but keep it ready.
+        if (jam.value.code == null) p.stop()
+        dismissedState.value = true
     }
 
     private fun command(action: suspend (MediaController) -> Unit) = viewModelScope.launch {
@@ -257,6 +275,13 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
 
     override fun removeFromPlaylist(track: Track, playlistId: String, setId: String) {
         playlistEdit.value = SongPlaylistEdit.Remove(track, playlistId, setId)
+    }
+
+    override fun tap(songs: List<Track>, index: Int, playlist: String?) {
+        // A swiped-away song isn't shown as playing, so a tap on it starts it like any other.
+        val playingId = state.value.current?.takeUnless { dismissed.value }?.mediaId?.substringBefore('/')
+        if (settings.current.tapToToggle && playingId != null && songs.getOrNull(index)?.id == playingId) toggle()
+        else play(songs, index, playlist)
     }
 
     fun toggle() = command { p ->

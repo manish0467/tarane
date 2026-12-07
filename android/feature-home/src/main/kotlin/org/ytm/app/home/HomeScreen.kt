@@ -269,7 +269,7 @@ private fun OfflineMixCard(songs: List<uniffi.ytm_ffi.Track>, online: Boolean, o
             }
         }
         androidx.compose.foundation.layout.Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            org.ytm.app.core.GlowButton("Play", Icons.Filled.PlayArrow) { actions.play(songs, 0) }
+            org.ytm.app.core.PlayButton(songs, 0)
             org.ytm.app.core.GlassButton("Shuffle", Icons.Filled.Shuffle) { actions.playShuffled(songs) }
         }
     }

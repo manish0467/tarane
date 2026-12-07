@@ -49,6 +49,7 @@ import org.ytm.app.core.DownloadRow
 import org.ytm.app.core.DownloadStatus
 import org.ytm.app.core.GlassIconButton
 import org.ytm.app.core.GlowButton
+import org.ytm.app.core.PlayButton
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.LocalGlass
 import org.ytm.app.core.MessageRow
@@ -117,7 +118,7 @@ internal fun OfflinePlaylistScreen(music: MusicRepository, rows: List<DownloadRo
                 )
                 if (done.isNotEmpty()) Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    GlowButton("Play", Icons.Filled.PlayArrow, enabled = tracks.isNotEmpty()) { model.play(tracks, 0) }
+                    PlayButton(tracks, 0, enabled = tracks.isNotEmpty())
                     GlassIconButton(Icons.Filled.Shuffle, "Shuffle", size = 48.dp, enabled = tracks.isNotEmpty()) { model.playShuffled(tracks) }
                     GlassIconButton(Icons.Filled.Search, "Find in $OFFLINE_PLAYLIST", size = 48.dp,
                         tint = if (finding) glass.glow else null) { finding = !finding; if (!finding) find = "" }

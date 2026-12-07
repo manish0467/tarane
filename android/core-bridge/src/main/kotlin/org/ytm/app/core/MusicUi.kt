@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explicit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.text.style.TextAlign
@@ -175,6 +177,11 @@ private fun ExplicitBadge() {
 
 interface SongActions {
     fun play(songs: List<Track>, index: Int, playlist: String? = null)
+    /**
+     * A tap on a song in a list: plays [songs] from it, or, with "Tap the playing song to pause"
+     * on and that song the one playing, pauses or resumes it. Play buttons call [play].
+     */
+    fun tap(songs: List<Track>, index: Int, playlist: String? = null) = play(songs, index, playlist)
     /** Play [songs] from a random one with shuffle on. */
     fun playShuffled(songs: List<Track>, playlist: String? = null) {
         if (songs.isNotEmpty()) play(songs, songs.indices.random(), playlist)
@@ -249,6 +256,38 @@ val LocalOpenTarget = staticCompositionLocalOf<(Target) -> Unit> { {} }
 /** Whether the playing song is actually playing (not paused), for the row's equalizer. */
 val LocalNowPlayingActive = staticCompositionLocalOf { false }
 
+/** The "Tap the playing song to pause" setting (see [SongActions.tap]). */
+val LocalTapToToggle = staticCompositionLocalOf { false }
+
+/**
+ * Whether a list's Play button pauses or resumes instead of starting over: with "Tap the
+ * playing song to pause" on, when the list is [single] song and it's the one playing.
+ */
+@Composable
+fun playTogglesSong(songs: List<Track>, index: Int, single: Boolean = songs.visibleSongIndices(LocalHideExplicit.current).size == 1): Boolean =
+    single && LocalTapToToggle.current && songs.getOrNull(index)?.id.let { it != null && it == LocalNowPlayingId.current }
+
+/**
+ * A list's Play button: plays [songs] from [index]. For a one-song playlist or album whose song
+ * is playing, with "Tap the playing song to pause" on, it's Pause while it plays and resumes after.
+ */
+@Composable
+fun PlayButton(
+    songs: List<Track>,
+    index: Int,
+    playlist: String? = null,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    single: Boolean = songs.visibleSongIndices(LocalHideExplicit.current).size == 1,
+) {
+    val actions = LocalSongActions.current
+    val toggles = playTogglesSong(songs, index, single)
+    val pausing = toggles && LocalNowPlayingActive.current
+    GlowButton(if (pausing) "Pause" else "Play", if (pausing) Icons.Filled.Pause else Icons.Filled.PlayArrow, modifier, enabled) {
+        if (toggles) actions.tap(songs, index, playlist) else actions.play(songs, index, playlist)
+    }
+}
+
 /** A cover, or the equalizer over it when this is the song playing. */
 @Composable
 private fun RowArt(track: Track, size: androidx.compose.ui.unit.Dp, number: Int?) {
@@ -266,7 +305,7 @@ private fun RowArt(track: Track, size: androidx.compose.ui.unit.Dp, number: Int?
 }
 
 /**
- * A song in a list. Tapping plays the list from it. [number] shows the track number in
+ * A song in a list. Tapping plays the list from it (see [SongActions.tap]). [number] shows the track number in
  * place of the cover (albums); the song playing gets the equalizer and the accent.
  */
 @Composable
@@ -291,7 +330,7 @@ fun TrackRow(
             .clickable {
                 if (unavailable) android.widget.Toast.makeText(context, "Not on this phone. It plays once you're back online.",
                     android.widget.Toast.LENGTH_SHORT).show()
-                else actions.play(songs, index, playlist)
+                else actions.tap(songs, index, playlist)
             }
             .padding(start = Dimens.gutter, end = 4.dp, top = Dimens.gapSmall, bottom = Dimens.gapSmall),
         horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
@@ -371,7 +410,7 @@ fun CardShelf(
                 val playing = song != null && song.id == LocalNowPlayingId.current
                 Column(
                     Modifier.width(Dimens.cardArt)
-                        .pressable { if (songIndices[index] >= 0) actions.play(songs, songIndices[index]) else onTarget(card.target) },
+                        .pressable { if (songIndices[index] >= 0) actions.tap(songs, songIndices[index]) else onTarget(card.target) },
                     horizontalAlignment = if (card.round) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
                     Box {

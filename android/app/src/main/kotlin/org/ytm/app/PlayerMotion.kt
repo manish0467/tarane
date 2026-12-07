@@ -55,6 +55,14 @@ internal object PlayerMotion {
     /** How far the mini player's row follows a sideways swipe, as a fraction of the finger. */
     const val MINI_SWIPE_FOLLOW = 0.35f
 
+    // Swiping the mini player down to stop and hide it.
+    /** Let go past this and it goes; short of it, it springs back. */
+    val MINI_DISMISS_DISTANCE = 44.dp
+    /** A flick down this fast (dp/s) sends it from a third of that distance. */
+    const val MINI_DISMISS_VELOCITY = 800f
+    /** It has faded out by the time it's this far down. */
+    val MINI_DISMISS_FADE = 96.dp
+
     fun sheetSpring() = spring<Float>(SHEET_DAMPING, SHEET_STIFFNESS)
     fun panelSpring() = spring<Float>(PANEL_DAMPING, PANEL_STIFFNESS)
 }
