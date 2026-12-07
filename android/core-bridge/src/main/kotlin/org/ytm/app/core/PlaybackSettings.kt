@@ -66,6 +66,8 @@ data class PlaybackPreferences(
     val lyricsTranslate: Boolean = false,
     /** …and lyrics in other scripts (Hindi, Korean, Japanese…) in English letters. */
     val lyricsRomanize: Boolean = false,
+    /** Seconds songs blend into each other (DJ-style crossfade); 0 is off. */
+    val crossfadeSeconds: Int = 0,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -107,6 +109,10 @@ private val liveLyrics = stringPreferencesKey("live_lyrics")
 private val tapToToggle = booleanPreferencesKey("tap_to_toggle")
 private val lyricsTranslate = booleanPreferencesKey("lyrics_translate")
 private val lyricsRomanize = booleanPreferencesKey("lyrics_romanize")
+private val crossfade = intPreferencesKey("crossfade_seconds")
+
+/** The crossfade lengths offered, in seconds; 0 is off. */
+val CROSSFADE_CHOICES = listOf(0, 3, 6, 9, 12)
 
 /** How many songs Smart Offline can keep. */
 val SMART_SIZES = listOf(25, 50, 100, 200)
@@ -155,6 +161,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             tapToToggle = prefs[tapToToggle] ?: false,
             lyricsTranslate = prefs[lyricsTranslate] ?: false,
             lyricsRomanize = prefs[lyricsRomanize] ?: false,
+            crossfadeSeconds = prefs[crossfade]?.takeIf { it in CROSSFADE_CHOICES } ?: 0,
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -198,6 +205,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun tapToToggle(enabled: Boolean) { store.edit { it[tapToToggle] = enabled } }
     suspend fun lyricsTranslate(enabled: Boolean) { store.edit { it[lyricsTranslate] = enabled } }
     suspend fun lyricsRomanize(enabled: Boolean) { store.edit { it[lyricsRomanize] = enabled } }
+    suspend fun crossfade(seconds: Int) { store.edit { it[crossfade] = seconds } }
     /** Null goes back to the device's country. */
     suspend fun country(code: String?) { store.edit { if (code == null) it.remove(country) else it[country] = code } }
     suspend fun storageLimitMb(mb: Int) { store.edit { it[storageLimit] = mb.coerceAtLeast(100) } }

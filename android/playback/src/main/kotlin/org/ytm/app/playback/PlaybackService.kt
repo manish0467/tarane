@@ -47,6 +47,7 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var session: MediaLibrarySession
     private lateinit var engine: ExoPlayer
     private lateinit var equalizer: SessionEqualizer
+    private lateinit var crossfader: Crossfader
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var jam: JamSession
@@ -112,8 +113,9 @@ class PlaybackService : MediaLibraryService() {
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
         }
+        val sources = SongSources(this, music.downloads, music.songCache, streams)
         engine = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(SongSources(this, music.downloads, music.songCache, streams))
+            .setMediaSourceFactory(sources)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -164,12 +166,21 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         }
-        fun updateVolume() {
-            val loudness = if (music.settings.current.normalize) {
-                streams.loudness(engine.currentMediaItem?.videoId.orEmpty())
-            } else null
-            engine.volume = 10.0.pow(-(loudness ?: 0f) / 20.0).toFloat().coerceIn(0f, 1f)
+        /** A song's volume with its loudness normalized (when that's on), 0..1. */
+        fun volumeOf(item: MediaItem?): Float {
+            val loudness = if (music.settings.current.normalize) streams.loudness(item?.videoId.orEmpty()) else null
+            return 10.0.pow(-(loudness ?: 0f) / 20.0).toFloat().coerceIn(0f, 1f)
         }
+        // While a crossfade brings the next song in, its volume rises from nothing to its own.
+        fun updateVolume() {
+            engine.volume = volumeOf(engine.currentMediaItem) * crossfader.incoming
+        }
+        crossfader = Crossfader(this, renderers, sources, engine, scope,
+            fadeMs = { music.settings.current.crossfadeSeconds * 1000L },
+            allowed = { JamControls.status.value.code == null && SleepTimer.until.value != SleepTimer.END_OF_SONG },
+            volumeOf = ::volumeOf,
+            applyVolume = ::updateVolume)
+        crossfader.start()
         scope.launch {
             music.settings.read()
             var previous = music.streamQuality()
@@ -195,7 +206,7 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 lastRefreshMs = null
-                engine.volume = 1f
+                engine.volume = crossfader.incoming
                 if (music.settings.current.hideExplicit) queue.removeHidden()
             }
 
@@ -325,6 +336,7 @@ class PlaybackService : MediaLibraryService() {
         NowPlayingWidget.clear(this)
         session.release()
         equalizer.release()
+        crossfader.release()
         engine.release()
         super.onDestroy()
     }
