@@ -49,7 +49,7 @@ internal suspend fun MusicRepository.aiProviders(): Set<AiProvider> {
 }
 
 @Composable
-internal fun AiSettings(music: MusicRepository, mix: Boolean) {
+internal fun AiSettings(music: MusicRepository, mix: Boolean, steer: Boolean) {
     val scope = rememberCoroutineScope()
     var configured by remember { mutableStateOf(emptySet<AiProvider>()) }
     var editing by remember { mutableStateOf<AiProvider?>(null) }
@@ -69,7 +69,10 @@ internal fun AiSettings(music: MusicRepository, mix: Boolean) {
                     is LoadState.Ready -> {
                         configured = result.value.second
                         message = "${provider.label} · ${result.value.first.message()}"
-                        if (configured.isEmpty()) music.settings.aiMix(false)
+                        if (configured.isEmpty()) {
+                            music.settings.aiMix(false)
+                            music.settings.aiSteer(false)
+                        }
                     }
                     is LoadState.Failed -> message = result.message
                     LoadState.Loading -> Unit
@@ -88,6 +91,10 @@ internal fun AiSettings(music: MusicRepository, mix: Boolean) {
         }
         SettingSwitch("Make a mix", mix && configured.isNotEmpty(), configured.isNotEmpty() && !busy) {
             scope.launch { music.settings.aiMix(it) }
+        }
+        SettingSwitch("Steer the radio", steer && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+            subtitle = "Ranks YouTube Music radio candidates for the queue and editable playlists") {
+            scope.launch { music.settings.aiSteer(it) }
         }
         message?.let { Text(it) }
     }

@@ -395,7 +395,9 @@ private fun App(
                         ) { detail ->
                             val kind = CollectionKind.valueOf(requireNotNull(detail.arguments?.getString("kind")))
                             val id = requireNotNull(detail.arguments?.getString("id"))
-                            CollectionScreen(music, kind, id, ::target) { nav.popBackStack() }
+                            CollectionScreen(music, kind, id, ::target,
+                                addSimilar = (model::addSimilarToPlaylist).takeIf { preferences?.aiSteer == true && online },
+                            ) { nav.popBackStack() }
                         }
                     }
                 }

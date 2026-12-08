@@ -150,3 +150,60 @@ pub fn ai_mix_text(key: String) -> String {
     };
     ytm_core::i18n::text(id).to_owned()
 }
+
+#[uniffi::export]
+impl YtmClient {
+    pub async fn ai_radio_candidates(
+        self: Arc<Self>,
+        seeds: Vec<String>,
+        excluded: Vec<String>,
+    ) -> Result<Vec<crate::Track>, YtmError> {
+        run(async move {
+            let seeds: Vec<_> = seeds.into_iter().take(3).collect();
+            if seeds.is_empty() {
+                return Err(YtmError::InvalidArgument);
+            }
+            for seed in &seeds {
+                crate::require_text(seed)?;
+            }
+            self.finish(
+                ai::steer::candidates(&self.api, seeds, excluded, self.auth())
+                    .await
+                    .map(crate::convert),
+            )
+        })
+        .await
+    }
+
+    pub async fn ai_steer(
+        self: Arc<Self>,
+        candidates: Vec<crate::Track>,
+        request: String,
+        limit: u8,
+    ) -> Result<AiMixResult, YtmError> {
+        run(async move {
+            let request = request.trim();
+            if request.is_empty() || request.chars().count() > 500 || limit == 0 {
+                return Err(YtmError::InvalidArgument);
+            }
+            Ok(
+                match ai::steer::pick(
+                    &self.ai,
+                    candidates.into_iter().map(Into::into).collect(),
+                    request,
+                    limit.into(),
+                )
+                .await
+                {
+                    Ok(tracks) => AiMixResult::Songs {
+                        tracks: tracks.into_iter().map(Into::into).collect(),
+                    },
+                    Err(error) => AiMixResult::Failed {
+                        status: error.into(),
+                    },
+                },
+            )
+        })
+        .await
+    }
+}

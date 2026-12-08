@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::platform::SecretStore;
 pub mod mix;
+pub mod steer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {

@@ -65,3 +65,9 @@ policies still apply. If you explicitly choose to use your listening for a mix, 
 15 artist names from the last 90 days. Tarane never shares the raw play log, microphone
 recordings, or account details for Make a Mix. Tarane verifies the suggestions using YouTube Music
 search and saves a playlist to YouTube Music if you choose to save it while signed in.
+
+Steer the Radio sends the text you enter and the IDs, titles, artists, and albums of
+the YouTube Music radio candidates to your configured AI providers. Add 10 like these
+uses the same candidate data and a built-in prompt. Tarane uses the queue or playlist
+locally to choose radio seeds and exclude duplicates. It does not send the queue, the
+playlist, or the listening log to AI providers.

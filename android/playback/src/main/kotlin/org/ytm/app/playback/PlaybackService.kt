@@ -262,12 +262,19 @@ class PlaybackService : MediaLibraryService() {
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
                 MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                     .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-                        .add(SKIP_BACK).add(SKIP_FORWARD).build())
+                        .add(SKIP_BACK).add(SKIP_FORWARD).apply {
+                            if (controller.packageName == packageName) add(SteeredQueue.command)
+                        }.build())
                     .setMediaButtonPreferences(skipButtons(music.settings.current.skipBackSeconds, music.settings.current.skipForwardSeconds))
                     .build()
 
             override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
                 customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+                if (customCommand.customAction == SteeredQueue.command.customAction && controller.packageName == packageName) {
+                    val count = queue.insertSteered(args)
+                    val code = if (count < 0) SessionResult.RESULT_ERROR_INVALID_STATE else SessionResult.RESULT_SUCCESS
+                    return Futures.immediateFuture(SessionResult(code, Bundle().apply { putInt("count", count) }))
+                }
                 val seconds = when (customCommand.customAction) {
                     SKIP_BACK.customAction -> -music.settings.current.skipBackSeconds
                     SKIP_FORWARD.customAction -> music.settings.current.skipForwardSeconds
