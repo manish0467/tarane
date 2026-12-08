@@ -36,9 +36,10 @@ below, and only for the features that need them.
   GitHub (`api.github.com`) for Tarane's latest release, and downloads it from `github.com` when you
   choose to update.
 - **Google Drive** (`googleapis.com`), only after you connect it in Settings, Sync: your play
-  history and Jams (what Replay, History and Jam stats are made from), in Tarane's hidden folder in
-  your own Drive, so your other phones have them too. Tarane can't see anything else in your Drive.
-  Disconnect in Settings to stop, and choose there to delete it from Drive as well.
+  history and Jams (what Replay, History and Jam stats are made from) and the listening sessions you
+  save as playlists, in Tarane's hidden folder in your own Drive, so your other phones have them too.
+  Tarane can't see anything else in your Drive. Disconnect in Settings to stop, and choose there to
+  delete it from Drive as well.
 - **Android's backup** (Google, when backup is on in your phone's settings): your play history
   (what Replay, History and Jam stats are made from) goes into your phone's backup in your Google
   account, about once a day, so it comes back when you install Tarane on a new or reset phone.

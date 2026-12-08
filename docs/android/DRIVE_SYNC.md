@@ -76,11 +76,15 @@ Sync with Google Drive** appears.
 - Connecting opens Google's sign-in in a Custom Tab, asks for the permissions above, and syncs
   straight away. Then it syncs when Tarane opens, about twice a day in the background, and on
   **Sync now**.
-- Everything is in one file in the hidden app folder, `plays.json.gz`. Each sync merges it with
+- The play log is one file in the hidden app folder, `plays.json.gz`. Each sync merges it with
   the phone's log, both ways; syncing never loses a play, and syncing twice changes nothing.
+- Saved listening sessions (the queue's "Save this session") are another, `sessions.json.gz`
+  (`SavedSessions.kt`), merged per session: the later change wins, a deletion included. Opening
+  Library asks Drive only for that file's version (at most every two minutes); it's downloaded
+  only when another phone changed it, and written a few seconds after a change on this phone.
 - Clearing the play history on one phone clears it on every synced phone at their next sync.
 - **Disconnect** stops syncing and revokes Tarane's access; **Disconnect and delete from Drive**
-  also deletes the file. Users can also remove Tarane's data in Drive's settings, under
+  also deletes both files. Users can also remove Tarane's data in Drive's settings, under
   **Manage apps**.
 
 
