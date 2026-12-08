@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.semantics
 import org.ytm.app.core.Corners
 import org.ytm.app.core.Shapes
 import org.ytm.app.core.glassFill
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -54,7 +55,6 @@ import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.Account
 import uniffi.ytm_ffi.Channels
-import uniffi.ytm_ffi.ClientEvent
 import uniffi.ytm_ffi.SignInResult
 import uniffi.ytm_ffi.SignInSite
 import uniffi.ytm_ffi.Thumb
@@ -73,13 +73,6 @@ private class AccountViewModel(private val music: MusicRepository) : ViewModel()
 
     init {
         viewModelScope.launch { music.accountRevision.collect { refresh() } }
-        viewModelScope.launch {
-            music.events.collect { event ->
-                if (event == ClientEvent.SESSION_REJECTED) {
-                    mutable.update { it.copy(message = "YouTube rejected the saved sign-in. Sign out and sign in again.") }
-                }
-            }
-        }
     }
 
     fun refresh() {
@@ -100,11 +93,17 @@ private class AccountViewModel(private val music: MusicRepository) : ViewModel()
     }
 
     fun signIn() = mutate {
-        (music.client().signIn(SignInSite.GOOGLE) == SignInResult.SIGNED_IN).also { if (it) music.signedIn() }
+        (music.client().signIn(SignInSite.GOOGLE) == SignInResult.SIGNED_IN).also {
+            if (it) {
+                music.signedIn()
+                music.sessionReplaced()
+            }
+        }
     }
 
     fun signOut() = mutate {
         music.client().signOut(SignInSite.GOOGLE)
+        music.sessionReplaced()
         true
     }
 
@@ -137,12 +136,20 @@ fun AccountButton(music: MusicRepository, open: () -> Unit) {
     val model = viewModel { AccountViewModel(music) }
     val state by model.state.collectAsStateWithLifecycle()
     val photo = ((state.account as? LoadState.Ready)?.value)?.photo
+    val rejected by music.sessionRejected.collectAsStateWithLifecycle()
     // One label whichever picture is shown, for TalkBack.
-    IconButton(onClick = open, modifier = Modifier.semantics { contentDescription = "Account and settings" }) {
-        // Signed in: the photo inside a thin ring of the accent.
-        if (photo != null) Artwork(listOf(Thumb(photo, 80u, 80u)),
-            Modifier.size(36.dp).border(2.dp, LocalGlass.current.glow, CircleShape).padding(3.dp), round = true)
-        else Icon(Icons.Outlined.AccountCircle, contentDescription = null, Modifier.size(30.dp))
+    IconButton(onClick = open, modifier = Modifier.semantics {
+        contentDescription = if (rejected) "Account and settings: sign in again" else "Account and settings"
+    }) {
+        Box {
+            // Signed in: the photo inside a thin ring of the accent.
+            if (photo != null) Artwork(listOf(Thumb(photo, 80u, 80u)),
+                Modifier.size(36.dp).border(2.dp, LocalGlass.current.glow, CircleShape).padding(3.dp), round = true)
+            else Icon(Icons.Outlined.AccountCircle, contentDescription = null, Modifier.size(30.dp))
+            // YouTube turned the saved sign-in down: a dot until it's signed in again (in Settings).
+            if (rejected) Box(Modifier.align(Alignment.TopEnd).size(10.dp)
+                .background(MaterialTheme.colorScheme.error, CircleShape))
+        }
     }
 }
 
@@ -151,6 +158,7 @@ fun AccountButton(music: MusicRepository, open: () -> Unit) {
 fun AccountSection(music: MusicRepository) {
     val model = viewModel { AccountViewModel(music) }
     val state by model.state.collectAsStateWithLifecycle()
+    val rejected by music.sessionRejected.collectAsStateWithLifecycle()
     val glass = LocalGlass.current
     // The account card sits on a soft glow of the accent, like the website's hero.
     Box(
@@ -163,6 +171,14 @@ fun AccountSection(music: MusicRepository) {
     ) {
         Column(Modifier.padding(vertical = Dimens.gap)) {
             state.message?.let { MessageRow(it) }
+            // YouTube turned the saved sign-in down: signing in again replaces it.
+            if (rejected) {
+                MessageRow("YouTube no longer accepts the saved sign-in. Sign in again to carry on.")
+                Button(onClick = model::signIn, enabled = !state.busy,
+                    modifier = Modifier.padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall).fillMaxWidth()) {
+                    Text("Sign in again")
+                }
+            }
             when (val result = state.account) {
                 LoadState.Loading -> LoadingRow()
                 is LoadState.Failed -> {
