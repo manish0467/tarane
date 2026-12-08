@@ -47,6 +47,9 @@ internal class KaraokeAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        // Nothing came in. (The player sends its shared empty buffer, which is also this
+        // processor's output before it has any: copying it into itself would throw.)
+        if (!inputBuffer.hasRemaining()) return
         val format = inputAudioFormat
         val target = Karaoke.level.value
         val input = inputBuffer.order(ByteOrder.nativeOrder())

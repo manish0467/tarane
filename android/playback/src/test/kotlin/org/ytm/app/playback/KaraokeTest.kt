@@ -36,6 +36,19 @@ class KaraokeTest {
         return peak
     }
 
+    @Test
+    fun an_empty_buffer_passes_without_a_fuss() {
+        // The player hands every processor the same empty buffer, before and between songs.
+        for (level in listOf(0f, 1f)) {
+            Karaoke.set(level)
+            val processor = KaraokeAudioProcessor()
+            processor.configure(AudioProcessor.AudioFormat(rate, 2, C.ENCODING_PCM_16BIT))
+            processor.flush()
+            processor.queueInput(AudioProcessor.EMPTY_BUFFER)
+            assertTrue(!processor.output.hasRemaining())
+        }
+    }
+
     private fun tone(hz: Double) = { t: Double -> 0.5 * sin(2 * PI * hz * t) }
 
     @Test
