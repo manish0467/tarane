@@ -141,6 +141,8 @@ fun HomeScreen(
     onTarget: (Target) -> Unit,
     openOfflineMix: () -> Unit = {},
     headerAction: (@Composable () -> Unit)? = null,
+    /** A card under the heading, such as the offer to sign in; it hides itself when it has nothing to say. */
+    topCard: (@Composable () -> Unit)? = null,
 ) {
     val model = viewModel { HomeViewModel(music) }
     val hideExplicit = LocalHideExplicit.current
@@ -195,6 +197,7 @@ fun HomeScreen(
         ) {
         LazyColumn(state = list, contentPadding = chromePadding()) {
             item { ScreenHeading(greeting(), action = headerAction) }
+            topCard?.let { card -> item(key = "top-card") { card() } }
             if (memories.isNotEmpty()) item(key = "on-this-day") { OnThisDayCard(memories) }
             if (offline && onPhone.isNotEmpty()) {
                 item { OfflineMixCard(onPhone, online, openOfflineMix) }

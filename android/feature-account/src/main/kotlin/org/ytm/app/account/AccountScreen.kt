@@ -33,6 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -97,6 +98,7 @@ private class AccountViewModel(private val music: MusicRepository) : ViewModel()
             if (it) {
                 music.signedIn()
                 music.sessionReplaced()
+                music.settings.signInOffered()
             }
         }
     }
@@ -149,6 +151,34 @@ fun AccountButton(music: MusicRepository, open: () -> Unit) {
             // YouTube turned the saved sign-in down: a dot until it's signed in again (in Settings).
             if (rejected) Box(Modifier.align(Alignment.TopEnd).size(10.dp)
                 .background(MaterialTheme.colorScheme.error, CircleShape))
+        }
+    }
+}
+
+/**
+ * Home's offer to sign in, for someone who isn't: once, until they sign in or say "Not now"
+ * (Settings › Account still has it after that).
+ */
+@Composable
+fun SignInOffer(music: MusicRepository) {
+    val model = viewModel { AccountViewModel(music) }
+    val state by model.state.collectAsStateWithLifecycle()
+    val prefs by music.settings.values.collectAsStateWithLifecycle(null)
+    val signedOut = (state.account as? LoadState.Ready)?.value == null && state.account is LoadState.Ready
+    if (!signedOut || prefs?.signInOffered != false) return
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall)
+            .glassFill(Shapes.card, strong = true).padding(Dimens.gap),
+        verticalArrangement = Arrangement.spacedBy(Dimens.gapSmall),
+    ) {
+        Text("Bring your YouTube Music", style = MaterialTheme.typography.titleMedium)
+        Text("Sign in with the Google account you use on YouTube Music, and your library, likes, playlists and mixes come with you.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gapSmall), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = model::signIn, enabled = !state.busy) { Text("Sign in with Google") }
+            TextButton(onClick = { scope.launch { music.settings.signInOffered() } }, enabled = !state.busy) { Text("Not now") }
         }
     }
 }
