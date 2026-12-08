@@ -73,12 +73,13 @@ internal class ListeningSession(
         val elapsed = SystemClock.elapsedRealtime()
         val speed = player.playbackParameters.speed
         val old = sample
-        sample = Sample(position, elapsed, speed)
+        // The player's position moves in steps on some phones: still for a few ticks, then a
+        // jump. So time is measured from the last change, and a step counts as far as the time
+        // since allows (a seek resets the sample, and counts nothing).
+        if (old == null || position != old.position) sample = Sample(position, elapsed, speed)
         if (old != null) {
             val advanced = position - old.position
-            if (advanced > 0 && advanced <= (elapsed - old.at) * old.speed + 100) {
-                current.playedMs += advanced
-            }
+            if (advanced > 0) current.playedMs += minOf(advanced, ((elapsed - old.at) * old.speed).toLong() + 250)
         }
 
         if (current.startedAt == null) current.startedAt = System.currentTimeMillis() / 1000
