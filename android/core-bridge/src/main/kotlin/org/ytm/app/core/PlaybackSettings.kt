@@ -73,6 +73,7 @@ data class PlaybackPreferences(
     val signInOffered: Boolean = false,
     /** Hosting a Jam: the music stops for everyone while anyone in it is on a call. Off, it plays on. */
     val jamPausesForCalls: Boolean = false,
+    val aiMix: Boolean = false,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -117,6 +118,7 @@ private val crossfade = intPreferencesKey("crossfade_seconds")
 private val snoozed = stringSetPreferencesKey("snoozed")
 private val signInOffered = booleanPreferencesKey("sign_in_offered")
 private val jamPausesForCalls = booleanPreferencesKey("jam_pauses_for_calls")
+private val aiMix = booleanPreferencesKey("ai_mix")
 
 /** The crossfade lengths offered, in seconds; 0 is off. */
 val CROSSFADE_CHOICES = listOf(0, 3, 6, 9, 12)
@@ -171,6 +173,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             snoozed = prefs[snoozed].orEmpty().mapNotNull(Snooze::decode).sortedBy { it.until },
             signInOffered = prefs[signInOffered] ?: false,
             jamPausesForCalls = prefs[jamPausesForCalls] ?: false,
+            aiMix = prefs[aiMix] ?: false,
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -216,6 +219,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun crossfade(seconds: Int) { store.edit { it[crossfade] = seconds } }
     suspend fun signInOffered() { store.edit { it[signInOffered] = true } }
     suspend fun jamPausesForCalls(enabled: Boolean) { store.edit { it[jamPausesForCalls] = enabled } }
+    suspend fun aiMix(enabled: Boolean) { store.edit { it[aiMix] = enabled } }
 
     /** Snoozes [snooze] (a song or an artist), replacing an earlier snooze of it; ended ones are cleared. */
     suspend fun snooze(snooze: Snooze) = editSnoozes { list -> list.filterNot { it.kind == snooze.kind && it.id == snooze.id } + snooze }

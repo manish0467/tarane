@@ -52,3 +52,15 @@ and GitHub for the latest release, and sets no cookies.
 
 Questions about privacy, or a request to delete your entry from the sign-up list:
 [alenboshdev@gmail.com](mailto:alenboshdev@gmail.com).
+
+### Optional AI features
+
+AI features are off by default and use API keys you supply. Tarane stores those keys in
+its Android secret store and sends each key only to its provider. Testing a key sends a
+short sample prompt. Make a Mix sends the prompt you type to Gemini
+(`generativelanguage.googleapis.com`), then can try Groq (`api.groq.com`) or OpenRouter
+(`openrouter.ai`) when you have configured their keys. Tarane requests OpenRouter routes
+with data collection disabled and zero data retention. Provider terms and retention
+policies still apply. Make a Mix sends no listening history, microphone recordings,
+or account details to AI providers. Tarane verifies the suggestions using YouTube Music
+search and saves a playlist to YouTube Music if you choose to save it while signed in.

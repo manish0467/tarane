@@ -5,6 +5,8 @@
 //! join handle. Dropping the export future requests cancellation of that task.
 
 mod account;
+mod ai;
+pub use ai::*;
 mod browse;
 pub use browse::{Charts, Mood, MoodGroup, MoodPage};
 mod downloads;
@@ -137,6 +139,7 @@ pub struct YtmClient {
     solver: jsc::Solver,
     lyrics: ytm_core::lyrics::Client,
     translate: ytm_core::translate::Client,
+    ai: ytm_core::ai::Client,
     last_fm: ytm_core::lastfm::Client,
     listen_brainz: ytm_core::listenbrainz::Client,
     last_fm_sign_in_lock: tokio::sync::Mutex<()>,
@@ -327,6 +330,8 @@ impl YtmClient {
                 solver,
                 lyrics,
                 translate,
+                ai: ytm_core::ai::Client::new(proxy.apply(reqwest::Client::builder()), secrets.clone())
+                    .map_err(|_| YtmError::Internal)?,
                 last_fm: ytm_core::lastfm::Client::new(dirs.data(), secrets.clone()),
                 listen_brainz: ytm_core::listenbrainz::Client::new(dirs.data(), secrets.clone()),
                 last_fm_sign_in_lock: Default::default(),
