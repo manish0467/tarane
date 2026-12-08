@@ -106,6 +106,8 @@ pub enum JamUpdate {
         reactions: bool,
         /// Whether it passes on chat and voice notes.
         chat: bool,
+        /// Whether it passes on who's on a phone call.
+        calls: bool,
         votes: Vec<JamVotes>,
     },
     /// Someone else reacted; `emoji` is one of [`jam_reactions`].
@@ -129,6 +131,12 @@ pub enum JamUpdate {
         name: String,
         audio: Vec<u8>,
         duration_ms: u64,
+    },
+    /// Someone else's phone got a call (`on`), or the call ended.
+    Call {
+        from: String,
+        name: String,
+        on: bool,
     },
     Members {
         host: String,
@@ -185,6 +193,7 @@ impl From<Event> for JamUpdate {
                 members: members(m),
                 reactions: ["react", "vote"].iter().all(|f| features.iter().any(|x| x == f)),
                 chat: ["chat", "voice"].iter().all(|f| features.iter().any(|x| x == f)),
+                calls: features.iter().any(|x| x == "call"),
                 votes: votes
                     .into_iter()
                     .map(|(video_id, (up, down))| JamVotes { video_id, up, down })
@@ -193,6 +202,7 @@ impl From<Event> for JamUpdate {
             Event::Reaction { from, name, emoji } => Self::Reaction { from, name, emoji },
             Event::Chat { from, name, text } => Self::Chat { from, name, text },
             Event::Voice { from, name, audio, ms } => Self::Voice { from, name, audio, duration_ms: ms },
+            Event::Call { from, name, on } => Self::Call { from, name, on },
             Event::Votes { vid, up, down } => Self::Votes {
                 votes: JamVotes {
                     video_id: vid,
@@ -352,6 +362,10 @@ impl JamRoom {
     pub fn voice(&self, audio: Vec<u8>, duration_ms: u64) {
         self.conn.voice(&audio, duration_ms)
     }
+    /// This phone is on a call, or no longer. Only when the welcome said `calls`.
+    pub fn call(&self, on: bool) {
+        self.conn.call(on)
+    }
     /// 1 up, -1 down, 0 takes it back. Only when the welcome said `reactions`.
     pub fn vote(&self, video_id: String, value: i8) {
         self.conn.vote(&video_id, value)
@@ -397,6 +411,7 @@ mod tests {
         room.chat("  hello  ".into());
         room.voice(vec![0, 1, 2, 255], 1200);
         room.voice(vec![0], 40_000);
+        room.call(true);
         room.leave(true);
         assert_eq!(
             messages(),
@@ -407,6 +422,7 @@ mod tests {
                 json!({"t":"vote","vid":"dQw4w9WgXcQ","v":-1}),
                 json!({"t":"chat","text":"hello"}),
                 json!({"t":"voice","data":"AAEC/w==","ms":1200}),
+                json!({"t":"call","on":true}),
                 json!({"t":"end"}),
                 json!({"t":"bye"})
             ]

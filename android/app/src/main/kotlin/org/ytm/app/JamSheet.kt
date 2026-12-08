@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Groups
@@ -213,7 +214,7 @@ private fun Room(model: PlayerModel, room: JamStatus, invitation: String) {
         SoFar(model, room)
         Text("Listening · ${room.members.size}", style = MaterialTheme.typography.titleMedium, color = glass.ink, modifier = Modifier.padding(top = 4.dp))
         Column(Modifier.fillMaxWidth().glassFill(Shapes.card), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            room.members.forEach { MemberRow(it, you = it.id == room.you, host = it.id == room.hostId) }
+            room.members.forEach { MemberRow(it, you = it.id == room.you, host = it.id == room.hostId, onCall = it.id in room.onCall) }
         }
         if (room.host) {
             Text("Guests can", style = MaterialTheme.typography.titleMedium, color = glass.ink, modifier = Modifier.padding(top = 4.dp))
@@ -224,6 +225,15 @@ private fun Room(model: PlayerModel, room: JamStatus, invitation: String) {
                 Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(1.dp).background(glass.hairline))
                 SwitchRow(Icons.AutoMirrored.Filled.QueueMusic, "Add songs", "Up to five each waiting in the queue", room.queue) {
                     model.permissions(room.control, it)
+                }
+            }
+            val pauses = model.settings.values.collectAsStateWithLifecycle().value?.jamPausesForCalls == true
+            Text("When someone gets a call", style = MaterialTheme.typography.titleMedium, color = glass.ink, modifier = Modifier.padding(top = 4.dp))
+            Column(Modifier.fillMaxWidth().glassFill(Shapes.card)) {
+                SwitchRow(Icons.Filled.Call, "Pause for everyone",
+                    if (pauses) "The music stops until the call ends, yours or a guest's"
+                    else "Off: the music plays on, and they come back in where it is", pauses) {
+                    model.jamPausesForCalls(it)
                 }
             }
         } else Row(
@@ -282,13 +292,17 @@ private fun Tile(value: String, label: String, modifier: Modifier) {
 }
 
 @Composable
-private fun MemberRow(member: JamMember, you: Boolean, host: Boolean) {
+private fun MemberRow(member: JamMember, you: Boolean, host: Boolean, onCall: Boolean) {
     val glass = LocalGlass.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Initials(member.name)
         Text(member.name + if (you) " (you)" else "", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
             color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (onCall) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(Icons.Filled.Call, null, Modifier.size(12.dp), tint = glass.inkDim)
+            Text("On a call", style = MaterialTheme.typography.labelSmall, color = glass.inkDim)
+        }
         if (host) Row(Modifier.background(glass.glow.copy(alpha = 0.25f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(Icons.Filled.Star, null, Modifier.size(12.dp), tint = glass.ink)

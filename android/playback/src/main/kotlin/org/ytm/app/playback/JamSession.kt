@@ -35,6 +35,10 @@ data class JamStatus(
     val voted: Map<String, Int> = emptyMap(),
     /** Whether the room passes on chat and voice notes: an older relay doesn't. */
     val chat: Boolean = false,
+    /** Whether the room passes on who's on a phone call: an older relay doesn't. */
+    val calls: Boolean = false,
+    /** Who in the room is on a phone call now (member ids, this phone's own included). */
+    val onCall: Set<String> = emptySet(),
 ) {
     val guest get() = code != null && !host
     /** Whether reactions and votes can be sent right now. */
@@ -85,6 +89,20 @@ object JamControls {
     val duck = ducked.asStateFlow()
     fun duck(on: Boolean) { ducked.value = if (on) 0.25f else 1f }
 
+    internal val silenced = MutableStateFlow(false)
+    /** On a call, the music plays on without a sound, so it's where the room is when the call ends. */
+    val silent = silenced.asStateFlow()
+    /** What the Jam makes of the music's volume: a voice note turns it down, a call off. */
+    val volume: Float get() = if (silenced.value) 0f else duck.value
+
+    @Volatile private var voiceUntil = 0L
+    /**
+     * Recording a voice note ([on]), and for a moment after: some phones count the call mic as
+     * a call, which it isn't.
+     */
+    fun recordingVoice(on: Boolean) { voiceUntil = if (on) Long.MAX_VALUE else SystemClock.elapsedRealtime() + 2000 }
+    internal val recordingVoice get() = SystemClock.elapsedRealtime() < voiceUntil
+
     fun open(input: String?, name: String) = session?.open(input, name)
     fun leave() = session?.leave()
     fun permissions(control: Boolean, queue: Boolean) = session?.permissions(control, queue)
@@ -103,6 +121,7 @@ object JamControls {
 internal class JamSession(
     private val engine: ExoPlayer, private val queue: SongQueue, private val music: MusicRepository,
     private val scope: CoroutineScope, private val activeChanged: (Boolean) -> Unit,
+    private val audio: android.media.AudioManager?,
 ) : Player.Listener {
     private val status get() = JamControls.mutable.value
     private fun show(value: JamStatus) { JamControls.mutable.value = value }
@@ -126,6 +145,12 @@ internal class JamSession(
     private var nextMessage = 0L
     /** Songs the host's app skipped because the room voted them off, so each goes only once. */
     private val votedOff = mutableSetOf<String>()
+    /** Watches for this phone's calls while in a room. */
+    private var callWatch: Job? = null
+    private var yourCall = false
+    /** The host's app paused the room for a call, and whether it was playing then. */
+    private var held = false
+    private var playAfterHold = false
 
     fun addedBy(videoId: String): String? = if (status.code != null) by[videoId] else null
 
@@ -153,6 +178,7 @@ internal class JamSession(
                 engine.playbackParameters = PlaybackParameters(1f, music.settings.current.pitch)
                 engine.pauseAtEnd(input != null)
                 activeChanged(true)
+                watchCalls()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { leave(); show(JamStatus(message = e.localizedMessage ?: "Could not open room")) }
         }
@@ -161,6 +187,11 @@ internal class JamSession(
     fun leave(end: Boolean = status.host, message: String? = null) {
         generation++
         heartbeat?.cancel()
+        callWatch?.cancel()
+        callWatch = null
+        yourCall = false
+        held = false
+        silence(false)
         room?.let { it.leave(end); it.destroy() }
         val active = room != null
         room = null
@@ -277,6 +308,62 @@ internal class JamSession(
         show(status.copy(message = "“${song.mediaMetadata.title ?: "That song"}” was voted off"))
     }
 
+    /**
+     * Polls the phone's audio mode, once a second while in a room: ringing, a phone call, or a
+     * call in another app (WhatsApp, Meet) all leave the normal mode, and none needs a permission.
+     */
+    private fun watchCalls() {
+        callWatch?.cancel()
+        callWatch = scope.launch {
+            while (isActive) {
+                val mode = audio?.mode ?: android.media.AudioManager.MODE_NORMAL
+                val calling = mode in 1..6 && !JamControls.recordingVoice
+                if (calling != yourCall) {
+                    yourCall = calling
+                    if (status.calls && status.you.isNotEmpty() && !status.reconnecting) room?.call(calling)
+                    if (status.you.isNotEmpty()) show(status.copy(onCall = if (calling) status.onCall + status.you else status.onCall - status.you))
+                }
+                callsChanged()
+                delay(1000)
+            }
+        }
+    }
+
+    /**
+     * What calls do to the music. The host's choice: pause the room while anyone's on one, or
+     * keep it playing. Keeping it playing, a phone on a call plays on silently, so when the call
+     * ends it's where everyone else is; a guest's always does (a paused room just stays paused).
+     */
+    private fun callsChanged() {
+        val pause = status.host && music.settings.current.jamPausesForCalls
+        silence(yourCall && !pause)
+        val calling = status.onCall.filter { id -> id == status.you || status.members.any { it.id == id } }
+        if (pause && calling.isNotEmpty()) {
+            if (held) return
+            held = true
+            playAfterHold = engine.playWhenReady && engine.playbackState != Player.STATE_ENDED
+            if (playAfterHold) engine.pause()
+            val names = calling.map { id -> if (id == status.you) "you're" else (status.members.firstOrNull { it.id == id }?.name ?: "someone") + " is" }
+            show(status.copy(message = "Paused while ${names.first()} on a call"))
+        } else if (held) {
+            held = false
+            // Unless someone pressed play meanwhile, or nothing was playing.
+            if (playAfterHold && !engine.playWhenReady && engine.mediaItemCount > 0) {
+                if (engine.playbackState == Player.STATE_IDLE) engine.prepare()
+                engine.play()
+            }
+            playAfterHold = false
+        }
+    }
+
+    /** Plays on without a sound or audio focus ([on]), or back to normal. */
+    private fun silence(on: Boolean) {
+        if (JamControls.silenced.value == on) return
+        JamControls.silenced.value = on
+        // Without audio focus the call doesn't pause it; given back, the player asks for it again.
+        engine.setAudioAttributes(engine.audioAttributes, !on)
+    }
+
     private fun waiting(id: String) = (engine.currentMediaItemIndex + 1 until engine.mediaItemCount)
         .count { owner[engine.getMediaItemAt(it).videoId] == id }
 
@@ -300,21 +387,32 @@ internal class JamSession(
                 // A rejoin is a new member to the relay: this phone's earlier votes no longer count.
                 show(status.copy(host = event.host == event.you, you = event.you, hostId = event.host,
                     members = event.members, control = event.control, queue = event.queue, reconnecting = false, message = null,
-                    reactions = event.reactions, voted = emptyMap(), chat = event.chat,
+                    reactions = event.reactions, voted = emptyMap(), chat = event.chat, calls = event.calls,
+                    onCall = if (yourCall) setOf(event.you) else emptySet(),
                     votes = event.votes.associate { it.videoId to JamTally(it.up.toInt(), it.down.toInt()) }))
                 logMembers(event.members)
                 roleChanged()
+                // A rejoin is a new member: still on the call, say so again.
+                if (yourCall && event.calls) room?.call(true)
+                callsChanged()
             }
             is JamUpdate.Members -> {
                 val wasHost = status.host
-                show(status.copy(hostId = event.host, members = event.members, host = event.host == status.you))
+                show(status.copy(hostId = event.host, members = event.members, host = event.host == status.you,
+                    onCall = status.onCall.filterTo(HashSet()) { id -> id == status.you || event.members.any { it.id == id } }))
                 logMembers(event.members)
                 if (wasHost != status.host) roleChanged()
+                callsChanged()
             }
             is JamUpdate.Permissions -> show(status.copy(control = event.control, queue = event.queue))
             is JamUpdate.Reaction -> if (event.emoji in JamControls.emoji) reacted(event.name, event.emoji, you = false)
             is JamUpdate.Chat -> post(JamMessage(nextMessage++, event.name, you = false, at = System.currentTimeMillis(), text = event.text))
             is JamUpdate.Voice -> received(event.name, event.audio, event.durationMs.toLong())
+            is JamUpdate.Call -> {
+                show(status.copy(onCall = if (event.on) status.onCall + event.from else status.onCall - event.from,
+                    message = if (event.on && !(status.host && music.settings.current.jamPausesForCalls)) "${event.name} is on a call" else status.message))
+                callsChanged()
+            }
             is JamUpdate.Votes -> {
                 val v = event.votes
                 val tally = JamTally(v.up.toInt(), v.down.toInt())

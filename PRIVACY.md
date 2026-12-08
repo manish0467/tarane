@@ -23,8 +23,11 @@ below, and only for the features that need them.
 - **Spotify** (`spotify.com`), only when you bring playlists over from Spotify, to read the ones you
   pick. The transfer also downloads a public file it needs from `code.thetadev.de`.
 - **Listen together** (`jam.gettarane.workers.dev`, on Cloudflare), only while you're in a room: the
-  room code, the name you show in the room, the queue and the play state. No audio and no account
-  details. A room's data is deleted when it ends; the relay keeps only counts of rooms and people.
+  room code, the name you show in the room, the queue and the play state; what you send in it
+  (reactions, votes, chat and voice notes), passed on to the others in the room and not kept; and
+  whether your phone is on a call (only that: not who with), so the room can pause or carry on. No
+  music and no account details. A room's data is deleted when it ends; the relay keeps only counts of
+  rooms and people.
 - **Listening now** (on by default; Settings, "Count me in listening now"): while music plays, the
   app tells the same relay about every two minutes, under a random ID made up each time playback
   starts, and says when it stops. Nothing else is sent. The relay forgets an ID five minutes after it

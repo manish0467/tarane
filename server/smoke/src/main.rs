@@ -176,7 +176,7 @@ async fn main() -> R {
         check(w["members"] == json!([{ "id": w["you"], "name": "Alice" }]), &format!("members/name cleaned: {w}"))?;
         check(w["state"].is_null() && w["tick"].is_null(), "no state yet")?;
         check(w["now"].is_number(), "now")?;
-        check(w["features"] == json!(["react", "vote", "chat", "voice"]) && w["votes"] == json!({}), "features and votes")?;
+        check(w["features"] == json!(["react", "vote", "chat", "voice", "call"]) && w["votes"] == json!({}), "features and votes")?;
         Ok::<_, Box<dyn std::error::Error>>(w)
     }.await);
     let a_id = wa["you"].clone();
@@ -340,6 +340,18 @@ async fn main() -> R {
         expect_error(&mut b, "bad").await?;
         send(&mut b, json!({ "t": "voice", "data": "<not base64>", "ms": 100 })).await?;
         expect_error(&mut b, "bad").await?;
+        R::Ok(())
+    }.await);
+
+    step!("phone calls", async {
+        send(&mut c, json!({ "t": "call", "on": true })).await?;
+        for ws in [&mut a, &mut b] {
+            let m = expect(ws, "call").await?;
+            check(m["on"] == true && m["name"] == "Carol" && m["from"].is_string(), &m.to_string())?;
+        }
+        expect_none(&mut c, "call").await?;
+        send(&mut c, json!({ "t": "call" })).await?;
+        expect_error(&mut c, "bad").await?;
         R::Ok(())
     }.await);
 
