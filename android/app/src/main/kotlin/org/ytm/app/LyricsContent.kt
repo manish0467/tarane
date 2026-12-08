@@ -2,6 +2,7 @@ package org.ytm.app
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -192,6 +193,7 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
     var held by remember(lyrics) { androidx.compose.runtime.mutableStateOf<HeldWord?>(null) }
     var question by remember(lyrics) { androidx.compose.runtime.mutableStateOf<LyricQuestion?>(null) }
     val explain = addOns?.explain
+    val showOverview = explain != null && texts.any(String::isNotBlank)
     var resumeOnClose by remember { androidx.compose.runtime.mutableStateOf(false) }
     val nowPlaying by androidx.compose.runtime.rememberUpdatedState(playing)
     fun shareLine(text: String) = share(context, song.ifBlank { "Lyrics" }, "“$text”" + if (song.isNotBlank()) " — $song" else "")
@@ -231,11 +233,11 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
         it >= 0 && lines[it].endMs?.let { end -> position < end.toLong() } != false
     }
     // The sung line is held a little above the middle, with what's next in view (BitChord's LyricFocus).
-    LaunchedEffect(active) {
+    LaunchedEffect(active, showOverview) {
         if (active != null) {
             val above = (list.layoutInfo.viewportSize.height * 0.38f).toInt()
-            // Lines come after the source label, and the plain text when there is some.
-            val first = 1 + if (lyrics.plainText != null) 1 else 0
+            // Count the header rows before the timed lyrics.
+            val first = 1 + (if (lyrics.plainText != null) 1 else 0) + (if (showOverview) 1 else 0)
             list.animateScrollToItem(active + first, -above)
         }
     }
@@ -248,9 +250,11 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
                 Text("Lyrics · ${lyrics.source}", style = MaterialTheme.typography.labelMedium,
                     color = glass.inkDim, modifier = Modifier.padding(bottom = Dimens.gap))
                 if (addOns != null) LyricsSwitches(lyrics, texts, addOns, videoId)
-                if (explain != null && texts.any(String::isNotBlank)) {
-                    TextButton(onClick = { question = LyricQuestion(null) }) { Text(aiLyricsText("song")) }
-                }
+            }
+        }
+        if (showOverview) stickyHeader(key = "ai-song-overview") {
+            Row(Modifier.fillMaxWidth().background(glass.page)) {
+                TextButton(onClick = { question = LyricQuestion(null) }) { Text(aiLyricsText("song")) }
             }
         }
         lyrics.plainText?.let { words ->
