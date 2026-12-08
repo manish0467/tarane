@@ -39,8 +39,9 @@ before the "drop Recognize" commit).
 
 ## AI features (with the listener's own keys)
 
-Planned in December 2026. Nothing is built yet. The design follows MovieBox's AI, which has been
-tested on a phone, rewritten in the Rust core.
+Planned in December 2026. The first milestone adds provider settings and Make a Mix.
+The remaining stages follow after the first phone test. The design follows MovieBox's AI,
+rewritten in the Rust core.
 
 **Decisions.**
 
@@ -118,6 +119,7 @@ crates/ytm-ffi/src/ai.rs   the exported calls and an AiError Kotlin can show (no
 
 Stages 1–5 are the main part. Each later stage is small once stage 0 exists.
 
-**Quota.** A free Gemini key allows about 20 requests a day for each model, so about 60–80
-across the Flash models; Groq and OpenRouter take over after that. Check Groq's current limits
-for chat and Whisper before showing numbers in the app.
+**Quota.** Gemini's limits vary by project, tier and model. Use the provider's response
+and active limits instead of quoting a daily allowance. Groq and OpenRouter can take over
+when their keys are configured. Check Groq's current transcription limits before shipping
+Sing to Search.

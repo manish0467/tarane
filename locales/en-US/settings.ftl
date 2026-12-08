@@ -13,3 +13,18 @@ settings-lastfm-not-allowed = Last.fm wasn't allowed in time
 settings-listenbrainz-token-missing = paste your user token first
 settings-listenbrainz-token-refused = ListenBrainz didn't accept that token
 
+
+ai-mix = Make a mix
+ai-mix-prompt = Describe your mix
+ai-mix-example = Rainy evening Hindi indie, nothing sad
+ai-mix-generate = Generate mix
+ai-mix-use-listening = Use my listening for this mix
+ai-mix-consent = Share your top 15 artists from the last 90 days for this request?
+ai-mix-consent-accept = Share and generate
+ai-mix-consent-decline = Generate without listening
+ai-mix-save = Save to YouTube Music
+ai-mix-sign-in = Sign in to save
+ai-mix-no-matches = No songs could be verified. Try a different description.
+ai-mix-saved = Playlist saved to YouTube Music.
+ai-mix-name = Playlist name
+ai-mix-play = Play mix

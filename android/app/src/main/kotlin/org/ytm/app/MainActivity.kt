@@ -336,10 +336,15 @@ private fun App(
                                         AccountButton(music) { nav.navigate("settings") }
                                     }
                                 },
-                                topCard = { SignInOffer(music) })
+                                topCard = {
+                                    SignInOffer(music)
+                                    if (preferences?.aiMix == true) AiMixEntry { nav.navigate("ai-mix") }
+                                })
                         }
                         composable(Tab.SEARCH.route) {
-                            SearchScreen(music, ::target) { destination ->
+                            SearchScreen(music, ::target, mixAction = {
+                                if (preferences?.aiMix == true) AiMixEntry(compact = true) { nav.navigate("ai-mix") }
+                            }) { destination ->
                                 nav.navigate(when (destination) {
                                     BrowseDestination.Charts -> "browse/charts"
                                     BrowseDestination.NewReleases -> "browse/new"
@@ -347,6 +352,9 @@ private fun App(
                                     is BrowseDestination.Curated -> "browse/curated/${destination.id}"
                                 })
                             }
+                        }
+                        composable("ai-mix") {
+                            AiMixScreen(music, model, close = { nav.popBackStack() }, signIn = { nav.navigate("settings") })
                         }
                         composable("tracks/{list}", arguments = listOf(navArgument("list") { type = NavType.StringType })) { entry ->
                             val list = TrackList.valueOf(requireNotNull(entry.arguments?.getString("list")))

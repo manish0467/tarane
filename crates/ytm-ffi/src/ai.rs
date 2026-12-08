@@ -89,3 +89,64 @@ impl YtmClient {
         .await
     }
 }
+
+#[derive(uniffi::Enum)]
+pub enum AiMixResult {
+    Songs { tracks: Vec<crate::Track> },
+    Failed { status: AiStatus },
+}
+
+#[uniffi::export]
+impl YtmClient {
+    pub async fn ai_make_mix(
+        self: Arc<Self>,
+        prompt: String,
+        artists: Vec<String>,
+        hide_explicit: bool,
+    ) -> Result<AiMixResult, YtmError> {
+        run(async move {
+            let prompt = prompt.trim();
+            if prompt.is_empty() || prompt.chars().count() > 500 {
+                return Err(YtmError::InvalidArgument);
+            }
+            let artists = artists
+                .into_iter()
+                .take(15)
+                .filter(|artist| artist.len() <= 300)
+                .collect();
+            Ok(
+                match ai::mix::build(&self.ai, &self.api, prompt, artists, hide_explicit).await {
+                    Ok(tracks) => AiMixResult::Songs {
+                        tracks: tracks.into_iter().map(Into::into).collect(),
+                    },
+                    Err(error) => AiMixResult::Failed {
+                        status: error.into(),
+                    },
+                },
+            )
+        })
+        .await
+    }
+}
+
+#[uniffi::export]
+pub fn ai_mix_text(key: String) -> String {
+    let id = match key.as_str() {
+        "title" => "ai-mix",
+        "prompt" => "ai-mix-prompt",
+        "example" => "ai-mix-example",
+        "generate" => "ai-mix-generate",
+        "listening" => "ai-mix-use-listening",
+        "consent" => "ai-mix-consent",
+        "accept" => "ai-mix-consent-accept",
+        "decline" => "ai-mix-consent-decline",
+        "save" => "ai-mix-save",
+        "sign-in" => "ai-mix-sign-in",
+        "empty" => "ai-mix-no-matches",
+        "saved" => "ai-mix-saved",
+        "name" => "ai-mix-name",
+        "play" => "ai-mix-play",
+        _ => return key,
+    };
+    ytm_core::i18n::text(id).to_owned()
+}

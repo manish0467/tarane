@@ -61,6 +61,7 @@ short sample prompt. Make a Mix sends the prompt you type to Gemini
 (`generativelanguage.googleapis.com`), then can try Groq (`api.groq.com`) or OpenRouter
 (`openrouter.ai`) when you have configured their keys. Tarane requests OpenRouter routes
 with data collection disabled and zero data retention. Provider terms and retention
-policies still apply. Make a Mix sends no listening history, microphone recordings,
-or account details to AI providers. Tarane verifies the suggestions using YouTube Music
+policies still apply. If you explicitly choose to use your listening for a mix, Tarane also sends up to
+15 artist names from the last 90 days. Tarane never shares the raw play log, microphone
+recordings, or account details for Make a Mix. Tarane verifies the suggestions using YouTube Music
 search and saves a playlist to YouTube Music if you choose to save it while signed in.
