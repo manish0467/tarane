@@ -207,11 +207,6 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                         org.ytm.app.update.Updater.setAutomatic(context, it)
                     }
                 }
-                SettingSwitch("Count me in \"listening now\"", settings.listeningCount,
-                    subtitle = "While music plays, adds one to the live count on the Tarane website. " +
-                        "Sends only a random number that changes each time the app starts") {
-                    change { music.settings.listeningCount(it) }
-                }
                 SettingAction("Licences", "Inter typeface: SIL Open Font License 1.1") { licences = true }
             }
         }

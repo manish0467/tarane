@@ -55,8 +55,6 @@ data class PlaybackPreferences(
     val songCacheMb: Int = 1024,
     /** Keep playing similar songs when the queue runs out. */
     val autoplay: Boolean = true,
-    /** Count this phone in the website's "listening now" while music plays (see [ListeningCount]). */
-    val listeningCount: Boolean = true,
     /** The country home, charts and new releases are picked for, by code; null follows the device. */
     val country: String? = null,
     /** Where the line being sung shows while the app is in the background. */
@@ -110,7 +108,6 @@ private val smartMode = stringPreferencesKey("smart_offline_mode")
 private val storageLimit = intPreferencesKey("storage_limit_mb")
 private val songCache = intPreferencesKey("song_cache_mb")
 private val autoplay = booleanPreferencesKey("autoplay")
-private val listeningCount = booleanPreferencesKey("listening_count")
 private val country = stringPreferencesKey("content_country")
 private val liveLyrics = stringPreferencesKey("live_lyrics")
 private val tapToToggle = booleanPreferencesKey("tap_to_toggle")
@@ -165,7 +162,6 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             storageLimitMb = prefs[storageLimit]?.takeIf { it >= 100 } ?: 2048,
             songCacheMb = prefs[songCache]?.takeIf { it in SONG_CACHE_SIZES } ?: 1024,
             autoplay = prefs[autoplay] ?: true,
-            listeningCount = prefs[listeningCount] ?: true,
             country = prefs[country]?.takeIf { it.isNotBlank() },
             liveLyrics = LiveLyricsMode.entries.firstOrNull { it.name == prefs[liveLyrics] } ?: LiveLyricsMode.OFF,
             tapToToggle = prefs[tapToToggle] ?: false,
@@ -213,7 +209,6 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun smartSize(size: Int) { store.edit { it[smartSize] = size } }
     suspend fun smartMode(mode: SmartMode) { store.edit { it[smartMode] = mode.name } }
     suspend fun autoplay(enabled: Boolean) { store.edit { it[autoplay] = enabled } }
-    suspend fun listeningCount(enabled: Boolean) { store.edit { it[listeningCount] = enabled } }
     suspend fun liveLyrics(mode: LiveLyricsMode) { store.edit { it[liveLyrics] = mode.name } }
     suspend fun tapToToggle(enabled: Boolean) { store.edit { it[tapToToggle] = enabled } }
     suspend fun lyricsTranslate(enabled: Boolean) { store.edit { it[lyricsTranslate] = enabled } }
