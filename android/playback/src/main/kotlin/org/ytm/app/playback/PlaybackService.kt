@@ -179,16 +179,17 @@ class PlaybackService : MediaLibraryService() {
         fun updateVolume() {
             engine.volume = volumeOf(engine.currentMediaItem) * crossfader.incoming * SleepTimer.volume.value * JamControls.duck.value
         }
-        // A Jam voice note playing turns the music down, and back up after.
-        scope.launch { JamControls.duck.collect { updateVolume() } }
-        JamControls.voiceDir = java.io.File(cacheDir, "jam-voice")
-        SleepTimer.applyVolume = ::updateVolume
         crossfader = Crossfader(players, scope,
             fadeMs = { music.settings.current.crossfadeSeconds * 1000L },
             allowed = { JamControls.status.value.code == null && SleepTimer.until.value != SleepTimer.END_OF_SONG },
             volumeOf = ::volumeOf,
             applyVolume = ::updateVolume)
         crossfader.start()
+        // Only now that the crossfader exists: these set the volume straight away.
+        // A Jam voice note playing turns the music down, and back up after.
+        scope.launch { JamControls.duck.collect { updateVolume() } }
+        JamControls.voiceDir = java.io.File(cacheDir, "jam-voice")
+        SleepTimer.applyVolume = ::updateVolume
         scope.launch {
             music.settings.read()
             var previous = music.streamQuality()
