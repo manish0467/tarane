@@ -9,5 +9,17 @@
         <service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync" tools:node="merge" />
         <receiver android:name=".CancelDownloadReceiver" android:exported="false" />
         <activity android:name="org.ytm.app.core.GoogleSignInActivity" android:exported="false" />
+        <!-- Google Drive sync: the OAuth client (empty: none in this build), and where Google's
+             browser sign-in sends its answer back (DriveSync). -->
+        <meta-data android:name="tarane.drive.clientId" android:value="${driveClientId}" />
+        <activity android:name="org.ytm.app.core.DriveSignInActivity" android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${driveScheme}" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
