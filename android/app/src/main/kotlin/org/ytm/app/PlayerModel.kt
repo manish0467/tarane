@@ -141,6 +141,23 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     fun openJam(input: String?, name: String) = command { JamControls.open(input, name) }
     fun leaveJam() = command { JamControls.leave() }
     fun permissions(control: Boolean, queue: Boolean) = command { JamControls.permissions(control, queue) }
+    /** Listening sessions saved as playlists. */
+    val sessions get() = music.sessions
+    /** Google Drive sync: whether it's connected, for where saved sessions are kept. */
+    val drive get() = music.drive
+
+    /** Keeps [songs] (a listening session) as a playlist called [name]. */
+    fun saveSession(name: String, songs: List<Track>) {
+        viewModelScope.launch {
+            val saved = (load { music.sessions.save(name, songs.map { it.sessionSong() }) } as? LoadState.Failed)
+            messages.emit(saved?.message ?: "Saved “${name.trim()}” in your Library")
+        }
+    }
+    fun renameSession(id: String, name: String) { viewModelScope.launch { load { music.sessions.rename(id, name) } } }
+    fun deleteSession(id: String) {
+        viewModelScope.launch { (load { music.sessions.delete(id) } as? LoadState.Failed)?.let { messages.emit(it.message) } }
+    }
+
     /** Hosting: whether the music stops for everyone while anyone in the Jam is on a call. */
     fun jamPausesForCalls(on: Boolean) { viewModelScope.launch { music.settings.jamPausesForCalls(on) } }
 

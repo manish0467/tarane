@@ -87,6 +87,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Share
@@ -318,6 +319,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
     val jam by model.jam.collectAsStateWithLifecycle()
     var options by remember { mutableStateOf(false) }
     var snoozing by remember { mutableStateOf(false) }
+    var savingSession by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf<AudioControls?>(null) }
     val tick = rememberTick()
     val context = LocalContext.current
@@ -601,6 +603,10 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                     if (panelKind == PlayerMode.LYRICS) GlassIconButton(Icons.Filled.OpenInFull, "Full-screen lyrics", size = 40.dp) {
                         fullLyrics = true
                     }
+                    // With the queue open: keep this listening session as a playlist.
+                    if (panelKind == PlayerMode.QUEUE) GlassIconButton(Icons.Filled.LibraryAdd, "Save this session as a playlist", size = 40.dp) {
+                        savingSession = true
+                    }
                     GlassIconButton(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                         if (liked) "Unlike" else "Like", size = 40.dp, enabled = !saving && !reading,
                         tint = if (liked) glass.glow else null, onClick = like)
@@ -619,6 +625,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
         BackHandler(enabled = controlsHidden) { controlsHidden = false }
         if (nerd) NerdStats(id) { nerd = false }
         if (snoozing) org.ytm.app.core.SnoozeDialog(song.toTrack()) { snoozing = false }
+        if (savingSession) SaveSessionDialog(model, song.toTrack()) { savingSession = false }
         cardLine?.let { line ->
             val ready = (response?.takeIf { it.first == id }?.second as? org.ytm.app.core.LoadState.Ready)?.value
             if (ready == null) cardLine = null
