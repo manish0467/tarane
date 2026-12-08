@@ -22,6 +22,7 @@ import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.SongActions
 import org.ytm.app.core.readableMessage
 import uniffi.ytm_ffi.Recognition
+import uniffi.ytm_ffi.YtmException
 
 @Composable
 internal fun RecognizeScreen(music: MusicRepository, songs: SongActions, close: () -> Unit) {
@@ -44,11 +45,13 @@ internal fun RecognizeScreen(music: MusicRepository, songs: SongActions, close: 
                 try {
                     val (rate, pcm) = recordPcm { progress = it }
                     status = "Identifying…"
-                    answer = music.client().recognize(rate.toUInt(), pcm.asList())
+                    answer = identifyRetrying({ music.client().recognize(rate.toUInt(), pcm.asList()) }) { status = it }
                     status = if (answer == null) "No match found." else ""
                 } catch (e: CancellationException) {
                     status = "Listening stopped."
                     throw e
+                } catch (_: YtmException.RateLimited) {
+                    status = "Shazam is busy on this network right now. Try again in a minute, or on Wi-Fi."
                 } catch (e: Exception) {
                     status = e.readableMessage()
                 } finally {
@@ -79,6 +82,34 @@ internal fun RecognizeScreen(music: MusicRepository, songs: SongActions, close: 
             }
         }
     }
+}
+
+/** How long to wait before each new try when Shazam says too many requests. */
+internal val RECOGNIZE_RETRY_SECONDS = listOf(5, 10)
+
+/**
+ * Asks Shazam, and when it says too many requests (as it does for a busy mobile network's
+ * shared address), asks again with the same recording after a short wait, counting down in
+ * [status]. Throws [YtmException.RateLimited] if it still says so after the last try.
+ */
+internal suspend fun <T> identifyRetrying(
+    identify: suspend () -> T,
+    waits: List<Int> = RECOGNIZE_RETRY_SECONDS,
+    sleep: suspend (Long) -> Unit = { delay(it) },
+    status: (String) -> Unit,
+): T {
+    for (seconds in waits) {
+        try {
+            return identify()
+        } catch (_: YtmException.RateLimited) {
+            for (left in seconds downTo 1) {
+                status("Shazam is busy. Trying again in $left s…")
+                sleep(1_000)
+            }
+            status("Identifying…")
+        }
+    }
+    return identify()
 }
 
 @SuppressLint("MissingPermission")
