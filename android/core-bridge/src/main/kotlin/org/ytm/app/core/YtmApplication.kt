@@ -168,6 +168,12 @@ class MusicRepository internal constructor(private val application: Application)
 
     private val nativeEvents = MutableSharedFlow<ClientEvent>(extraBufferCapacity = 16)
     val events = nativeEvents.asSharedFlow()
+    private val rejection = MutableStateFlow(false)
+    /** YouTube turned the saved sign-in down; until signing in again, or out. */
+    val sessionRejected = rejection.asStateFlow()
+
+    /** The sign-in was replaced or removed: nothing rejected any more. */
+    fun sessionReplaced() { rejection.value = false }
     private val revisions = MutableStateFlow(0L)
     val accountRevision = revisions.asStateFlow()
     // Pages reload when the account, podcasts or the country they're picked for change.
@@ -200,6 +206,7 @@ class MusicRepository internal constructor(private val application: Application)
             web = browser,
             events = object : ClientEvents {
                 override fun onEvent(event: ClientEvent) {
+                    if (event == ClientEvent.SESSION_REJECTED) rejection.value = true
                     nativeEvents.tryEmit(event)
                 }
             },
@@ -228,6 +235,7 @@ class MusicRepository internal constructor(private val application: Application)
 
     suspend fun signOut() {
         client().signOut(SignInSite.GOOGLE)
+        sessionReplaced()
         accountChanged()
     }
 
