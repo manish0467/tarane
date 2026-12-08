@@ -22,9 +22,6 @@ below, and only for the features that need them.
   connect an account: the songs you play (title, artist, album, length and when you played them).
 - **Spotify** (`spotify.com`), only when you bring playlists over from Spotify, to read the ones you
   pick. The transfer also downloads a public file it needs from `code.thetadev.de`.
-- **Shazam** (`amp.shazam.com`, run by Apple), only when you use Recognize song: a fingerprint of up
-  to 12 seconds of what your microphone hears (the peaks of the sound, which can't be played back),
-  with a random ID. The recording itself never leaves your phone.
 - **Listen together** (`jam.gettarane.workers.dev`, on Cloudflare), only while you're in a room: the
   room code, the name you show in the room, the queue and the play state. No audio and no account
   details. A room's data is deleted when it ends; the relay keeps only counts of rooms and people.
