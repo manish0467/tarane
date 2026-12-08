@@ -36,3 +36,88 @@ before the "drop Recognize" commit).
 - When Shazam does refuse, don't let a YouTube Music lookup failure hide a song Shazam did name:
   show the title and artist even if the YouTube search fails.
 - Test with spaced-out requests only; every test request counts against the network's allowance.
+
+## AI features (with the listener's own keys)
+
+Planned in December 2026. Nothing is built yet. The design follows MovieBox's AI, which has been
+tested on a phone, rewritten in the Rust core.
+
+**Decisions.**
+
+- Built in the Rust core (`crates/ytm-core/src/ai/`), exported through `ytm-ffi`.
+- The listener's own keys only: Gemini, with Groq and then OpenRouter as backups. There is no
+  built-in key and no CI secret. Everything stays off until a key is added, and each feature has
+  its own switch.
+- "Use my listening" is asked each time a feature could use it, never remembered as a setting.
+- Mixes are saved to the listener's YouTube Music account (needs sign-in).
+- Sing to search is in, and sends audio to Groq.
+
+**Rules.**
+
+- **The AI never invents a song to play.** It either picks from real YouTube Music results by
+  their IDs, or names {title, artist} pairs that are then checked with YouTube Music search
+  (reusing `lyric_search`'s word normalising). Anything without a close match is dropped.
+- **Listening history leaves the phone only when the listener says yes, that time.** Even then,
+  only the top 15 artists of the last 90 days, or Replay's totals, are sent. Never the play log,
+  the email or the account.
+- **Every service is listed in `PRIVACY.md`, with what each feature sends:**
+  `generativelanguage.googleapis.com`, `api.groq.com` (chat and Whisper audio) and
+  `openrouter.ai`. Google's free tier and some OpenRouter providers may keep prompts.
+- Each feature makes one call per tap, and answers are cached where they can be. Nothing runs
+  in the background except the opt-in DJ.
+
+**How it fits the core.**
+
+```
+crates/ytm-core/src/ai/
+  mod.rs        AiResult (Ok{text, via} | Limited{retry_at, daily} | Failed{kind} | Refused | NoKey), turns, JSON schemas
+  gemini.rs     pick the newest stable gemini-X.Y-flash; generateContent with responseSchema and a
+                thinking level (minimal, then low, then none); read 429 quotas (QuotaFailure "PerDay",
+                RetryInfo); move to the next Flash model when one is busy (503), silent for 30 s,
+                retired (404) or out of quota
+  compat.rs     Groq and OpenRouter (the same chat/completions format): model picking from /models,
+                retry-after on 429, asked again without JSON mode on a 400
+  whisper.rs    Groq audio/transcriptions (whisper-large-v3-turbo): recorded samples as a WAV file
+  prefs.rs      ai_state.json in the data folder: model picks, models out of quota and until when,
+                a hash of a refused key (never the key)
+  client.rs     one generate / generate_json for every feature: Gemini → Groq → OpenRouter, a retry
+                after 1.5 s and 4 s when the network never answered, a 30 s timeout
+  features/     mix, steer, lyrics, search, sing, story, jam, about, help, dj, auto
+                (each: prompt builder + answer parser + song matching)
+crates/ytm-ffi/src/ai.rs   the exported calls and an AiError Kotlin can show (no key, limited until…,
+                           offline, busy, refused)
+```
+
+- **Keys:** kept in `SecretStore` as `ai.gemini`, `ai.groq` and `ai.openrouter`.
+- **Where things live:** the feature switches sit in Kotlin's settings, like the others. The
+  play log stays in Kotlin (Room); Kotlin asks the listener, then passes only the summary above.
+- **Strings:** new text goes in `locales/en-US/*.ftl`, which Fluent falls back to.
+- **Dependencies to agree on first:** the `multipart` feature of `reqwest`, for Whisper.
+  Gemini's daily quota resets at midnight Pacific; that is computed by hand with the US
+  daylight-saving rule and tested, instead of adding a time-zone crate.
+- **Tests (`cargo test`):** pure tests for request bodies, quota reading, model picking,
+  prompts, answer parsing and matching. The HTTP flows run against a small local tokio test
+  server, without a new crate.
+
+**Stages, one branch each, in this order.**
+
+| # | Stage | What the listener gets | AI use |
+|---|---|---|---|
+| 0 | Foundation | Settings › AI: Gemini, Groq and OpenRouter keys, a Test button each, a switch per feature; the `PRIVACY.md` entries | none |
+| 1 | Make a mix | A prompt on Home and ✨ in Search ("rainy evening Hindi indie, nothing sad") gives 25 matched songs, played as a queue; Save to YouTube Music when signed in (`create_playlist_with`), otherwise "Sign in to save" | 1 call per mix |
+| 2 | Steer the radio | A chip in the queue ("more upbeat", "only Punjabi", "no remixes"): the AI picks 15 of 50 real radio songs by ID. Also "Add 10 like these" on a playlist | about 1 per 15 songs |
+| 3 | Lyrics | Hold a line for "Explain this line", beside the word meaning box; "What is this song about?". Good for Hindi and Urdu poetry, idioms and slang; answers in the app's language, cached per song and line | 1, cached |
+| 4 | Search in plain words | ✨ in Search ("that slow Arijit rain song from 2019"): 5 matched songs, each with a reason. Typed lyrics keep the current lyric search | 1 |
+| 5 | Sing to search | A small recording screen (Recognize's was removed, see above; its recording code is in git history). Sing about 8 s; Whisper writes out the words and `lyric_search` finds the song. Humming alone won't work. A first-use notice says audio goes to Groq. A possible way to bring back recognition without Shazam | 1 transcription |
+| 6 | Replay and playlists | "Write my month" on Replay and a story-card caption, from totals only (cached per month); name and description ideas for a playlist | rare |
+| 7 | Jam blend | The host's "Blend for the room": next songs picked from real radio results, from what each member added (`addedBy`) | 1 per blend |
+| 8 | About this song | Facts grounded only in MusicBrainz data (credits, release, album) and the lyrics, marked "AI, may be wrong" | 1, cached |
+| 9 | Ask Tarane | A help chat that knows the app from a built-in help file and can open the screen it talks about | 1 per question |
+| 10 | AI DJ (opt-in) | Short spoken intros between songs: one call writes the next 5, read aloud by Android's own voice on the phone (Gemini's speech quota is too small), with the music lowered while it speaks. Stops when out of quota | 1 per 5 songs |
+| 11 | Android Auto | A spoken request ("something chill for the drive") becomes a mix (stage 1). Listening history is never used in the car, because there is no way to ask | 1 per request |
+
+Stages 1–5 are the main part. Each later stage is small once stage 0 exists.
+
+**Quota.** A free Gemini key allows about 20 requests a day for each model, so about 60–80
+across the Flash models; Groq and OpenRouter take over after that. Check Groq's current limits
+for chat and Whisper before showing numbers in the app.
