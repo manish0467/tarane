@@ -159,6 +159,8 @@ class GoogleSignInActivity : ComponentActivity() {
         }
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         val view = WebView(this).apply {
+            // Password managers fill and save Google's (and Spotify's) sign-in form.
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
             // The Google sign-in page needs JavaScript and its own DOM storage.
             @Suppress("SetJavaScriptEnabled")
             settings.javaScriptEnabled = true
@@ -241,6 +243,11 @@ class GoogleSignInActivity : ComponentActivity() {
     private fun finishWith(outcome: ChallengeOutcome) {
         if (completed) return
         completed = true
+        // Signed in: tell the password manager the sign-in form is done, so it offers to save
+        // what was typed (a page in an app closing on its own isn't enough), and fills it next time.
+        if (outcome is ChallengeOutcome.Cookie) {
+            runCatching { getSystemService(android.view.autofill.AutofillManager::class.java)?.commit() }
+        }
         browser.complete(requestId, outcome)
         finish()
     }
