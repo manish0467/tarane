@@ -84,7 +84,9 @@ class MusicRepository internal constructor(private val application: Application)
     val spotifyTransfers by lazy { SpotifyTransfers(application) }
     val plays by lazy { PlayLog(application) }
     /** The play log in the user's Google Drive, when they connect it (Settings › Sync). */
-    val drive by lazy { DriveSync(application, plays) }
+    val drive by lazy { DriveSync(application, plays, sessions, applicationScope) }
+    /** Listening sessions saved as playlists, on the phone and in Drive when it's connected. */
+    val sessions by lazy { SavedSessions(application) }
     /** Likes and playlist changes made offline, sent when there's a connection. */
     val edits by lazy { OfflineEdits(application, this) }
 

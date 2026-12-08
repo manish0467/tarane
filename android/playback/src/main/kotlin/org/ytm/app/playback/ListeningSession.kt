@@ -33,6 +33,8 @@ internal class ListeningSession(
         val submitted = mutableSetOf<ScrobbleService>()
         /** Written to the phone's play log (once per play). */
         var logged = false
+        /** Counted in the listening session ([ListeningTrail]). */
+        var heard = false
     }
 
     private data class Sample(val position: Long, val at: Long, val speed: Float)
@@ -81,6 +83,10 @@ internal class ListeningSession(
 
         if (current.startedAt == null) current.startedAt = System.currentTimeMillis() / 1000
         val duration = player.duration
+        if (!current.heard && current.playedMs >= if (duration > 0) minOf(30_000, duration / 2) else 30_000) {
+            current.heard = true
+            ListeningTrail.played(current.item.toTrack())
+        }
         val preferences = music.settings.current
         if (preferences.sponsorBlock && !JamControls.status.value.guest) skip(current, position, duration)
 

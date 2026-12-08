@@ -68,3 +68,17 @@ fun OfflinePlaylistTile(songs: List<Track>, modifier: Modifier, open: () -> Unit
             style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
     }
 }
+
+/** A saved listening session in Library's playlists: its songs' covers, its name, how many songs. */
+@Composable
+fun SavedSessionTile(session: SavedSession, modifier: Modifier, open: () -> Unit) {
+    val glass = LocalGlass.current
+    val songs = androidx.compose.runtime.remember(session) { session.songs.map { it.track() } }
+    Column(modifier.pressable(onClick = open)) {
+        CoverMosaic(songs, Modifier.fillMaxWidth())
+        Text(session.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
+            color = glass.ink, modifier = Modifier.padding(top = 8.dp))
+        Text("Session · ${songs.size} song${if (songs.size == 1) "" else "s"}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
+    }
+}

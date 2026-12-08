@@ -309,12 +309,16 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
         val keepShuffle = original != null && !radio
         original = null
         if (radio && mediaItems.single().videoId == engine.currentMediaItem?.videoId) {
+            // A radio from the song playing: the session starts from it.
+            ListeningTrail.reset(engine.currentMediaItem?.toTrack())
             engine.removeMediaItems(engine.currentMediaItemIndex + 1, engine.mediaItemCount)
             engine.removeMediaItems(0, engine.currentMediaItemIndex)
             invalidateState()
             startRadio(mediaItems.single().videoId)
             return Futures.immediateVoidFuture()
         }
+        // Something new to play: a new listening session.
+        ListeningTrail.reset()
         val result = super.handleSetMediaItems(visible, visibleStart, startPositionMs)
         if (keepShuffle) handleSetShuffleModeEnabled(true)
         if (radio) startRadio(mediaItems.single().videoId)
