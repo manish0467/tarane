@@ -207,3 +207,60 @@ impl YtmClient {
         .await
     }
 }
+
+#[derive(uniffi::Enum)]
+pub enum AiExplanation {
+    Text { text: String },
+    Failed { status: AiStatus },
+}
+
+#[uniffi::export]
+impl YtmClient {
+    pub async fn ai_explain_lyrics(
+        self: Arc<Self>,
+        video_id: String,
+        song: String,
+        lines: Vec<String>,
+        line: Option<u32>,
+    ) -> Result<AiExplanation, YtmError> {
+        run(async move {
+            crate::require_video_id(&video_id)?;
+            if lines.is_empty()
+                || lines.len() > 2_000
+                || lines.iter().map(String::len).sum::<usize>() > 128_000
+            {
+                return Err(YtmError::InvalidArgument);
+            }
+            let language = ytm_core::i18n::current();
+            let question = ai::lyrics::Question {
+                video_id: &video_id,
+                song: &song,
+                lines: &lines,
+                line: line.map(|line| line as usize),
+                language: &language,
+            };
+            Ok(match self.ai_lyrics.explain(&self.ai, question).await {
+                Ok(text) => AiExplanation::Text { text },
+                Err(error) => AiExplanation::Failed {
+                    status: error.into(),
+                },
+            })
+        })
+        .await
+    }
+}
+
+#[uniffi::export]
+pub fn ai_lyrics_text(key: String) -> String {
+    let id = match key.as_str() {
+        "setting" => "ai-lyrics-setting",
+        "line" => "ai-lyrics-line",
+        "song" => "ai-lyrics-song",
+        "disclosure" => "ai-lyrics-disclosure",
+        "loading" => "ai-lyrics-loading",
+        "label" => "ai-lyrics-label",
+        "close" => "ai-lyrics-close",
+        _ => return key,
+    };
+    ytm_core::i18n::text(id).to_owned()
+}

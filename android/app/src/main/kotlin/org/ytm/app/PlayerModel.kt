@@ -20,6 +20,8 @@ import org.ytm.app.playback.SteeredQueue
 import org.ytm.app.playback.toTrack
 import uniffi.ytm_ffi.SearchScope
 import uniffi.ytm_ffi.AiMixResult
+import uniffi.ytm_ffi.AiExplanation
+import uniffi.ytm_ffi.AiStatus
 import uniffi.ytm_ffi.DuplicatePolicy
 import uniffi.ytm_ffi.Track
 import uniffi.ytm_ffi.Lyrics
@@ -413,6 +415,11 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     }
 
     fun lyricsTranslate(on: Boolean) = viewModelScope.launch { settings.lyricsTranslate(on) }
+    suspend fun explainLyrics(id: String, song: String, lines: List<String>, line: Int?): AiExplanation {
+        if (!settings.current.aiLyrics) return AiExplanation.Failed(AiStatus.NoKey)
+        return music.client().aiExplainLyrics(id, song, lines, line?.toUInt())
+    }
+
     fun lyricsRomanize(on: Boolean) = viewModelScope.launch { settings.lyricsRomanize(on) }
 
     fun toggle() = command { p ->

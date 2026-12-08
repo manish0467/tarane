@@ -140,6 +140,7 @@ pub struct YtmClient {
     lyrics: ytm_core::lyrics::Client,
     translate: ytm_core::translate::Client,
     ai: ytm_core::ai::Client,
+    ai_lyrics: ytm_core::ai::lyrics::Explanations,
     last_fm: ytm_core::lastfm::Client,
     listen_brainz: ytm_core::listenbrainz::Client,
     last_fm_sign_in_lock: tokio::sync::Mutex<()>,
@@ -327,6 +328,7 @@ impl YtmClient {
             let client = Arc::new(Self {
                 api: Arc::new(api),
                 transfer_lock: Default::default(),
+                ai_lyrics: ytm_core::ai::lyrics::Explanations::new(dirs.cache()),
                 solver,
                 lyrics,
                 translate,

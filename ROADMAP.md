@@ -40,7 +40,7 @@ before the "drop Recognize" commit).
 ## AI features (with the listener's own keys)
 
 Planned in December 2026. The first milestone adds provider settings and Make a Mix.
-The second milestone adds Steer the Radio and Add 10 like these. The next stage is lyrics explanations. The design follows MovieBox's AI,
+The second milestone adds Steer the Radio and Add 10 like these. The third adds cached explanations for a lyric line or song. The design follows MovieBox's AI,
 rewritten in the Rust core.
 
 **Decisions.**

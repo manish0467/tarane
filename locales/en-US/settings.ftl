@@ -28,3 +28,11 @@ ai-mix-no-matches = No songs could be verified. Try a different description.
 ai-mix-saved = Playlist saved to YouTube Music.
 ai-mix-name = Playlist name
 ai-mix-play = Play mix
+
+ai-lyrics-setting = Explain lyrics
+ai-lyrics-line = Explain this line
+ai-lyrics-song = What is this song about?
+ai-lyrics-disclosure = Requests send the song title and relevant lyrics to your configured AI providers.
+ai-lyrics-loading = Working on an interpretation…
+ai-lyrics-label = AI interpretation. Other readings are possible.
+ai-lyrics-close = Close

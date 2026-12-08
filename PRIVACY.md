@@ -71,3 +71,9 @@ the YouTube Music radio candidates to your configured AI providers. Add 10 like 
 uses the same candidate data and a built-in prompt. Tarane uses the queue or playlist
 locally to choose radio seeds and exclude duplicates. It does not send the queue, the
 playlist, or the listening log to AI providers.
+
+Explain Lyrics sends the song title and artist, the app language, and a lyric excerpt
+to the configured AI providers. A line explanation sends the chosen line and up to
+two nearby lines on either side. A song overview sends an excerpt capped at 4,000
+characters. Tarane caches successful explanations in the app's local cache so
+reopening one can avoid another provider request.

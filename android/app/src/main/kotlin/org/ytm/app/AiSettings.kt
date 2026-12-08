@@ -22,6 +22,7 @@ import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.AiProvider
 import uniffi.ytm_ffi.AiStatus
+import uniffi.ytm_ffi.aiLyricsText
 
 internal val AiProvider.label: String
     get() = when (this) {
@@ -49,7 +50,7 @@ internal suspend fun MusicRepository.aiProviders(): Set<AiProvider> {
 }
 
 @Composable
-internal fun AiSettings(music: MusicRepository, mix: Boolean, steer: Boolean) {
+internal fun AiSettings(music: MusicRepository, mix: Boolean, steer: Boolean, lyrics: Boolean) {
     val scope = rememberCoroutineScope()
     var configured by remember { mutableStateOf(emptySet<AiProvider>()) }
     var editing by remember { mutableStateOf<AiProvider?>(null) }
@@ -72,6 +73,7 @@ internal fun AiSettings(music: MusicRepository, mix: Boolean, steer: Boolean) {
                         if (configured.isEmpty()) {
                             music.settings.aiMix(false)
                             music.settings.aiSteer(false)
+                            music.settings.aiLyrics(false)
                         }
                     }
                     is LoadState.Failed -> message = result.message
@@ -95,6 +97,10 @@ internal fun AiSettings(music: MusicRepository, mix: Boolean, steer: Boolean) {
         SettingSwitch("Steer the radio", steer && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
             subtitle = "Ranks YouTube Music radio candidates for the queue and editable playlists") {
             scope.launch { music.settings.aiSteer(it) }
+        }
+        SettingSwitch(aiLyricsText("setting"), lyrics && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+            subtitle = aiLyricsText("disclosure")) {
+            scope.launch { music.settings.aiLyrics(it) }
         }
         message?.let { Text(it) }
     }

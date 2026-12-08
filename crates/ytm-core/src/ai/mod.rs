@@ -5,6 +5,7 @@ use reqwest::{RequestBuilder, Response};
 use serde_json::{Value, json};
 
 use crate::platform::SecretStore;
+pub mod lyrics;
 pub mod mix;
 pub mod steer;
 
