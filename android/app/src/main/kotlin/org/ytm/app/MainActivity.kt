@@ -103,6 +103,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.collectLatest
 import org.ytm.app.account.AccountButton
+import org.ytm.app.account.SignInOffer
 import org.ytm.app.collection.CollectionKind
 import org.ytm.app.collection.CollectionScreen
 import org.ytm.app.collection.LibraryScreen
@@ -325,12 +326,14 @@ private fun App(
                         }
                         composable("jam-stats") { JamStatsScreen(music, model) { nav.popBackStack() } }
                         composable(Tab.HOME.route) {
-                            HomeScreen(music, ::target, openOfflineMix = { nav.navigate("on-phone") }) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    HistoryButton { nav.navigate("history") }
-                                    AccountButton(music) { nav.navigate("settings") }
-                                }
-                            }
+                            HomeScreen(music, ::target, openOfflineMix = { nav.navigate("on-phone") },
+                                headerAction = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        HistoryButton { nav.navigate("history") }
+                                        AccountButton(music) { nav.navigate("settings") }
+                                    }
+                                },
+                                topCard = { SignInOffer(music) })
                         }
                         composable(Tab.SEARCH.route) {
                             SearchScreen(music, ::target) { destination ->

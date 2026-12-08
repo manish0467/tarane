@@ -71,6 +71,8 @@ data class PlaybackPreferences(
     val crossfadeSeconds: Int = 0,
     /** Songs and artists taken out of rotation for a while (expired ones included until cleared). */
     val snoozed: List<Snooze> = emptyList(),
+    /** Home's "sign in" card was answered (signed in or "Not now"): it doesn't come back. */
+    val signInOffered: Boolean = false,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -114,6 +116,7 @@ private val lyricsTranslate = booleanPreferencesKey("lyrics_translate")
 private val lyricsRomanize = booleanPreferencesKey("lyrics_romanize")
 private val crossfade = intPreferencesKey("crossfade_seconds")
 private val snoozed = stringSetPreferencesKey("snoozed")
+private val signInOffered = booleanPreferencesKey("sign_in_offered")
 
 /** The crossfade lengths offered, in seconds; 0 is off. */
 val CROSSFADE_CHOICES = listOf(0, 3, 6, 9, 12)
@@ -167,6 +170,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             lyricsRomanize = prefs[lyricsRomanize] ?: false,
             crossfadeSeconds = prefs[crossfade]?.takeIf { it in CROSSFADE_CHOICES } ?: 0,
             snoozed = prefs[snoozed].orEmpty().mapNotNull(Snooze::decode).sortedBy { it.until },
+            signInOffered = prefs[signInOffered] ?: false,
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -211,6 +215,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun lyricsTranslate(enabled: Boolean) { store.edit { it[lyricsTranslate] = enabled } }
     suspend fun lyricsRomanize(enabled: Boolean) { store.edit { it[lyricsRomanize] = enabled } }
     suspend fun crossfade(seconds: Int) { store.edit { it[crossfade] = seconds } }
+    suspend fun signInOffered() { store.edit { it[signInOffered] = true } }
 
     /** Snoozes [snooze] (a song or an artist), replacing an earlier snooze of it; ended ones are cleared. */
     suspend fun snooze(snooze: Snooze) = editSnoozes { list -> list.filterNot { it.kind == snooze.kind && it.id == snooze.id } + snooze }
