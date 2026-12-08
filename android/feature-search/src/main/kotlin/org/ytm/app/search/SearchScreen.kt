@@ -45,7 +45,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -224,7 +223,6 @@ private class SearchViewModel(private val music: MusicRepository, private val hi
 fun SearchScreen(
     music: MusicRepository,
     onTarget: (Target) -> Unit,
-    recognize: () -> Unit,
     openBrowse: (BrowseDestination) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -277,7 +275,6 @@ fun SearchScreen(
                                 .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search YouTube Music")
                             runCatching { voice.launch(intent) }
                         }) { Icon(Icons.Filled.Mic, contentDescription = "Search by voice") }
-                        IconButton(onClick = recognize) { Icon(Icons.Filled.GraphicEq, contentDescription = "Recognize a song playing nearby") }
                     }
                 },
                 singleLine = true,

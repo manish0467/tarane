@@ -10,7 +10,7 @@ Tarane plays YouTube Music on Android, with a Kotlin and Jetpack Compose interfa
 <li>Browse YouTube Music's own playlists: hits, India, around the world, moods, decades and genres.</li>
 <li>A 10-band equalizer with presets, and a now-playing widget for the home screen.</li>
 <li><b>Listen together:</b> start a room, share the link, and everyone hears the same song at the same moment. Jam stats show who you listen with most and for how long.</li>
-<li>Recognize the song playing around you, skip the non-music parts of music videos (SponsorBlock), and scrobble to Last.fm or ListenBrainz.</li>
+<li>Skip the non-music parts of music videos (SponsorBlock), and scrobble to Last.fm or ListenBrainz.</li>
 <li>Bring playlists over from Spotify.</li>
 <li><b>Android Auto:</b> browse Home, your Library and Downloads in the car, search, or ask for a song by voice.</li>
 </ul>

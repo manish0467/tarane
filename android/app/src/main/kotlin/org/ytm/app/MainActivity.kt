@@ -119,7 +119,7 @@ import uniffi.ytm_ffi.Target
 class MainActivity : ComponentActivity() {
     private var invitation by mutableStateOf<String?>(null)
 
-    /** A launcher shortcut's destination (search, library, recognize), until the app has gone there. */
+    /** A launcher shortcut's destination (search, library), until the app has gone there. */
     private var shortcut by mutableStateOf<String?>(null)
 
     /** Songs another app asked for with a tarane://play or tarane://queue link, until they are being played. */
@@ -224,7 +224,6 @@ private fun App(
         when (shortcut) {
             "search" -> nav.navigate(Tab.SEARCH.route) { launchSingleTop = true }
             "library" -> nav.navigate(Tab.LIBRARY.route) { launchSingleTop = true }
-            "recognize" -> nav.navigate("recognize") { launchSingleTop = true }
             else -> return@LaunchedEffect
         }
         shortcutTaken()
@@ -334,7 +333,7 @@ private fun App(
                             }
                         }
                         composable(Tab.SEARCH.route) {
-                            SearchScreen(music, ::target, { nav.navigate("recognize") }) { destination ->
+                            SearchScreen(music, ::target) { destination ->
                                 nav.navigate(when (destination) {
                                     BrowseDestination.Charts -> "browse/charts"
                                     BrowseDestination.NewReleases -> "browse/new"
@@ -370,7 +369,6 @@ private fun App(
                                 }
                             }
                         }
-                        composable("recognize") { Inset { RecognizeScreen(music, model) { nav.popBackStack() } } }
                         composable("spotify-transfer") { Inset { SpotifyTransferScreen(music) { nav.popBackStack() } } }
                         composable("settings") { Inset { SettingsScreen(music) { nav.popBackStack() } } }
                         composable(
