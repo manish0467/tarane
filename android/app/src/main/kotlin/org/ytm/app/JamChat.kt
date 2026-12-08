@@ -86,12 +86,24 @@ import java.io.File
 /**
  * Jam voice notes on this phone: recording one while the talk button is held (the music
  * turned down meanwhile, so the mic hears you, not the song), and playing them one after
- * another, the music turned down while each plays. AAC at 24 kbps mono: 30 seconds is
- * about 90 KB, well inside what the relay passes on.
+ * another, the music turned down while each plays. HE-AAC at 32 kbps mono (AAC where the
+ * phone can't): 30 seconds is about 120 KB, inside the 150 KB the relay passes on. Every phone
+ * plays AAC, so notes play in any Jam, whatever Tarane version the others have.
  */
 internal object JamVoice {
     private const val MAX_MS = 30_000
     private const val MIN_MS = 600L
+    /** What the relay passes on (MAX_VOICE_BYTES in ytm-core); the recorder stops there. */
+    private const val MAX_BYTES = 150L * 1024
+
+    /**
+     * How notes are recorded, best first. HE-AAC keeps a voice's crisp top end at this bitrate;
+     * a phone whose encoder refuses it gets plain AAC at a rate that bitrate carries well.
+     */
+    private val qualities = listOf(
+        Triple(MediaRecorder.AudioEncoder.HE_AAC, 44_100, 32_000),
+        Triple(MediaRecorder.AudioEncoder.AAC, 24_000, 32_000),
+    )
 
     private var recorder: MediaRecorder? = null
     private var file: File? = null
@@ -108,19 +120,29 @@ internal object JamVoice {
     fun start(context: Context): Boolean {
         if (recorder != null) return true
         stopPlaying()
+        return qualities.any { (encoder, rate, bitrate) -> tryStart(context, encoder, rate, bitrate) }
+    }
+
+    private fun tryStart(context: Context, encoder: Int, rate: Int, bitrate: Int): Boolean {
         val out = File(context.cacheDir, "jam-voice/out-${SystemClock.elapsedRealtime()}.m4a").apply { parentFile?.mkdirs() }
         val made = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
         return try {
+            // The call mic: its echo cancelling keeps the Jam's music, still faintly playing, out of the note.
             made.setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
             made.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            made.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            made.setAudioSamplingRate(16_000)
+            made.setAudioEncoder(encoder)
+            made.setAudioSamplingRate(rate)
             made.setAudioChannels(1)
-            made.setAudioEncodingBitRate(24_000)
+            made.setAudioEncodingBitRate(bitrate)
             made.setMaxDuration(MAX_MS)
+            // An encoder running over its bitrate still ends inside what the relay takes.
+            made.setMaxFileSize(MAX_BYTES - 4 * 1024)
             made.setOutputFile(out.path)
-            // Held past 30 seconds: what's recorded goes.
-            made.setOnInfoListener { _, what, _ -> if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) stop(send = true) }
+            // Held past 30 seconds (or the size): what's recorded goes.
+            made.setOnInfoListener { _, what, _ ->
+                if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ||
+                    what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) stop(send = true)
+            }
             made.prepare()
             made.start()
             recorder = made
