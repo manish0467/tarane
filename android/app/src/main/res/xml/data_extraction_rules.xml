@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and newer: what Android's backup to the phone's Google account, and a move to a
+     new phone, take. Only the play log (Replay, History, Jam stats); never the sign-in,
+     settings or downloads. Keep in step with backup_rules.xml. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="database" path="plays.db" />
+        <include domain="database" path="plays.db-wal" />
+        <include domain="database" path="plays.db-shm" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="plays.db" />
+        <include domain="database" path="plays.db-wal" />
+        <include domain="database" path="plays.db-shm" />
+    </device-transfer>
+</data-extraction-rules>

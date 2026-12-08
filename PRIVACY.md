@@ -32,6 +32,10 @@ below, and only for the features that need them.
 - **Updates** (on by default; Settings, "Check for updates automatically"): once a day the app asks
   GitHub (`api.github.com`) for Tarane's latest release, and downloads it from `github.com` when you
   choose to update.
+- **Android's backup** (Google, when backup is on in your phone's settings): your play history
+  (what Replay, History and Jam stats are made from) goes into your phone's backup in your Google
+  account, about once a day, so it comes back when you install Tarane on a new or reset phone.
+  Tarane never sees the backup. Your sign-in, settings and downloads are left out.
 
 The Tarane website (`tarane.gettarane.workers.dev`) is static. It asks the relay for the live counts
 and GitHub for the latest release, and sets no cookies.
