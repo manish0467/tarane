@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Long-press the app icon: jump straight to search or the library. -->
+<!-- Long-press the app icon: jump straight to search or the library.
+     A shortcut names its app, so the debug build has its own copy (src/debug/res/xml): change both. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut android:shortcutId="search" android:enabled="true" android:icon="@mipmap/tarane_icon"
         android:shortcutShortLabel="@string/shortcut_search">
