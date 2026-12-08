@@ -156,6 +156,55 @@ internal interface PlayDao {
     @Query("DELETE FROM jams")
     suspend fun clearJams()
 
+    // For syncing with other phones (PlaySync, DriveSync).
+    @Query("SELECT * FROM plays")
+    suspend fun allPlays(): List<PlayRow>
+
+    @Query("SELECT * FROM jams")
+    suspend fun allJams(): List<JamRow>
+
+    @Query("SELECT * FROM jam_members")
+    suspend fun allMembers(): List<JamMemberRow>
+
+    @Query("SELECT * FROM jam_reactions")
+    suspend fun allReactions(): List<JamReactionRow>
+
+    @Query("SELECT * FROM jam_votes")
+    suspend fun allVotes(): List<JamVoteRow>
+
+    @Insert
+    suspend fun insertPlays(rows: List<PlayRow>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertJams(rows: List<JamRow>)
+
+    @Insert
+    suspend fun insertMembers(rows: List<JamMemberRow>)
+
+    @Insert
+    suspend fun insertReactions(rows: List<JamReactionRow>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putAllVotes(rows: List<JamVoteRow>)
+
+    @Query("UPDATE jam_members SET leftAt = :at WHERE jamId = :jamId AND memberId = :memberId AND joinedAt = :joinedAt AND leftAt IS NULL")
+    suspend fun memberLeftAt(jamId: String, memberId: String, joinedAt: Long, at: Long)
+
+    @Query("DELETE FROM plays WHERE playedAt < :before")
+    suspend fun clearPlaysBefore(before: Long)
+
+    @Query("DELETE FROM jams WHERE startedAt < :before")
+    suspend fun clearJamsBefore(before: Long)
+
+    @Query("DELETE FROM jam_members WHERE joinedAt < :before OR jamId NOT IN (SELECT id FROM jams)")
+    suspend fun clearMembersBefore(before: Long)
+
+    @Query("DELETE FROM jam_reactions WHERE at < :before OR jamId NOT IN (SELECT id FROM jams)")
+    suspend fun clearReactionsBefore(before: Long)
+
+    @Query("DELETE FROM jam_votes WHERE jamId NOT IN (SELECT id FROM jams)")
+    suspend fun clearOrphanVotes()
+
     @Query("DELETE FROM jam_members")
     suspend fun clearMembers()
 }
@@ -190,9 +239,40 @@ private val TO_3 = object : Migration(2, 3) {
     }
 }
 
-/** The listening history kept on this phone (never sent anywhere), Jams included. */
+/**
+ * The listening history kept on this phone, Jams included. It leaves the phone only in Android's
+ * backup, and to the user's own Google Drive when they connect it (DriveSync).
+ */
 class PlayLog internal constructor(app: Application) {
     private val dao = Room.databaseBuilder(app, PlayDatabase::class.java, "plays.db").addMigrations(TO_2, TO_3).build().plays()
+    private val prefs = app.getSharedPreferences("play_log", android.content.Context.MODE_PRIVATE)
+
+    /** When this phone's history was last cleared (here, or by a synced phone); 0 if never. */
+    val clearedAt get() = prefs.getLong(CLEARED_AT, 0L)
+
+    /** Everything, for syncing. */
+    suspend fun snapshot(): PlaySnapshot = withContext(Dispatchers.IO) {
+        PlaySnapshot(clearedAt, dao.allPlays(), dao.allJams(), dao.allMembers(), dao.allReactions(), dao.allVotes())
+    }
+
+    /** Takes in what synced phones had that this one didn't (see [changesFor]). */
+    suspend fun apply(changes: PlayChanges) = withContext(Dispatchers.IO) {
+        changes.clearBefore?.let { before ->
+            dao.clearPlaysBefore(before)
+            dao.clearJamsBefore(before)
+            dao.clearMembersBefore(before)
+            dao.clearReactionsBefore(before)
+            dao.clearOrphanVotes()
+            prefs.edit().putLong(CLEARED_AT, before).apply()
+        }
+        if (changes.plays.isNotEmpty()) dao.insertPlays(changes.plays)
+        if (changes.jams.isNotEmpty()) dao.insertJams(changes.jams)
+        changes.jamEnds.forEach { (id, at) -> dao.endJam(id, at) }
+        if (changes.members.isNotEmpty()) dao.insertMembers(changes.members)
+        changes.memberLeaves.forEach { dao.memberLeftAt(it.jamId, it.memberId, it.joinedAt, it.leftAt ?: return@forEach) }
+        if (changes.reactions.isNotEmpty()) dao.insertReactions(changes.reactions)
+        if (changes.votes.isNotEmpty()) dao.putAllVotes(changes.votes)
+    }
 
     suspend fun record(row: PlayRow) = withContext(Dispatchers.IO) { dao.insert(row) }
 
@@ -231,7 +311,9 @@ class PlayLog internal constructor(app: Application) {
         dao.endJam(jamId, at)
     }
 
+    /** Clears the history, here and, at the next sync, on synced phones too. */
     suspend fun clear() = withContext(Dispatchers.IO) {
+        prefs.edit().putLong(CLEARED_AT, System.currentTimeMillis()).apply()
         dao.clear()
         dao.clearMembers()
         dao.clearReactions()
@@ -239,3 +321,5 @@ class PlayLog internal constructor(app: Application) {
         dao.clearJams()
     }
 }
+
+private const val CLEARED_AT = "cleared_at"

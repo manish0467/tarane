@@ -71,16 +71,20 @@ class YtmApplication : Application() {
                 }
             },
         )
+        // Connected to Google Drive: sync now, and keep syncing in the background.
+        music.drive.schedule(this)
     }
 }
 
 class MusicRepository internal constructor(private val application: Application) {
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings = PlaybackSettings(application, applicationScope)
     val downloads by lazy { DownloadRepository(application, settings) { songCache } }
     val songCache by lazy { SongCache(application, settings) }
     val spotifyTransfers by lazy { SpotifyTransfers(application) }
     val plays by lazy { PlayLog(application) }
+    /** The play log in the user's Google Drive, when they connect it (Settings › Sync). */
+    val drive by lazy { DriveSync(application, plays) }
     /** Likes and playlist changes made offline, sent when there's a connection. */
     val edits by lazy { OfflineEdits(application, this) }
 
