@@ -38,7 +38,7 @@ console, about 15 minutes.
 | Name | Package name | SHA-1 certificate fingerprint |
 | --- | --- | --- |
 | Tarane (debug) | `app.tarane.debug` | `2E:F7:B9:BC:5B:03:8E:41:18:E6:51:C8:1F:05:EF:AF:6C:36:37:AE` |
-| Tarane | `app.tarane` | your release key's, see below |
+| Tarane | `app.tarane` | `DA:AB:2B:84:2E:72:1E:2D:57:48:82:8F:15:67:77:3C:2C:88:E2:AB` |
 
 After creating each one, open it, find **Advanced settings**, tick **Enable custom URI scheme**
 and save. Tarane signs in through the browser (no Google Play services, so the F-Droid build has
@@ -82,3 +82,28 @@ Sync with Google Drive** appears.
 - **Disconnect** stops syncing and revokes Tarane's access; **Disconnect and delete from Drive**
   also deletes the file. Users can also remove Tarane's data in Drive's settings, under
   **Manage apps**.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
