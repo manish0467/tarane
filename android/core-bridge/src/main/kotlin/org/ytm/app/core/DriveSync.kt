@@ -124,10 +124,12 @@ class DriveSync internal constructor(private val app: Application, private val p
             return
         }
         try {
-            val tokens = post(TOKEN, mapOf("code" to code, "client_id" to clientId, "redirect_uri" to redirect,
-                "grant_type" to "authorization_code", "code_verifier" to verifier))
+            val tokens = withContext(Dispatchers.IO) {
+                post(TOKEN, mapOf("code" to code, "client_id" to clientId, "redirect_uri" to redirect,
+                    "grant_type" to "authorization_code", "code_verifier" to verifier))
+            }
             val refresh = tokens.optString("refresh_token").ifEmpty { throw IOException("no refresh token") }
-            secrets.set(REFRESH, refresh.toByteArray())
+            withContext(Dispatchers.IO) { secrets.set(REFRESH, refresh.toByteArray()) }
             access = tokens.getString("access_token") to System.currentTimeMillis() + tokens.optLong("expires_in", 3600) * 1000
             val email = tokens.optString("id_token").takeIf { it.isNotEmpty() }?.let(::emailOf) ?: "your Google account"
             prefs.edit().putString(ACCOUNT, email).apply()
