@@ -28,10 +28,10 @@ below, and only for the features that need them.
   whether your phone is on a call (only that: not who with), so the room can pause or carry on. No
   music and no account details. A room's data is deleted when it ends; the relay keeps only counts of
   rooms and people.
-- **Listening now** (on by default; Settings, "Count me in listening now"): while music plays, the
-  app tells the same relay about every two minutes, under a random ID made up each time playback
-  starts, and says when it stops. Nothing else is sent. The relay forgets an ID five minutes after it
-  last heard it and keeps only the count, which the Tarane website shows.
+- **Listening now**, always while music plays: the app tells the same relay about every two
+  minutes, under a random ID made up each time playback starts, and says when it stops. Nothing else
+  is sent. The relay forgets an ID five minutes after it last heard it and keeps only the count,
+  which the Tarane website shows.
 - **Updates** (on by default; Settings, "Check for updates automatically"): once a day the app asks
   GitHub (`api.github.com`) for Tarane's latest release, and downloads it from `github.com` when you
   choose to update.

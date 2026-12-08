@@ -42,6 +42,10 @@
         lyrics: that one word, to show its meaning. Nothing else about you or the song is sent.</li>
       <li><strong>SponsorBlock</strong> (<code>sponsor.ajay.app</code>): the first four characters of a hash of the
         video's ID, to find non-music parts of music videos to skip. It never learns which video is playing.</li>
+      <li><strong>Listening now</strong> (<code>jam.gettarane.workers.dev</code>, on Cloudflare), while music plays:
+        about every two minutes, a random ID made up each time playback starts, and a word when it stops. Nothing
+        else is sent. The relay forgets an ID five minutes after it last heard it and keeps only the count, which
+        this website shows.</li>
     </ul>
 
     <h2>Only when you use them</h2>
@@ -64,10 +68,6 @@
 
     <h2>On by default, with a switch</h2>
     <ul>
-      <li><strong>Listening now</strong> (Settings › About): while music plays, the app tells the same relay about
-        every two minutes, under a random ID made up each time playback starts, and says when it stops. Nothing
-        else is sent. The relay forgets an ID five minutes after it last heard it and keeps only the count, which
-        this website shows.</li>
       <li><strong>Updates</strong> (Settings › About): once a day, the app asks GitHub (<code>api.github.com</code>)
         for Tarane's latest release, and downloads it from <code>github.com</code> when you choose to update.</li>
       <li><strong>Android's backup</strong> (your phone's settings, backup by Google): your play history (what
