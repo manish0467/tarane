@@ -126,7 +126,7 @@ class PlaybackService : MediaLibraryService() {
         val players = PlayerSwitch(player(true), player(false))
         engine = players.player
         val queue = SongQueue(engine, music, scope)
-        jam = JamSession(engine, queue, music, scope, ::roomChanged)
+        jam = JamSession(engine, queue, music, scope, ::roomChanged, getSystemService(android.media.AudioManager::class.java))
         JamControls.session = jam
         engine.addListener(jam)
         SleepTimer.player = engine
@@ -177,7 +177,7 @@ class PlaybackService : MediaLibraryService() {
         }
         // While a crossfade brings the next song in, its volume rises from nothing to its own.
         fun updateVolume() {
-            engine.volume = volumeOf(engine.currentMediaItem) * crossfader.incoming * SleepTimer.volume.value * JamControls.duck.value
+            engine.volume = volumeOf(engine.currentMediaItem) * crossfader.incoming * SleepTimer.volume.value * JamControls.volume
         }
         crossfader = Crossfader(players, scope,
             fadeMs = { music.settings.current.crossfadeSeconds * 1000L },
@@ -188,6 +188,8 @@ class PlaybackService : MediaLibraryService() {
         // Only now that the crossfader exists: these set the volume straight away.
         // A Jam voice note playing turns the music down, and back up after.
         scope.launch { JamControls.duck.collect { updateVolume() } }
+        // On a call in a Jam, the music plays on without a sound.
+        scope.launch { JamControls.silent.collect { updateVolume() } }
         JamControls.voiceDir = java.io.File(cacheDir, "jam-voice")
         SleepTimer.applyVolume = ::updateVolume
         scope.launch {
@@ -221,7 +223,7 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 lastRefreshMs = null
-                engine.volume = crossfader.incoming * SleepTimer.volume.value * JamControls.duck.value
+                engine.volume = crossfader.incoming * SleepTimer.volume.value * JamControls.volume
                 if (music.settings.current.hideExplicit) queue.removeHidden()
             }
 

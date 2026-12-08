@@ -143,6 +143,8 @@ pub enum Event {
     Chat { from: String, name: String, text: String },
     /// Someone else's voice note: its audio (AAC in MP4, as sent) and length.
     Voice { from: String, name: String, audio: Vec<u8>, ms: u64 },
+    /// Someone else's phone got a call (`on`), or it ended.
+    Call { from: String, name: String, on: bool },
     Members { host: String, members: Vec<Member> },
     /// What guests may do: control playback, add songs.
     Control { on: bool, queue: bool },
@@ -246,6 +248,12 @@ impl Jam {
         }
     }
 
+    /// This phone is on a call (`on`), or the call ended, for everyone else to know. Only
+    /// for a relay whose welcome lists `call`.
+    pub fn call(&self, on: bool) {
+        self.send(serde_json::json!({ "t": "call", "on": on }));
+    }
+
     /// A vote on a song: 1 up, -1 down, 0 to take it back. Only for a relay whose welcome lists `vote`.
     pub fn vote(&self, vid: &str, v: i8) {
         if is_video_id(vid) {
@@ -291,6 +299,7 @@ enum In {
     React { from: String, name: String, e: String },
     Chat { from: String, name: String, text: String },
     Voice { from: String, name: String, data: String, ms: u64 },
+    Call { from: String, name: String, on: bool },
     Votes { vid: String, up: u32, down: u32 },
     Control {
         on: bool,
@@ -553,6 +562,7 @@ impl Conn {
                                 _ => log::warn!("jam: dropped a voice note that isn't base64 or is too big"),
                             }
                         }
+                        In::Call { from, name, on } => self.emit(Event::Call { from, name, on }),
                         In::Control { on, queue } => self.emit(Event::Control { on, queue }),
                         In::State(s) => {
                             let at = self.local_instant(s.ts);
@@ -670,6 +680,8 @@ mod tests {
         assert!(m.checked().is_none());
         let m: In = serde_json::from_str(r#"{"t":"voice","from":"b","name":"Sam","data":"AAEC","ms":31000}"#).unwrap();
         assert!(m.checked().is_none());
+        let m: In = serde_json::from_str(r#"{"t":"call","from":"b","name":"Sam","on":true}"#).unwrap();
+        assert!(matches!(m.checked(), Some(In::Call { on: true, .. })));
         let m: In = serde_json::from_str(r#"{"t":"votes","vid":"dQw4w9WgXcQ","up":0,"down":3}"#).unwrap();
         assert!(matches!(m.checked(), Some(In::Votes { down: 3, .. })));
     }

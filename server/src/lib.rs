@@ -22,7 +22,7 @@ const REACTIONS: &[&str] = &["🔥", "❤️", "😂", "🙌", "😮", "💃"];
 const MAX_VOTED: usize = 200;
 /// What this relay does beyond protocol v1, told in the welcome so newer clients
 /// only send what it understands (it refuses an unknown message as `bad`).
-const FEATURES: &[&str] = &["react", "vote", "chat", "voice"];
+const FEATURES: &[&str] = &["react", "vote", "chat", "voice", "call"];
 /// A chat message's longest, in characters.
 const MAX_CHAT: usize = 500;
 /// A voice note's longest: 30 seconds, and its audio as base64 within a frame.
@@ -325,6 +325,14 @@ impl DurableObject for Room {
                     return error(&ws, "bad", "voice needs data (base64) and ms (up to 30 s)");
                 };
                 self.broadcast(&json!({ "t": "voice", "from": me.id, "name": me.name, "data": data, "ms": ms }), Some(&ws));
+            }
+            // A member's phone got a call, or it ended: the host's app may pause the room for it.
+            // Passed on, never stored: a member still on a call when someone joins says so again.
+            "call" => {
+                let Some(on) = m.get("on").and_then(Value::as_bool) else {
+                    return error(&ws, "bad", "call needs on: bool");
+                };
+                self.broadcast(&json!({ "t": "call", "from": me.id, "name": me.name, "on": on }), Some(&ws));
             }
             "bye" => {
                 self.leave(&ws).await?;

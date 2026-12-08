@@ -141,6 +141,8 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     fun openJam(input: String?, name: String) = command { JamControls.open(input, name) }
     fun leaveJam() = command { JamControls.leave() }
     fun permissions(control: Boolean, queue: Boolean) = command { JamControls.permissions(control, queue) }
+    /** Hosting: whether the music stops for everyone while anyone in the Jam is on a call. */
+    fun jamPausesForCalls(on: Boolean) { viewModelScope.launch { music.settings.jamPausesForCalls(on) } }
 
     override fun play(songs: List<Track>, index: Int, playlist: String?) {
         command { p ->

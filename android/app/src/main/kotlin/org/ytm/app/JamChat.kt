@@ -124,6 +124,7 @@ internal object JamVoice {
     }
 
     private fun tryStart(context: Context, encoder: Int, rate: Int, bitrate: Int): Boolean {
+        JamControls.recordingVoice(true)
         val out = File(context.cacheDir, "jam-voice/out-${SystemClock.elapsedRealtime()}.m4a").apply { parentFile?.mkdirs() }
         val made = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
         return try {
@@ -154,6 +155,7 @@ internal object JamVoice {
         } catch (_: Exception) {
             made.release()
             out.delete()
+            JamControls.recordingVoice(false)
             false
         }
     }
@@ -166,6 +168,7 @@ internal object JamVoice {
         recorder = null
         file = null
         recordingState.value = false
+        JamControls.recordingVoice(false)
         JamControls.duck(false)
         val finished = try { made.stop(); true } catch (_: RuntimeException) { false } finally { made.release() }
         if (!finished || !send || length < MIN_MS || out == null) { out?.delete(); return false }
