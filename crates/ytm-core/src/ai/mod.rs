@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use crate::platform::SecretStore;
 pub mod lyrics;
 pub mod mix;
+pub mod playlist;
+pub mod replay;
 pub mod search;
 pub mod sing;
 pub mod steer;

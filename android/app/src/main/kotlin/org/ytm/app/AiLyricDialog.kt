@@ -1,5 +1,6 @@
 package org.ytm.app
 
+import org.ytm.app.core.aiMessage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
@@ -38,7 +39,7 @@ internal fun AiLyricDialog(question: LyricQuestion, request: suspend () -> AiExp
                     LoadState.Loading -> Text(aiLyricsText("loading"))
                     is LoadState.Failed -> Text(response.message)
                     is LoadState.Ready -> when (val explanation = response.value) {
-                        is AiExplanation.Failed -> Text(explanation.status.message())
+                        is AiExplanation.Failed -> Text(explanation.status.aiMessage())
                         is AiExplanation.Text -> {
                             Text(explanation.text)
                             Text(aiLyricsText("label"), style = MaterialTheme.typography.labelMedium)

@@ -1,5 +1,6 @@
 package org.ytm.app
 
+import org.ytm.app.core.aiMessage
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.AudioFormat
@@ -157,7 +158,7 @@ internal fun SingSearchScreen(music: MusicRepository, model: PlayerModel, close:
                         }
                         AiSingResult.NoSpeech -> message = aiSingText("no-speech")
                         is AiSingResult.Failed -> message =
-                            if (answer.status == AiStatus.NoKey) aiSingText("needs-groq") else answer.status.message()
+                            if (answer.status == AiStatus.NoKey) aiSingText("needs-groq") else answer.status.aiMessage()
                     }
                     is LoadState.Failed -> message = result.message
                     LoadState.Loading -> Unit

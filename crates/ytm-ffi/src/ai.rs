@@ -348,6 +348,143 @@ pub fn ai_sing_text(key: String) -> String {
     ytm_core::i18n::text(id).to_owned()
 }
 
+/// Replay's aggregate for one month: counts and top artist names, never the play log.
+#[derive(uniffi::Record)]
+pub struct AiReplayTotals {
+    pub month: String,
+    pub minutes: u64,
+    pub plays: u32,
+    pub songs: u32,
+    pub artists: u32,
+    pub top_artists: Vec<String>,
+}
+
+#[derive(uniffi::Enum)]
+pub enum AiReplayKind {
+    Month,
+    Caption,
+}
+
+#[derive(uniffi::Enum)]
+pub enum AiTextResult {
+    Text { text: String },
+    Failed { status: AiStatus },
+}
+
+#[uniffi::export]
+impl YtmClient {
+    pub async fn ai_replay_write(
+        self: Arc<Self>,
+        totals: AiReplayTotals,
+        kind: AiReplayKind,
+    ) -> Result<AiTextResult, YtmError> {
+        run(async move {
+            if totals.month.chars().count() > 40
+                || totals.top_artists.len() > 50
+                || totals.top_artists.iter().any(|artist| artist.len() > 300)
+            {
+                return Err(YtmError::InvalidArgument);
+            }
+            let language = ytm_core::i18n::current();
+            let AiReplayTotals {
+                month,
+                minutes,
+                plays,
+                songs,
+                artists,
+                top_artists,
+            } = totals;
+            let totals = ai::replay::Totals {
+                month: &month,
+                minutes,
+                plays,
+                songs,
+                artists,
+                top_artists: &top_artists,
+                language: &language,
+            };
+            let kind = match kind {
+                AiReplayKind::Month => ai::replay::Kind::Month,
+                AiReplayKind::Caption => ai::replay::Kind::Caption,
+            };
+            Ok(match self.ai_replay.write(&self.ai, totals, kind).await {
+                Ok(text) => AiTextResult::Text { text },
+                Err(error) => AiTextResult::Failed {
+                    status: error.into(),
+                },
+            })
+        })
+        .await
+    }
+}
+
+#[uniffi::export]
+pub fn ai_replay_text(key: String) -> String {
+    let id = match key.as_str() {
+        "write" => "ai-replay-write",
+        "caption" => "ai-replay-caption",
+        "consent" => "ai-replay-consent",
+        "accept" => "ai-replay-consent-accept",
+        "decline" => "ai-replay-consent-decline",
+        "disclosure" => "ai-replay-disclosure",
+        "share" => "ai-replay-share",
+        _ => return key,
+    };
+    ytm_core::i18n::text(id).to_owned()
+}
+
+#[derive(uniffi::Enum)]
+pub enum AiPlaylistIdea {
+    Idea { name: String, description: String },
+    Failed { status: AiStatus },
+}
+
+#[uniffi::export]
+impl YtmClient {
+    pub async fn ai_playlist_idea(
+        self: Arc<Self>,
+        name: String,
+        description: String,
+        tracks: Vec<String>,
+    ) -> Result<AiPlaylistIdea, YtmError> {
+        run(async move {
+            if name.chars().count() > 200
+                || description.chars().count() > 500
+                || tracks.len() > 500
+            {
+                return Err(YtmError::InvalidArgument);
+            }
+            let language = ytm_core::i18n::current();
+            Ok(
+                match ai::playlist::suggest(&self.ai, &name, &description, tracks, &language).await {
+                    Ok(idea) => AiPlaylistIdea::Idea {
+                        name: idea.name,
+                        description: idea.description,
+                    },
+                    Err(error) => AiPlaylistIdea::Failed {
+                        status: error.into(),
+                    },
+                },
+            )
+        })
+        .await
+    }
+}
+
+#[uniffi::export]
+pub fn ai_playlist_text(key: String) -> String {
+    let id = match key.as_str() {
+        "suggest" => "ai-playlist-suggest",
+        "name" => "ai-playlist-name",
+        "description" => "ai-playlist-description",
+        "preview" => "ai-playlist-preview",
+        "accept" => "ai-playlist-accept",
+        "disclosure" => "ai-playlist-disclosure",
+        _ => return key,
+    };
+    ytm_core::i18n::text(id).to_owned()
+}
+
 #[derive(uniffi::Enum)]
 pub enum AiExplanation {
     Text { text: String },

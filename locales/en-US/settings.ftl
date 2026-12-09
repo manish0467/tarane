@@ -62,3 +62,18 @@ ai-sing-permission = Microphone access is needed to sing to search.
 ai-sing-needs-groq = Sing to search needs a Groq API key. Add one in AI settings.
 ai-sing-found = Songs that may hold those words
 ai-sing-heard = Heard
+
+ai-replay-write = Write my month
+ai-replay-caption = Story caption
+ai-replay-consent = Share this month's totals (minutes, plays, songs, artists and top artist names) to write about it?
+ai-replay-consent-accept = Share and write
+ai-replay-consent-decline = Not now
+ai-replay-disclosure = Only these totals are sent, never your play history or account.
+ai-replay-share = Share
+
+ai-playlist-suggest = Suggest name and description
+ai-playlist-name = Playlist name
+ai-playlist-description = Playlist description
+ai-playlist-preview = Suggested by AI. Edit it before saving.
+ai-playlist-accept = Use these
+ai-playlist-disclosure = Sends the playlist's text and a few song titles to your configured AI providers.

@@ -1,5 +1,6 @@
 package org.ytm.app
 
+import org.ytm.app.core.aiMessage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -107,7 +108,7 @@ internal fun AiMixScreen(music: MusicRepository, model: PlayerModel, close: () -
                             draft.playlistName = request.take(80)
                             if (draft.songs.isEmpty()) message = aiMixText("empty")
                         }
-                        is AiMixResult.Failed -> message = answer.status.message()
+                        is AiMixResult.Failed -> message = answer.status.aiMessage()
                     }
                     is LoadState.Failed -> message = result.message
                     LoadState.Loading -> Unit

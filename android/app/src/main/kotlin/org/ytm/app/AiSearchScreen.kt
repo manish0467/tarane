@@ -1,5 +1,6 @@
 package org.ytm.app
 
+import org.ytm.app.core.aiMessage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -78,7 +79,7 @@ internal fun AiSearchScreen(music: MusicRepository, model: PlayerModel, close: (
                             songs = answer.songs
                             if (songs.isEmpty()) message = aiSearchText("empty")
                         }
-                        is AiSongSearch.Failed -> message = answer.status.message()
+                        is AiSongSearch.Failed -> message = answer.status.aiMessage()
                     }
                     is LoadState.Failed -> message = result.message
                     LoadState.Loading -> Unit

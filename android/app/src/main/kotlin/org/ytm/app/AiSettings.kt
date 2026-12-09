@@ -1,5 +1,6 @@
 package org.ytm.app
 
+import org.ytm.app.core.aiMessage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,12 +20,15 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.MusicRepository
+import org.ytm.app.core.PlaybackPreferences
 import org.ytm.app.core.load
 import uniffi.ytm_ffi.AiProvider
 import uniffi.ytm_ffi.AiStatus
 import uniffi.ytm_ffi.aiLyricsText
 import uniffi.ytm_ffi.aiSearchText
 import uniffi.ytm_ffi.aiSingText
+import uniffi.ytm_ffi.aiReplayText
+import uniffi.ytm_ffi.aiPlaylistText
 
 internal val AiProvider.label: String
     get() = when (this) {
@@ -33,28 +37,13 @@ internal val AiProvider.label: String
         AiProvider.OPEN_ROUTER -> "OpenRouter"
     }
 
-internal fun AiStatus.message(): String = when (this) {
-    AiStatus.Ready -> "Ready"
-    AiStatus.NoKey -> "Add an API key in AI settings."
-    AiStatus.InvalidKey -> "Check the API key and its permissions."
-    AiStatus.Storage -> "Couldn't save the API key."
-    AiStatus.Offline -> "Couldn't reach the AI provider."
-    AiStatus.Busy -> "The AI provider is busy. Try again shortly."
-    is AiStatus.Limited -> retryAfterSeconds?.let { "Rate limit reached. Try again in $it seconds." }
-        ?: "Rate limit reached. Try again later."
-    AiStatus.Refused -> "The AI provider declined this request."
-    AiStatus.NoModel -> "No supported model was found in this provider’s catalog."
-    is AiStatus.Http -> "The AI provider returned HTTP $status."
-    AiStatus.InvalidResponse -> "The AI provider couldn't return a usable answer."
-}
-
 internal suspend fun MusicRepository.aiProviders(): Set<AiProvider> {
     val client = client()
     return AiProvider.entries.filter { client.aiConfigured(it) }.toSet()
 }
 
 @Composable
-internal fun AiSettings(music: MusicRepository, mix: Boolean, steer: Boolean, lyrics: Boolean, search: Boolean, sing: Boolean) {
+internal fun AiSettings(music: MusicRepository, settings: PlaybackPreferences) {
     val scope = rememberCoroutineScope()
     var configured by remember { mutableStateOf(emptySet<AiProvider>()) }
     var editing by remember { mutableStateOf<AiProvider?>(null) }
@@ -73,13 +62,15 @@ internal fun AiSettings(music: MusicRepository, mix: Boolean, steer: Boolean, ly
                 when (val result = load { action() to music.aiProviders() }) {
                     is LoadState.Ready -> {
                         configured = result.value.second
-                        message = "${provider.label} · ${result.value.first.message()}"
+                        message = "${provider.label} · ${result.value.first.aiMessage()}"
                         if (configured.isEmpty()) {
                             music.settings.aiMix(false)
                             music.settings.aiSteer(false)
                             music.settings.aiLyrics(false)
                             music.settings.aiSearch(false)
                             music.settings.aiSing(false)
+                            music.settings.aiReplay(false)
+                            music.settings.aiPlaylist(false)
                         }
                     }
                     is LoadState.Failed -> message = result.message
@@ -97,24 +88,32 @@ internal fun AiSettings(music: MusicRepository, mix: Boolean, steer: Boolean, ly
                 if (!busy) editing = provider
             }
         }
-        SettingSwitch("Make a mix", mix && configured.isNotEmpty(), configured.isNotEmpty() && !busy) {
+        SettingSwitch("Make a mix", settings.aiMix && configured.isNotEmpty(), configured.isNotEmpty() && !busy) {
             scope.launch { music.settings.aiMix(it) }
         }
-        SettingSwitch("Steer the radio", steer && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        SettingSwitch("Steer the radio", settings.aiSteer && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
             subtitle = "Ranks YouTube Music radio candidates for the queue and editable playlists") {
             scope.launch { music.settings.aiSteer(it) }
         }
-        SettingSwitch(aiLyricsText("setting"), lyrics && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        SettingSwitch(aiLyricsText("setting"), settings.aiLyrics && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
             subtitle = aiLyricsText("disclosure")) {
             scope.launch { music.settings.aiLyrics(it) }
         }
-        SettingSwitch(aiSearchText("setting"), search && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        SettingSwitch(aiSearchText("setting"), settings.aiSearch && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
             subtitle = aiSearchText("disclosure")) {
             scope.launch { music.settings.aiSearch(it) }
         }
-        SettingSwitch(aiSingText("setting"), sing && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        SettingSwitch(aiSingText("setting"), settings.aiSing && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
             subtitle = aiSingText("disclosure")) {
             scope.launch { music.settings.aiSing(it) }
+        }
+        SettingSwitch(aiReplayText("write"), settings.aiReplay && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+            subtitle = aiReplayText("disclosure")) {
+            scope.launch { music.settings.aiReplay(it) }
+        }
+        SettingSwitch(aiPlaylistText("suggest"), settings.aiPlaylist && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+            subtitle = aiPlaylistText("disclosure")) {
+            scope.launch { music.settings.aiPlaylist(it) }
         }
         message?.let { Text(it) }
     }

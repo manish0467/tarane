@@ -1,5 +1,6 @@
 package org.ytm.app
 
+import org.ytm.app.core.aiMessage
 import android.app.Application
 import android.content.ComponentName
 import androidx.lifecycle.AndroidViewModel
@@ -273,7 +274,7 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
                 return@command
             }
             when (val result = client.aiSteer(candidates, request, 15u)) {
-                is AiMixResult.Failed -> messages.emit(result.status.message())
+                is AiMixResult.Failed -> messages.emit(result.status.aiMessage())
                 is AiMixResult.Songs -> {
                     val picks = eligibleAiSongs(result.tracks)
                     if (picks.isEmpty()) {
@@ -307,7 +308,7 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
                 val candidates = eligibleAiSongs(client.aiRadioCandidates(seeds, playlist.map { it.id }.distinct()))
                 if (!settings.current.aiSteer || revision != music.accountRevision.value) return@load "The account or AI setting changed. Try again."
                 when (val suggestions = client.aiSteer(candidates, "Choose songs similar to the radio seeds, with a variety of artists.", 10u)) {
-                    is AiMixResult.Failed -> suggestions.status.message()
+                    is AiMixResult.Failed -> suggestions.status.aiMessage()
                     is AiMixResult.Songs -> {
                         val picks = eligibleAiSongs(suggestions.tracks)
                         if (picks.isEmpty()) return@load "No similar songs were found."

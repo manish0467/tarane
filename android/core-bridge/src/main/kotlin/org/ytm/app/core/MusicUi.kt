@@ -63,6 +63,22 @@ suspend fun <T> load(block: suspend () -> T): LoadState<T> = try {
     LoadState.Failed(error.readableMessage())
 }
 
+/** What to tell the listener about an AI provider's answer, in every screen that shows one. */
+fun uniffi.ytm_ffi.AiStatus.aiMessage(): String = when (this) {
+    uniffi.ytm_ffi.AiStatus.Ready -> "Ready"
+    uniffi.ytm_ffi.AiStatus.NoKey -> "Add an API key in AI settings."
+    uniffi.ytm_ffi.AiStatus.InvalidKey -> "Check the API key and its permissions."
+    uniffi.ytm_ffi.AiStatus.Storage -> "Couldn't save the API key."
+    uniffi.ytm_ffi.AiStatus.Offline -> "Couldn't reach the AI provider."
+    uniffi.ytm_ffi.AiStatus.Busy -> "The AI provider is busy. Try again shortly."
+    is uniffi.ytm_ffi.AiStatus.Limited -> retryAfterSeconds?.let { "Rate limit reached. Try again in $it seconds." }
+        ?: "Rate limit reached. Try again later."
+    uniffi.ytm_ffi.AiStatus.Refused -> "The AI provider declined this request."
+    uniffi.ytm_ffi.AiStatus.NoModel -> "No supported model was found in this provider’s catalog."
+    is uniffi.ytm_ffi.AiStatus.Http -> "The AI provider returned HTTP $status."
+    uniffi.ytm_ffi.AiStatus.InvalidResponse -> "The AI provider couldn't return a usable answer."
+}
+
 fun Throwable.readableMessage(): String = when (this) {
     is YtmException.InvalidArgument -> "This item or request is no longer valid."
     is YtmException.SignInRequired -> "Sign in from Account to continue."
