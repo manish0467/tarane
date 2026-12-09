@@ -223,6 +223,8 @@ private class SearchViewModel(private val music: MusicRepository, private val hi
 fun SearchScreen(
     music: MusicRepository,
     onTarget: (Target) -> Unit,
+    aiSearchAction: (@Composable () -> Unit)? = null,
+    singAction: (@Composable () -> Unit)? = null,
     openBrowse: (BrowseDestination) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -265,6 +267,8 @@ fun SearchScreen(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     Row {
+                        singAction?.invoke()
+                        aiSearchAction?.invoke()
                         if (state.query.isNotEmpty()) IconButton(onClick = { model.edit(""); focus.requestFocus() }) {
                             Icon(Icons.Filled.Close, contentDescription = "Clear search")
                         }

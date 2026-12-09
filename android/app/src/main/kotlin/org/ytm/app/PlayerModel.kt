@@ -1,5 +1,6 @@
 package org.ytm.app
 
+import org.ytm.app.core.aiMessage
 import android.app.Application
 import android.content.ComponentName
 import androidx.lifecycle.AndroidViewModel
@@ -7,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.*
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.media3.session.SessionResult
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.ytm.app.core.*
@@ -15,8 +17,15 @@ import org.ytm.app.core.covers
 import uniffi.ytm_ffi.JamAction
 import org.ytm.app.playback.PlaybackService
 import org.ytm.app.playback.asMediaItem
+import org.ytm.app.playback.SteeredQueue
 import org.ytm.app.playback.toTrack
 import uniffi.ytm_ffi.SearchScope
+import uniffi.ytm_ffi.AiMixResult
+import uniffi.ytm_ffi.JamContribution
+import uniffi.ytm_ffi.aiJamText
+import uniffi.ytm_ffi.AiExplanation
+import uniffi.ytm_ffi.AiStatus
+import uniffi.ytm_ffi.DuplicatePolicy
 import uniffi.ytm_ffi.Track
 import uniffi.ytm_ffi.Lyrics
 import uniffi.ytm_ffi.LyricsExtras
@@ -249,6 +258,141 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         }
     }
 
+    private val steeringState = MutableStateFlow(false)
+    val steering = steeringState.asStateFlow()
+    private var playlistRecommendations: Job? = null
+
+    fun steerRadio(request: String) {
+        if (steeringState.value || !settings.current.aiSteer || jam.value.code != null) return
+        steeringState.value = true
+        command { p ->
+            val seed = p.currentMediaItem?.mediaId?.substringBefore('/') ?: return@command
+            val snapshot = SteeredQueue.snapshot(p)
+            val excluded = List(p.mediaItemCount) { p.getMediaItemAt(it).mediaId.substringBefore('/') }.distinct()
+            val client = music.client()
+            val candidates = eligibleAiSongs(client.aiRadioCandidates(listOf(seed), excluded))
+            if (snapshot != SteeredQueue.snapshot(p) || jam.value.code != null || !settings.current.aiSteer) {
+                messages.emit("The queue changed. Try steering again.")
+                return@command
+            }
+            when (val result = client.aiSteer(candidates, request, 15u)) {
+                is AiMixResult.Failed -> messages.emit(result.status.aiMessage())
+                is AiMixResult.Songs -> {
+                    val picks = eligibleAiSongs(result.tracks)
+                    if (picks.isEmpty()) {
+                        messages.emit("No radio songs matched that request.")
+                        return@command
+                    }
+                    val pending = p.sendCustomCommand(SteeredQueue.command,
+                        SteeredQueue.request(snapshot, picks.map { it.asMediaItem() }))
+                    val applied = withContext(Dispatchers.IO) { pending.get(5, java.util.concurrent.TimeUnit.SECONDS) }
+                    messages.emit(if (applied.resultCode != SessionResult.RESULT_SUCCESS) "The queue changed. Try steering again."
+                        else {
+                            val count = applied.extras.getInt("count")
+                            if (count == 0) "No new radio songs were added." else "Added $count songs to play next."
+                        })
+                }
+            }
+        }.invokeOnCompletion { steeringState.value = false }
+    }
+
+    fun addSimilarToPlaylist(id: String) {
+        if (!settings.current.aiSteer || playlistRecommendations?.isActive == true) return
+        playlistRecommendations = viewModelScope.launch {
+            messages.emit("Finding similar songs…")
+            val revision = music.accountRevision.value
+            when (val result = load {
+                val client = music.client()
+                val playlist = playlistTracks(id)
+                val existing = eligibleAiSongs(playlist)
+                if (existing.isEmpty()) return@load "This playlist has no eligible songs to start from."
+                val seeds = listOf(existing.first(), existing[existing.size / 2], existing.last()).map { it.id }.distinct()
+                val candidates = eligibleAiSongs(client.aiRadioCandidates(seeds, playlist.map { it.id }.distinct()))
+                if (!settings.current.aiSteer || revision != music.accountRevision.value) return@load "The account or AI setting changed. Try again."
+                when (val suggestions = client.aiSteer(candidates, "Choose songs similar to the radio seeds, with a variety of artists.", 10u)) {
+                    is AiMixResult.Failed -> suggestions.status.aiMessage()
+                    is AiMixResult.Songs -> {
+                        val picks = eligibleAiSongs(suggestions.tracks)
+                        if (picks.isEmpty()) return@load "No similar songs were found."
+                        if (!settings.current.aiSteer || revision != music.accountRevision.value) return@load "The account or AI setting changed. Try again."
+                        client.addToPlaylist(id, picks, DuplicatePolicy.SKIP)
+                        music.playlistsChanged()
+                        "Playlist updated with similar songs."
+                    }
+                }
+            }) {
+                is LoadState.Ready -> messages.emit(result.value)
+                is LoadState.Failed -> messages.emit(result.message)
+                LoadState.Loading -> Unit
+            }
+        }
+    }
+
+    private val blendingState = MutableStateFlow(false)
+    /** A Jam blend is being picked. */
+    val blending = blendingState.asStateFlow()
+
+    /**
+     * The host asks for the room's next songs: real radio candidates, balanced by what each
+     * member added. Member names stay here; contributions are grouped locally and sent under
+     * anonymous labels. Members may join or leave during the request, so the snapshot taken
+     * now is what is ranked, and only the original room can receive the result.
+     */
+    fun blendJam() {
+        val room = jam.value
+        if (!room.host || room.code == null || blendingState.value || !settings.current.aiJam) return
+        fun stillHosting() = jam.value.let { it.host && it.code == room.code && it.logId == room.logId }
+        val playing = state.value
+        val current = playing.current?.mediaId?.substringBefore('/') ?: return
+        val upcoming = playing.queue.drop(playing.index + 1)
+        val excluded = playing.queue.map { it.mediaId.substringBefore('/') }.distinct()
+        val seeds = (listOf(current) + upcoming.map { it.mediaId.substringBefore('/') }).distinct().take(3)
+        val byMember = LinkedHashMap<String, MutableList<String>>()
+        upcoming.forEach { item ->
+            val id = item.mediaId.substringBefore('/')
+            val who = JamControls.addedBy(id) ?: return@forEach
+            byMember.getOrPut(who) { mutableListOf() }
+                .add("${item.mediaMetadata.title} - ${item.mediaMetadata.artist}")
+        }
+        val contributions = byMember.values.take(8).mapIndexed { index, songs ->
+            JamContribution("member ${index + 1}", songs.take(10))
+        }
+        blendingState.value = true
+        viewModelScope.launch {
+            try {
+                val client = music.client()
+                val candidates = eligibleAiSongs(client.aiRadioCandidates(seeds, excluded))
+                if (!stillHosting()) return@launch
+                val result = client.aiJamBlend(candidates, contributions, 10u)
+                if (!stillHosting()) return@launch
+                when (result) {
+                    is AiMixResult.Failed -> messages.emit(result.status.aiMessage())
+                    is AiMixResult.Songs -> {
+                        val picks = eligibleAiSongs(result.tracks).filter { it.id !in excluded }
+                        if (picks.isEmpty()) { messages.emit(aiJamText("empty")); return@launch }
+                        val player = connected.await()
+                        if (!stillHosting()) return@launch
+                        val wasEmpty = player.mediaItemCount == 0
+                        player.addMediaItems(picks.map { it.asMediaItem() })
+                        if (wasEmpty) { player.prepare(); player.play() }
+                        messages.emit(aiJamText("added"))
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messages.emit(e.readableMessage())
+            } finally {
+                blendingState.value = false
+            }
+        }
+    }
+
+    private fun eligibleAiSongs(songs: List<Track>): List<Track> {
+        val prefs = settings.current
+        return songs.filterNot { (prefs.hideExplicit && it.explicit) || prefs.snoozed.covers(it) }
+    }
+
     override fun download(tracks: List<Track>, playlist: String?) {
         viewModelScope.launch {
             // A long playlist takes a moment to read to its end: say so, rather than seem to do nothing.
@@ -334,6 +478,11 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     }
 
     fun lyricsTranslate(on: Boolean) = viewModelScope.launch { settings.lyricsTranslate(on) }
+    suspend fun explainLyrics(id: String, song: String, lines: List<String>, line: Int?): AiExplanation {
+        if (!settings.current.aiLyrics) return AiExplanation.Failed(AiStatus.NoKey)
+        return music.client().aiExplainLyrics(id, song, lines, line?.toUInt())
+    }
+
     fun lyricsRomanize(on: Boolean) = viewModelScope.launch { settings.lyricsRomanize(on) }
 
     fun toggle() = command { p ->

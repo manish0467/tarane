@@ -34,16 +34,17 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.ytm.app.core.LocalGlass
 import org.ytm.app.core.Shapes
+import uniffi.ytm_ffi.aiLyricsText
 
 /** A word held in the lyrics, and the line it's from. */
-internal data class HeldWord(val word: LyricWord, val line: String)
+internal data class HeldWord(val word: LyricWord, val line: String, val index: Int)
 
 /**
  * The small box with a held word's meaning. Tapping outside it (or Back) closes it; the lyrics
  * keep the song paused while it's open and play it again when it closes.
  */
 @Composable
-internal fun WordMeaningBox(held: HeldWord, shareLine: () -> Unit, close: () -> Unit) {
+internal fun WordMeaningBox(held: HeldWord, shareLine: () -> Unit, explainLine: (() -> Unit)?, close: () -> Unit) {
     val glass = LocalGlass.current
     var result by remember(held) { mutableStateOf<WordLookupResult?>(null) }
     LaunchedEffect(held) { result = WordLookup.lookUp(held.word) }
@@ -73,6 +74,9 @@ internal fun WordMeaningBox(held: HeldWord, shareLine: () -> Unit, close: () -> 
                 WordLookupResult.NotFound -> Note("No meaning found for “${held.word.text}”.")
                 WordLookupResult.Offline -> Note("You're offline. Meanings need a connection.")
                 WordLookupResult.Failed -> Note("Couldn't reach the dictionary. Try again in a moment.")
+            }
+            if (explainLine != null) {
+                TextButton(onClick = explainLine) { Text(aiLyricsText("line")) }
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Wiktionary, via Free Dictionary API", style = MaterialTheme.typography.labelSmall,

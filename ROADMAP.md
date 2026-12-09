@@ -39,8 +39,9 @@ before the "drop Recognize" commit).
 
 ## AI features (with the listener's own keys)
 
-Planned in December 2026. Nothing is built yet. The design follows MovieBox's AI, which has been
-tested on a phone, rewritten in the Rust core.
+Planned in December 2026. The first milestone adds provider settings and Make a Mix.
+The second milestone adds Steer the Radio and Add 10 like these. The third adds cached explanations for a lyric line or song. The design follows MovieBox's AI,
+rewritten in the Rust core.
 
 **Decisions.**
 
@@ -104,7 +105,7 @@ crates/ytm-ffi/src/ai.rs   the exported calls and an AiError Kotlin can show (no
 | # | Stage | What the listener gets | AI use |
 |---|---|---|---|
 | 0 | Foundation | Settings › AI: Gemini, Groq and OpenRouter keys, a Test button each, a switch per feature; the `PRIVACY.md` entries | none |
-| 1 | Make a mix | A prompt on Home and ✨ in Search ("rainy evening Hindi indie, nothing sad") gives 25 matched songs, played as a queue; Save to YouTube Music when signed in (`create_playlist_with`), otherwise "Sign in to save" | 1 call per mix |
+| 1 | Make a mix | A prompt on Home ("rainy evening Hindi indie, nothing sad") gives 25 matched songs, played as a queue; Save to YouTube Music when signed in (`create_playlist_with`), otherwise "Sign in to save" | 1 call per mix |
 | 2 | Steer the radio | A chip in the queue ("more upbeat", "only Punjabi", "no remixes"): the AI picks 15 of 50 real radio songs by ID. Also "Add 10 like these" on a playlist | about 1 per 15 songs |
 | 3 | Lyrics | Hold a line for "Explain this line", beside the word meaning box; "What is this song about?". Good for Hindi and Urdu poetry, idioms and slang; answers in the app's language, cached per song and line | 1, cached |
 | 4 | Search in plain words | ✨ in Search ("that slow Arijit rain song from 2019"): 5 matched songs, each with a reason. Typed lyrics keep the current lyric search | 1 |
@@ -118,6 +119,24 @@ crates/ytm-ffi/src/ai.rs   the exported calls and an AiError Kotlin can show (no
 
 Stages 1–5 are the main part. Each later stage is small once stage 0 exists.
 
-**Quota.** A free Gemini key allows about 20 requests a day for each model, so about 60–80
-across the Flash models; Groq and OpenRouter take over after that. Check Groq's current limits
-for chat and Whisper before showing numbers in the app.
+**Where things stand (December 2026).** All eight later stages are implemented on their own
+local branches, each with the AI contract (providers in the Rust core, keys from the secret
+store, one request per action, validated songs, bounded fallback, localized text) and
+automated tests. Nothing has been merged, pushed or installed.
+
+- Implemented and covered by automated tests: Search in plain words, Sing to search (WAV +
+  Groq request and silence handling), Replay writing and playlist ideas (aggregate-only
+  consent, caching), Jam blend (anonymous contributions, ID validation), About this song
+  (evidence gating), Ask Tarane (help file and action allowlist), AI DJ (intro binding and
+  ducking state), Android Auto (Make a Mix with no listening history, ordinary search
+  otherwise).
+- Awaiting device verification: real-provider answers for every new feature; recording and
+  permission flows for Sing to search; Android Auto voice in a car; AI DJ speech, ducking
+  and restore during calls, sleep timer and crossfade; Jam blend on two phones.
+- Still unverified from earlier stages: successful generation with a listener's real keys.
+  The Gemini, Groq and OpenRouter model-discovery and fallback fixes are kept.
+
+**Quota.** Gemini's limits vary by project, tier and model. Use the provider's response
+and active limits instead of quoting a daily allowance. Groq and OpenRouter can take over
+when their keys are configured. Check Groq's current transcription limits before shipping
+Sing to Search.

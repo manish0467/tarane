@@ -6,7 +6,7 @@
 pub const MATCH: f32 = 0.6;
 
 /// Words without case, accents' neighbours or punctuation: "Tonight's" and "tonights" match.
-fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     text.to_lowercase()
         .replace(['\u{2019}', '\u{2018}', '\''], "")
         .split(|c: char| !c.is_alphanumeric())

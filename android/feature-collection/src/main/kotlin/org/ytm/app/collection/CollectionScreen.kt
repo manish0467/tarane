@@ -415,6 +415,7 @@ fun CollectionScreen(
     kind: CollectionKind,
     id: String,
     onTarget: (Target) -> Unit,
+    addSimilar: ((String) -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val model = viewModel(key = "${kind.name}:$id") { CollectionViewModel(music, kind, id) }
@@ -477,6 +478,8 @@ fun CollectionScreen(
                         }
                         else ReleaseHeader(loaded, kind, page, tint, playlist, hasMore = state.hasMore,
                             save = model::save,
+                            addSimilar = addSimilar?.takeIf { kind == CollectionKind.PLAYLIST && loaded.editable }
+                                ?.let { action -> { action(id) } },
                             edit = EditOrder(state.editing, state.preparing, model::startEditing, model::finishEditing, model::sort),
                         ) { share(context, loaded.title, Links.of(shareTarget)) }
                     }
@@ -574,6 +577,7 @@ private fun ReleaseHeader(
     playlist: String?,
     hasMore: Boolean,
     save: (Boolean) -> Unit,
+    addSimilar: (() -> Unit)?,
     edit: EditOrder,
     shareIt: () -> Unit,
 ) {
@@ -630,6 +634,10 @@ private fun ReleaseHeader(
                             }
                             DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Filled.Share, null) },
                                 onClick = { more = false; shareIt() })
+                            if (addSimilar != null && playable.isNotEmpty()) {
+                                DropdownMenuItem(text = { Text("Add 10 like these") }, enabled = !edit.preparing,
+                                    onClick = { more = false; addSimilar() })
+                            }
                             if (details.editable && (details.tracks.size > 1 || hasMore)) {
                                 DropdownMenuItem(text = { Text(if (edit.preparing) "Loading the playlist…" else "Edit order") },
                                     leadingIcon = { Icon(Icons.Filled.SwapVert, null) }, enabled = !edit.preparing,

@@ -73,6 +73,20 @@ data class PlaybackPreferences(
     val signInOffered: Boolean = false,
     /** Hosting a Jam: the music stops for everyone while anyone in it is on a call. Off, it plays on. */
     val jamPausesForCalls: Boolean = false,
+    val aiMix: Boolean = false,
+    val aiSteer: Boolean = false,
+    val aiLyrics: Boolean = false,
+    val aiSearch: Boolean = false,
+    val aiSing: Boolean = false,
+    /** The first-use notice for Sing to search was read. */
+    val aiSingNotice: Boolean = false,
+    val aiReplay: Boolean = false,
+    val aiPlaylist: Boolean = false,
+    val aiJam: Boolean = false,
+    val aiAbout: Boolean = false,
+    val aiHelp: Boolean = false,
+    val aiDj: Boolean = false,
+    val djVoice: String = "",
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -117,6 +131,19 @@ private val crossfade = intPreferencesKey("crossfade_seconds")
 private val snoozed = stringSetPreferencesKey("snoozed")
 private val signInOffered = booleanPreferencesKey("sign_in_offered")
 private val jamPausesForCalls = booleanPreferencesKey("jam_pauses_for_calls")
+private val aiMix = booleanPreferencesKey("ai_mix")
+private val aiSteer = booleanPreferencesKey("ai_steer")
+private val aiLyrics = booleanPreferencesKey("ai_lyrics")
+private val aiSearch = booleanPreferencesKey("ai_search")
+private val aiSing = booleanPreferencesKey("ai_sing")
+private val aiSingNotice = booleanPreferencesKey("ai_sing_notice")
+private val aiReplay = booleanPreferencesKey("ai_replay")
+private val aiPlaylist = booleanPreferencesKey("ai_playlist")
+private val aiJam = booleanPreferencesKey("ai_jam")
+private val aiAbout = booleanPreferencesKey("ai_about")
+private val aiHelp = booleanPreferencesKey("ai_help")
+private val aiDj = booleanPreferencesKey("ai_dj")
+private val djVoiceName = stringPreferencesKey("dj_voice")
 
 /** The crossfade lengths offered, in seconds; 0 is off. */
 val CROSSFADE_CHOICES = listOf(0, 3, 6, 9, 12)
@@ -171,6 +198,19 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             snoozed = prefs[snoozed].orEmpty().mapNotNull(Snooze::decode).sortedBy { it.until },
             signInOffered = prefs[signInOffered] ?: false,
             jamPausesForCalls = prefs[jamPausesForCalls] ?: false,
+            aiMix = prefs[aiMix] ?: false,
+            aiSteer = prefs[aiSteer] ?: false,
+            aiLyrics = prefs[aiLyrics] ?: false,
+            aiSearch = prefs[aiSearch] ?: false,
+            aiSing = prefs[aiSing] ?: false,
+            aiSingNotice = prefs[aiSingNotice] ?: false,
+            aiReplay = prefs[aiReplay] ?: false,
+            aiPlaylist = prefs[aiPlaylist] ?: false,
+            aiJam = prefs[aiJam] ?: false,
+            aiAbout = prefs[aiAbout] ?: false,
+            aiHelp = prefs[aiHelp] ?: false,
+            aiDj = prefs[aiDj] ?: false,
+            djVoice = prefs[djVoiceName].orEmpty(),
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -216,6 +256,19 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun crossfade(seconds: Int) { store.edit { it[crossfade] = seconds } }
     suspend fun signInOffered() { store.edit { it[signInOffered] = true } }
     suspend fun jamPausesForCalls(enabled: Boolean) { store.edit { it[jamPausesForCalls] = enabled } }
+    suspend fun aiMix(enabled: Boolean) { store.edit { it[aiMix] = enabled } }
+    suspend fun aiSteer(enabled: Boolean) { store.edit { it[aiSteer] = enabled } }
+    suspend fun aiLyrics(enabled: Boolean) { store.edit { it[aiLyrics] = enabled } }
+    suspend fun aiSearch(enabled: Boolean) { store.edit { it[aiSearch] = enabled } }
+    suspend fun aiSing(enabled: Boolean) { store.edit { it[aiSing] = enabled } }
+    suspend fun aiSingNoticeSeen() { store.edit { it[aiSingNotice] = true } }
+    suspend fun aiReplay(enabled: Boolean) { store.edit { it[aiReplay] = enabled } }
+    suspend fun aiPlaylist(enabled: Boolean) { store.edit { it[aiPlaylist] = enabled } }
+    suspend fun aiJam(enabled: Boolean) { store.edit { it[aiJam] = enabled } }
+    suspend fun aiAbout(enabled: Boolean) { store.edit { it[aiAbout] = enabled } }
+    suspend fun aiHelp(enabled: Boolean) { store.edit { it[aiHelp] = enabled } }
+    suspend fun aiDj(enabled: Boolean) { store.edit { it[aiDj] = enabled } }
+    suspend fun djVoice(name: String) { store.edit { it[djVoiceName] = name } }
 
     /** Snoozes [snooze] (a song or an artist), replacing an earlier snooze of it; ended ones are cleared. */
     suspend fun snooze(snooze: Snooze) = editSnoozes { list -> list.filterNot { it.kind == snooze.kind && it.id == snooze.id } + snooze }

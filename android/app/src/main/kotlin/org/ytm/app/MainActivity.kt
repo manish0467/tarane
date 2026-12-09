@@ -59,6 +59,8 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import org.ytm.app.core.LocalChromePadding
 import org.ytm.app.core.LocalOpenTarget
+import org.ytm.app.core.LocalAboutSong
+import uniffi.ytm_ffi.Track
 import org.ytm.app.core.LocalHazeState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
@@ -206,6 +208,7 @@ private fun App(
     LifecycleEventEffect(Lifecycle.Event.ON_START) { org.ytm.app.update.Updater.checkIfDue(appContext) }
     org.ytm.app.update.UpdateDialog()
     val nav = rememberNavController()
+    var aboutSong by remember { mutableStateOf<Track?>(null) }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     // The tab whose stack the page on screen belongs to: the last tab root under it, so a
@@ -267,6 +270,10 @@ private fun App(
     CompositionLocalProvider(
         LocalSongActions provides model,
         LocalOpenTarget provides ::target,
+        LocalAboutSong provides if (preferences?.aiAbout == true) ({ track: Track ->
+            aboutSong = track
+            nav.navigate("about-song")
+        }) else null,
         LocalHideExplicit provides (preferences?.hideExplicit == true),
         LocalTapToToggle provides (preferences?.tapToToggle == true),
         LocalDownloadedSongs provides downloaded,
@@ -336,10 +343,17 @@ private fun App(
                                         AccountButton(music) { nav.navigate("settings") }
                                     }
                                 },
-                                topCard = { SignInOffer(music) })
+                                topCard = {
+                                    SignInOffer(music)
+                                    if (preferences?.aiMix == true) AiMixEntry { nav.navigate("ai-mix") }
+                                })
                         }
                         composable(Tab.SEARCH.route) {
-                            SearchScreen(music, ::target) { destination ->
+                            SearchScreen(music, ::target, aiSearchAction = {
+                                if (preferences?.aiSearch == true) AiSearchEntry(compact = true) { nav.navigate("ai-search") }
+                            }, singAction = {
+                                if (preferences?.aiSing == true) SingSearchEntry(compact = true) { nav.navigate("sing-search") }
+                            }) { destination ->
                                 nav.navigate(when (destination) {
                                     BrowseDestination.Charts -> "browse/charts"
                                     BrowseDestination.NewReleases -> "browse/new"
@@ -347,6 +361,37 @@ private fun App(
                                     is BrowseDestination.Curated -> "browse/curated/${destination.id}"
                                 })
                             }
+                        }
+                        composable("ai-mix") {
+                            AiMixScreen(music, model, close = { nav.popBackStack() }, signIn = { nav.navigate("settings") })
+                        }
+                        composable("ai-search") {
+                            AiSearchScreen(music, model, close = { nav.popBackStack() })
+                        }
+                        composable("sing-search") {
+                            SingSearchScreen(music, model, close = { nav.popBackStack() })
+                        }
+                        composable("about-song") {
+                            aboutSong?.let { AboutSongScreen(music, it, close = { nav.popBackStack() }) }
+                        }
+                        composable("ask") {
+                            // Only the destinations the app really has, checked again here.
+                            fun openHelpDestination(id: String) {
+                                when (id) {
+                                    "home" -> nav.navigate(Tab.HOME.route)
+                                    "search" -> nav.navigate(Tab.SEARCH.route)
+                                    "library", "saved-sessions" -> nav.navigate(Tab.LIBRARY.route)
+                                    "downloads" -> nav.navigate(Tab.DOWNLOADS.route)
+                                    "settings", "account" -> nav.navigate("settings")
+                                    "replay" -> nav.navigate("replay")
+                                    "history" -> nav.navigate("history")
+                                    "jam" -> model.showJam()
+                                    "smart-offline" -> nav.navigate("smart-offline")
+                                    "on-phone" -> nav.navigate("on-phone")
+                                    "offline-playlist" -> nav.navigate("offline-playlist")
+                                }
+                            }
+                            AskTaraneScreen(music, open = ::openHelpDestination, close = { nav.popBackStack() })
                         }
                         composable("tracks/{list}", arguments = listOf(navArgument("list") { type = NavType.StringType })) { entry ->
                             val list = TrackList.valueOf(requireNotNull(entry.arguments?.getString("list")))
@@ -377,7 +422,7 @@ private fun App(
                             }
                         }
                         composable("spotify-transfer") { Inset { SpotifyTransferScreen(music) { nav.popBackStack() } } }
-                        composable("settings") { Inset { SettingsScreen(music) { nav.popBackStack() } } }
+                        composable("settings") { Inset { SettingsScreen(music, { nav.popBackStack() }, openHelp = { nav.navigate("ask") }) } }
                         composable(
                             route = "collection/{kind}/{id}",
                             arguments = listOf(
@@ -387,7 +432,9 @@ private fun App(
                         ) { detail ->
                             val kind = CollectionKind.valueOf(requireNotNull(detail.arguments?.getString("kind")))
                             val id = requireNotNull(detail.arguments?.getString("id"))
-                            CollectionScreen(music, kind, id, ::target) { nav.popBackStack() }
+                            CollectionScreen(music, kind, id, ::target,
+                                addSimilar = (model::addSimilarToPlaylist).takeIf { preferences?.aiSteer == true && online },
+                            ) { nav.popBackStack() }
                         }
                     }
                 }

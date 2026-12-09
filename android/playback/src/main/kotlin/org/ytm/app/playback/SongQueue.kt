@@ -348,6 +348,21 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
         }
     }
 
+    /** Compare and insert on the playback thread in one operation. */
+    fun insertSteered(args: Bundle): Int {
+        if (!music.settings.current.aiSteer || JamControls.status.value.code != null
+            || engine.currentMediaItem == null || !SteeredQueue.matches(engine, args)) return -1
+        val seen = items().map { it.videoId }.toMutableSet()
+        val songs = SteeredQueue.songs(args).filter { !left(it) && seen.add(it.videoId) }
+        if (songs.isNotEmpty()) {
+            val waiting = engine.playWhenReady && engine.playbackState == Player.STATE_ENDED
+            val next = engine.currentMediaItemIndex + 1
+            engine.addMediaItems(next, songs)
+            if (waiting) engine.seekToDefaultPosition(next)
+        }
+        return songs.size
+    }
+
     private fun append(songs: List<MediaItem>) {
         if (songs.isEmpty()) return
         val at = engine.mediaItemCount

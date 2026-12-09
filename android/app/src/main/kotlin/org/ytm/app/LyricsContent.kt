@@ -2,6 +2,7 @@ package org.ytm.app
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +21,7 @@ import org.ytm.app.core.share
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.TransformOrigin
@@ -38,6 +40,9 @@ import org.ytm.app.core.LoadingRow
 import org.ytm.app.core.MessageRow
 import uniffi.ytm_ffi.Lyrics
 import uniffi.ytm_ffi.LyricsExtras
+import uniffi.ytm_ffi.AiExplanation
+import uniffi.ytm_ffi.aiLyricsText
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
@@ -55,6 +60,7 @@ internal class LyricsAddOns(
     val extras: Pair<String, LoadState<LyricsExtras?>>?,
     val setTranslate: (Boolean) -> Unit,
     val setRomanize: (Boolean) -> Unit,
+    val explain: (suspend (String, String, List<String>, Int?) -> AiExplanation)?,
 )
 
 @Composable
@@ -62,7 +68,8 @@ internal fun rememberLyricsAddOns(model: PlayerModel): LyricsAddOns {
     val preferences by model.settings.values.collectAsStateWithLifecycle()
     val extras by model.lyricsExtras.collectAsStateWithLifecycle()
     return LyricsAddOns(preferences?.lyricsTranslate == true, preferences?.lyricsRomanize == true, extras,
-        { model.lyricsTranslate(it) }, { model.lyricsRomanize(it) })
+        { model.lyricsTranslate(it) }, { model.lyricsRomanize(it) },
+        (model::explainLyrics).takeIf { preferences?.aiLyrics == true })
 }
 
 /** The lines the lyrics show, one string each and in order: the timed lines, else the plain text's. */
@@ -184,20 +191,33 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
     val layouts = remember(lyrics) { HashMap<Int, androidx.compose.ui.text.TextLayoutResult>() }
     // A held word's meaning box: the song pauses while it's open, and plays again when it closes.
     var held by remember(lyrics) { androidx.compose.runtime.mutableStateOf<HeldWord?>(null) }
+    var question by remember(lyrics) { androidx.compose.runtime.mutableStateOf<LyricQuestion?>(null) }
+    val explain = addOns?.explain
+    val showOverview = explain != null && texts.any(String::isNotBlank)
     var resumeOnClose by remember { androidx.compose.runtime.mutableStateOf(false) }
     val nowPlaying by androidx.compose.runtime.rememberUpdatedState(playing)
     fun shareLine(text: String) = share(context, song.ifBlank { "Lyrics" }, "“$text”" + if (song.isNotBlank()) " — $song" else "")
-    fun hold(word: LyricWord, line: String) {
+    fun hold(word: LyricWord, line: String, index: Int) {
         if (held == null) resumeOnClose = nowPlaying
         if (nowPlaying) togglePlay()
-        held = HeldWord(word, line)
+        held = HeldWord(word, line, index)
     }
     fun closeMeaning() {
         held = null
         if (resumeOnClose && !nowPlaying) togglePlay()
         resumeOnClose = false
     }
-    held?.let { shown -> WordMeaningBox(shown, shareLine = { shareLine(shown.line) }, close = ::closeMeaning) }
+    held?.let { shown ->
+        WordMeaningBox(shown, shareLine = { shareLine(shown.line) }, explainLine = explain?.let {
+            { closeMeaning(); question = LyricQuestion(shown.index) }
+        }, close = ::closeMeaning)
+    }
+    if (explain != null) question?.let { selected ->
+        key(selected) {
+            AiLyricDialog(selected, request = { explain(videoId, song, texts, selected.line) }) { question = null }
+        }
+    }
+    LaunchedEffect(explain != null) { if (explain == null) question = null }
     val linePad = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
     // Between the player's position updates (a few a second), time runs on by the frame, so a
     // word fills smoothly; each update sets it right again.
@@ -213,11 +233,11 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
         it >= 0 && lines[it].endMs?.let { end -> position < end.toLong() } != false
     }
     // The sung line is held a little above the middle, with what's next in view (BitChord's LyricFocus).
-    LaunchedEffect(active) {
+    LaunchedEffect(active, showOverview) {
         if (active != null) {
             val above = (list.layoutInfo.viewportSize.height * 0.38f).toInt()
-            // Lines come after the source label, and the plain text when there is some.
-            val first = 1 + if (lyrics.plainText != null) 1 else 0
+            // Count the header rows before the timed lyrics.
+            val first = 1 + (if (lyrics.plainText != null) 1 else 0) + (if (showOverview) 1 else 0)
             list.animateScrollToItem(active + first, -above)
         }
     }
@@ -232,15 +252,25 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
                 if (addOns != null) LyricsSwitches(lyrics, texts, addOns, videoId)
             }
         }
+        if (showOverview) stickyHeader(key = "ai-song-overview") {
+            Row(Modifier.fillMaxWidth().background(glass.page)) {
+                TextButton(onClick = { question = LyricQuestion(null) }) { Text(aiLyricsText("song")) }
+            }
+        }
         lyrics.plainText?.let { words ->
             // Untimed lyrics are one block, or a line at a time with their translations under them.
-            if (extras == null) item { Text(words, style = MaterialTheme.typography.titleLarge.copy(lineHeight = 32.sp), color = glass.ink) }
+            if (extras == null && explain == null) item { Text(words, style = MaterialTheme.typography.titleLarge.copy(lineHeight = 32.sp), color = glass.ink) }
             else item {
                 Column {
                     texts.forEachIndexed { i, text ->
                         Text(text, style = MaterialTheme.typography.titleLarge.copy(lineHeight = 32.sp), color = glass.ink,
-                            modifier = Modifier.padding(top = if (i == 0 || text.isBlank()) 0.dp else 10.dp))
-                        ExtraLines(extras.getOrNull(i), 1f)
+                            modifier = Modifier.fillMaxWidth()
+                                .then(if (explain != null && text.isNotBlank()) Modifier
+                                    .pointerInput(text, i) { detectTapGestures(onLongPress = { question = LyricQuestion(i) }) }
+                                    .semantics { onLongClick(label = aiLyricsText("line")) { question = LyricQuestion(i); true } }
+                                else Modifier)
+                                .padding(top = if (i == 0 || text.isBlank()) 0.dp else 10.dp))
+                        ExtraLines(extras?.getOrNull(i), 1f)
                     }
                 }
             }
@@ -261,7 +291,7 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
                     .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0.5f) }
                     .then(if (soft) Modifier.blur((distance.coerceAtMost(3) * 0.6f).dp) else Modifier)
                     // Tap to jump there; hold a word for its meaning (between words, to share the line).
-                    .pointerInput(entry.text) {
+                    .pointerInput(entry.text, i, explain != null) {
                         detectTapGestures(
                             onTap = { seek(entry.startMs.toLong()) },
                             onLongPress = { at ->
@@ -274,11 +304,20 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
                                     else lyricWordAt(entry.text, it.getOffsetForPosition(inText))
                                 }
                                 // Off the words: a story card of the line, where the player offers one.
-                                if (word != null) hold(word, entry.text) else if (card != null) card(i) else shareLine(entry.text)
+                                when {
+                                    word != null -> hold(word, entry.text, i)
+                                    explain != null && layout != null && at.x <= layout.getLineRight(
+                                        layout.getLineForVerticalPosition(at.y - linePad)) + linePad -> question = LyricQuestion(i)
+                                    card != null -> card(i)
+                                    else -> shareLine(entry.text)
+                                }
                             },
                         )
                     }
-                    .semantics { onClick(label = "Play from this line") { seek(entry.startMs.toLong()); true } }
+                    .semantics {
+                        onClick(label = "Play from this line") { seek(entry.startMs.toLong()); true }
+                        if (explain != null) onLongClick(label = aiLyricsText("line")) { question = LyricQuestion(i); true }
+                    }
                     .padding(vertical = 12.dp)
             // The line on top, so a held word is found where it was before; its translation under it.
             Column(lineModifier) {
