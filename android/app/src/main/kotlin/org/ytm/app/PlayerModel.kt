@@ -336,11 +336,12 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
      * The host asks for the room's next songs: real radio candidates, balanced by what each
      * member added. Member names stay here; contributions are grouped locally and sent under
      * anonymous labels. Members may join or leave during the request, so the snapshot taken
-     * now is what is ranked, and the result is applied only if this phone is still the host.
+     * now is what is ranked, and only the original room can receive the result.
      */
     fun blendJam() {
         val room = jam.value
         if (!room.host || room.code == null || blendingState.value || !settings.current.aiJam) return
+        fun stillHosting() = jam.value.let { it.host && it.code == room.code && it.logId == room.logId }
         val playing = state.value
         val current = playing.current?.mediaId?.substringBefore('/') ?: return
         val upcoming = playing.queue.drop(playing.index + 1)
@@ -361,14 +362,19 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
             try {
                 val client = music.client()
                 val candidates = eligibleAiSongs(client.aiRadioCandidates(seeds, excluded))
-                if (!jam.value.host) { messages.emit(aiJamText("not-host")); return@launch }
-                when (val result = client.aiJamBlend(candidates, contributions, 10u)) {
+                if (!stillHosting()) return@launch
+                val result = client.aiJamBlend(candidates, contributions, 10u)
+                if (!stillHosting()) return@launch
+                when (result) {
                     is AiMixResult.Failed -> messages.emit(result.status.aiMessage())
                     is AiMixResult.Songs -> {
                         val picks = eligibleAiSongs(result.tracks).filter { it.id !in excluded }
                         if (picks.isEmpty()) { messages.emit(aiJamText("empty")); return@launch }
-                        if (!jam.value.host) { messages.emit(aiJamText("not-host")); return@launch }
-                        picks.forEach { enqueue(it, next = false) }
+                        val player = connected.await()
+                        if (!stillHosting()) return@launch
+                        val wasEmpty = player.mediaItemCount == 0
+                        player.addMediaItems(picks.map { it.asMediaItem() })
+                        if (wasEmpty) { player.prepare(); player.play() }
                         messages.emit(aiJamText("added"))
                     }
                 }

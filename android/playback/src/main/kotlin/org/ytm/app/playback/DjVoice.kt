@@ -1,7 +1,6 @@
 package org.ytm.app.playback
 
 import android.content.Context
-import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.media3.common.MediaItem
@@ -42,6 +41,7 @@ internal class DjVoice(
     private val pending = mutableSetOf<String>()
     private var generating = false
     private var exhausted = false
+    private var sequence = 0L
     private var speaking: String? = null
 
     init {
@@ -49,11 +49,15 @@ internal class DjVoice(
             ready = status == TextToSpeech.SUCCESS
             if (!ready) return@TextToSpeech
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) = DjControls.lower(true)
-                override fun onDone(utteranceId: String?) = finish(utteranceId)
+                override fun onStart(utteranceId: String?) {
+                    scope.launch {
+                        if (utteranceId != null && speaking == utteranceId) DjControls.lower(true)
+                    }
+                }
+                override fun onDone(utteranceId: String?) { scope.launch { finish(utteranceId) } }
                 @Deprecated("The old callback")
-                override fun onError(utteranceId: String?) = finish(utteranceId)
-                override fun onStop(utteranceId: String?, interrupted: Boolean) = finish(utteranceId)
+                override fun onError(utteranceId: String?) { scope.launch { finish(utteranceId) } }
+                override fun onStop(utteranceId: String?, interrupted: Boolean) { scope.launch { finish(utteranceId) } }
             })
             maybeSpeak()
         }
@@ -76,6 +80,7 @@ internal class DjVoice(
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        if (speaking != null) stopSpeaking()
         maybeSpeak()
         maybeGenerate()
     }
@@ -97,10 +102,11 @@ internal class DjVoice(
         if (engine.playbackState != Player.STATE_READY) return
         val id = engine.currentMediaItem?.videoId ?: return
         val text = intros.remove(id) ?: return
-        speaking = id
+        val utterance = (++sequence).toString()
+        speaking = utterance
         val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH,
-            Bundle().apply { putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, id) }, id)
-        if (result != TextToSpeech.SUCCESS) finish(id)
+            null, utterance)
+        if (result != TextToSpeech.SUCCESS) finish(utterance)
     }
 
     private fun maybeGenerate() {
@@ -137,11 +143,9 @@ internal class DjVoice(
     }
 
     private fun stopSpeaking() {
+        speaking = null
+        DjControls.lower(false)
         tts?.stop()
-        if (speaking != null) {
-            speaking = null
-            DjControls.lower(false)
-        }
     }
 
     fun release() {
