@@ -32,6 +32,8 @@ pub enum AiStatus {
     Limited { retry_after_seconds: Option<u64> },
     Refused,
     InvalidResponse,
+    NoModel,
+    Http { status: u16 },
 }
 
 impl From<ai::Error> for AiStatus {
@@ -48,6 +50,8 @@ impl From<ai::Error> for AiStatus {
                 retry_after_seconds,
             },
             ai::Error::Refused => Self::Refused,
+            ai::Error::NoModel => Self::NoModel,
+            ai::Error::Http { status } => Self::Http { status },
             ai::Error::InvalidResponse => Self::InvalidResponse,
         }
     }

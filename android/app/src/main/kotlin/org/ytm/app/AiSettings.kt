@@ -41,6 +41,8 @@ internal fun AiStatus.message(): String = when (this) {
     is AiStatus.Limited -> retryAfterSeconds?.let { "Rate limit reached. Try again in $it seconds." }
         ?: "Rate limit reached. Try again later."
     AiStatus.Refused -> "The AI provider declined this request."
+    AiStatus.NoModel -> "No supported model was found in this provider’s catalog."
+    is AiStatus.Http -> "The AI provider returned HTTP $status."
     AiStatus.InvalidResponse -> "The AI provider couldn't return a usable answer."
 }
 

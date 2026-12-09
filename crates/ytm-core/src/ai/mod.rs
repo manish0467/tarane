@@ -53,6 +53,8 @@ pub enum Error {
     Limited { retry_after_seconds: Option<u64> },
     Refused,
     InvalidResponse,
+    NoModel,
+    Http { status: u16 },
 }
 
 pub struct Client {
@@ -162,7 +164,10 @@ impl Client {
             }
         };
         let result = self.request(provider, &key, &model, prompt, schema).await;
-        if matches!(result, Err(Error::InvalidResponse)) {
+        if matches!(
+            result,
+            Err(Error::InvalidResponse | Error::Http { status: 404 | 410 })
+        ) {
             models.retain(|(stored, _)| *stored != provider);
         }
         result
@@ -170,6 +175,11 @@ impl Client {
 
     async fn discover(&self, provider: Provider, key: &str) -> Result<String, Error> {
         let request = self.http.get(format!("{}/models", provider.base()));
+        let request = if provider == Provider::Gemini {
+            request.query(&[("pageSize", "1000")])
+        } else {
+            request
+        };
         let value = response_json(
             provider
                 .authorize(request, key)
@@ -178,7 +188,7 @@ impl Client {
                 .map_err(network_error)?,
         )
         .await?;
-        choose_model(provider, &value).ok_or(Error::InvalidResponse)
+        choose_model(provider, &value).ok_or(Error::NoModel)
     }
 
     async fn request(
@@ -189,12 +199,12 @@ impl Client {
         prompt: &str,
         schema: Value,
     ) -> Result<Value, Error> {
-        let (url, body) = match provider {
+        let (url, mut body) = match provider {
             Provider::Gemini => (
                 format!("{}/{model}:generateContent", provider.base()),
                 json!({
                     "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "maxOutputTokens": 8192}
+                    "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema, "maxOutputTokens": 8192}
                 }),
             ),
             _ => {
@@ -210,8 +220,21 @@ impl Client {
                 (format!("{}/chat/completions", provider.base()), body)
             }
         };
-        let request = provider.authorize(self.http.post(url), key).json(&body);
-        let value = response_json(request.send().await.map_err(network_error)?).await?;
+        let send = |body: &Value| {
+            provider
+                .authorize(self.http.post(&url), key)
+                .json(body)
+                .send()
+        };
+        let mut response = send(&body).await.map_err(network_error)?;
+        if provider != Provider::Gemini && response.status().as_u16() == 400 {
+            // The schema is also in the prompt for chat models without JSON mode.
+            body.as_object_mut()
+                .expect("chat request object")
+                .remove("response_format");
+            response = send(&body).await.map_err(network_error)?;
+        }
+        let value = response_json(response).await?;
         if value.pointer("/promptFeedback/blockReason").is_some()
             || value
                 .pointer("/candidates/0/finishReason")
@@ -227,16 +250,32 @@ impl Client {
         {
             return Err(Error::Refused);
         }
-        let pointer = match provider {
-            Provider::Gemini => "/candidates/0/content/parts/0/text",
-            _ => "/choices/0/message/content",
-        };
-        let text = value
-            .pointer(pointer)
-            .and_then(Value::as_str)
-            .ok_or(Error::InvalidResponse)?;
-        serde_json::from_str(text).map_err(|_| Error::InvalidResponse)
+        parse_answer(provider, &value)
     }
+}
+
+fn parse_answer(provider: Provider, value: &Value) -> Result<Value, Error> {
+    let text = match provider {
+        Provider::Gemini => value
+            .pointer("/candidates/0/content/parts")
+            .and_then(Value::as_array)
+            .ok_or(Error::InvalidResponse)?
+            .iter()
+            .filter(|part| part["thought"] != true)
+            .filter_map(|part| part["text"].as_str())
+            .collect::<String>(),
+        _ => value
+            .pointer("/choices/0/message/content")
+            .and_then(Value::as_str)
+            .ok_or(Error::InvalidResponse)?
+            .to_owned(),
+    };
+    let text = text.trim();
+    let json = text
+        .strip_prefix("```json")
+        .and_then(|body| body.strip_suffix("```"))
+        .unwrap_or(text);
+    serde_json::from_str(json.trim()).map_err(|_| Error::InvalidResponse)
 }
 
 fn choose_model(provider: Provider, value: &Value) -> Option<String> {
@@ -304,13 +343,23 @@ async fn response_json(response: Response) -> Result<Value, Error> {
                 .and_then(|value| value.parse().ok()),
         }),
         500..=599 => Err(Error::Busy),
-        _ => Err(Error::InvalidResponse),
+        status => Err(Error::Http { status }),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_multipart_answer_after_thought() {
+        let response = json!({"candidates":[{"content":{"parts":[{"thought":true,"text":"summary"},
+            {"text":"{\"ok\":"},{"text":"true}"}]}}]});
+        assert_eq!(
+            parse_answer(Provider::Gemini, &response),
+            Ok(json!({"ok":true}))
+        );
+    }
 
     #[test]
     fn picks_stable_flash_versions_numerically() {
