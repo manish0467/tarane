@@ -21,7 +21,7 @@ crossbeam-channel = "0.5.17"
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
 env_logger = { version = "0.11.11", default-features = false, features = ["humantime"] }
 log = "0.4.34"
-reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "socks"] }
+reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "multipart", "socks"] }
 serde = { version = "1.0.229", features = ["derive"] }
 sha1 = "0.10.7"
 sha2 = "0.10.9"

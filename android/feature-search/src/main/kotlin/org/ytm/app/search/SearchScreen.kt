@@ -225,6 +225,7 @@ fun SearchScreen(
     onTarget: (Target) -> Unit,
     mixAction: (@Composable () -> Unit)? = null,
     aiSearchAction: (@Composable () -> Unit)? = null,
+    singAction: (@Composable () -> Unit)? = null,
     openBrowse: (BrowseDestination) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -267,6 +268,7 @@ fun SearchScreen(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     Row {
+                        singAction?.invoke()
                         aiSearchAction?.invoke()
                         mixAction?.invoke()
                         if (state.query.isNotEmpty()) IconButton(onClick = { model.edit(""); focus.requestFocus() }) {

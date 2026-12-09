@@ -274,6 +274,80 @@ pub fn ai_search_text(key: String) -> String {
     ytm_core::i18n::text(id).to_owned()
 }
 
+#[derive(uniffi::Record)]
+pub struct AiSingHit {
+    pub track: crate::Track,
+    /// The lyric line the words were found in, when the lyrics were checked.
+    pub line: Option<String>,
+}
+
+#[derive(uniffi::Enum)]
+pub enum AiSingResult {
+    Songs { transcript: String, hits: Vec<AiSingHit> },
+    /// Nothing was sung: silence, or no words came out.
+    NoSpeech,
+    Failed { status: AiStatus },
+}
+
+#[uniffi::export]
+impl YtmClient {
+    /// Transcribes a short clip of 16-bit mono PCM and looks the words up in song lyrics.
+    pub async fn ai_sing_search(
+        self: Arc<Self>,
+        pcm: Vec<u8>,
+        sample_rate: u32,
+    ) -> Result<AiSingResult, YtmError> {
+        run(async move {
+            if pcm.len() > 2_000_000 || !(8_000..=48_000).contains(&sample_rate) {
+                return Err(YtmError::InvalidArgument);
+            }
+            Ok(
+                match ai::sing::search(&self.ai, &self.api, &pcm, sample_rate, self.auth()).await {
+                    Ok(ai::sing::Answer::Songs { transcript, hits }) => AiSingResult::Songs {
+                        transcript,
+                        hits: hits
+                            .into_iter()
+                            .map(|hit| AiSingHit {
+                                track: hit.track.into(),
+                                line: hit.line,
+                            })
+                            .collect(),
+                    },
+                    Ok(ai::sing::Answer::NoSpeech) => AiSingResult::NoSpeech,
+                    Err(error) => AiSingResult::Failed {
+                        status: error.into(),
+                    },
+                },
+            )
+        })
+        .await
+    }
+}
+
+#[uniffi::export]
+pub fn ai_sing_text(key: String) -> String {
+    let id = match key.as_str() {
+        "title" => "ai-sing",
+        "notice" => "ai-sing-notice",
+        "notice-accept" => "ai-sing-notice-accept",
+        "hint" => "ai-sing-hint",
+        "record" => "ai-sing-record",
+        "recording" => "ai-sing-recording",
+        "stop" => "ai-sing-stop",
+        "retry" => "ai-sing-retry",
+        "cancel" => "ai-sing-cancel",
+        "no-speech" => "ai-sing-no-speech",
+        "permission" => "ai-sing-permission",
+        "needs-groq" => "ai-sing-needs-groq",
+        "found" => "ai-sing-found",
+        "heard" => "ai-sing-heard",
+        "setting" => "ai-sing-setting",
+        "disclosure" => "ai-sing-disclosure",
+        _ => return key,
+    };
+    ytm_core::i18n::text(id).to_owned()
+}
+
 #[derive(uniffi::Enum)]
 pub enum AiExplanation {
     Text { text: String },

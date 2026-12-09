@@ -24,6 +24,7 @@ import uniffi.ytm_ffi.AiProvider
 import uniffi.ytm_ffi.AiStatus
 import uniffi.ytm_ffi.aiLyricsText
 import uniffi.ytm_ffi.aiSearchText
+import uniffi.ytm_ffi.aiSingText
 
 internal val AiProvider.label: String
     get() = when (this) {
@@ -53,7 +54,7 @@ internal suspend fun MusicRepository.aiProviders(): Set<AiProvider> {
 }
 
 @Composable
-internal fun AiSettings(music: MusicRepository, mix: Boolean, steer: Boolean, lyrics: Boolean, search: Boolean) {
+internal fun AiSettings(music: MusicRepository, mix: Boolean, steer: Boolean, lyrics: Boolean, search: Boolean, sing: Boolean) {
     val scope = rememberCoroutineScope()
     var configured by remember { mutableStateOf(emptySet<AiProvider>()) }
     var editing by remember { mutableStateOf<AiProvider?>(null) }
@@ -78,6 +79,7 @@ internal fun AiSettings(music: MusicRepository, mix: Boolean, steer: Boolean, ly
                             music.settings.aiSteer(false)
                             music.settings.aiLyrics(false)
                             music.settings.aiSearch(false)
+                            music.settings.aiSing(false)
                         }
                     }
                     is LoadState.Failed -> message = result.message
@@ -109,6 +111,10 @@ internal fun AiSettings(music: MusicRepository, mix: Boolean, steer: Boolean, ly
         SettingSwitch(aiSearchText("setting"), search && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
             subtitle = aiSearchText("disclosure")) {
             scope.launch { music.settings.aiSearch(it) }
+        }
+        SettingSwitch(aiSingText("setting"), sing && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+            subtitle = aiSingText("disclosure")) {
+            scope.launch { music.settings.aiSing(it) }
         }
         message?.let { Text(it) }
     }

@@ -8,7 +8,9 @@ use crate::platform::SecretStore;
 pub mod lyrics;
 pub mod mix;
 pub mod search;
+pub mod sing;
 pub mod steer;
+pub mod whisper;
 
 /// Whether a proposed title and artist name the same song as a YouTube Music result. Words
 /// are compared the way lyric search compares them, so punctuation and case don't matter.
