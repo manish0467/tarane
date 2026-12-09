@@ -108,21 +108,13 @@ impl Client {
     }
 
     pub async fn test(&self, provider: Provider) -> Result<(), Error> {
-        let mut models = self.models.lock().await;
-        let key = self.key(provider)?;
-        let model = self.discover(provider, &key).await?;
-        // Some providers expose a public catalog, so verify the key with generation too.
-        self.request(
+        self.generate_with(
             provider,
-            &key,
-            &model,
             "Reply with an object with an ok field set to true.",
             json!({"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}),
         )
-        .await?;
-        models.retain(|(stored, _)| *stored != provider);
-        models.push((provider, model));
-        Ok(())
+        .await
+        .map(|_| ())
     }
 
     pub async fn generate_json(
@@ -155,30 +147,49 @@ impl Client {
     ) -> Result<Value, Error> {
         let mut models = self.models.lock().await;
         let key = self.key(provider)?;
-        let model = match models.iter().find(|(stored, _)| *stored == provider) {
-            Some((_, model)) => model.clone(),
-            None => {
-                let model = self.discover(provider, &key).await?;
-                models.push((provider, model.clone()));
-                model
+        let previous = models
+            .iter()
+            .find(|(stored, _)| *stored == provider)
+            .map(|(_, model)| model.clone());
+        let mut last = Error::NoModel;
+        if let Some(model) = &previous {
+            match self
+                .request(provider, &key, model, prompt, schema.clone())
+                .await
+            {
+                Err(error) if try_another_model(error) => last = error,
+                result => return result,
             }
-        };
-        let result = self.request(provider, &key, &model, prompt, schema).await;
-        if matches!(
-            result,
-            Err(Error::InvalidResponse | Error::Http { status: 404 | 410 })
-        ) {
             models.retain(|(stored, _)| *stored != provider);
         }
-        result
+        for model in self
+            .discover(provider, &key)
+            .await?
+            .into_iter()
+            .filter(|model| Some(model) != previous.as_ref())
+            .take(3)
+        {
+            match self
+                .request(provider, &key, &model, prompt, schema.clone())
+                .await
+            {
+                Ok(value) => {
+                    models.push((provider, model));
+                    return Ok(value);
+                }
+                Err(error) if try_another_model(error) => last = error,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(last)
     }
 
-    async fn discover(&self, provider: Provider, key: &str) -> Result<String, Error> {
+    async fn discover(&self, provider: Provider, key: &str) -> Result<Vec<String>, Error> {
         let request = self.http.get(format!("{}/models", provider.base()));
-        let request = if provider == Provider::Gemini {
-            request.query(&[("pageSize", "1000")])
-        } else {
-            request
+        let request = match provider {
+            Provider::Gemini => request.query(&[("pageSize", "1000")]),
+            Provider::OpenRouter => request.query(&[("zdr", "true")]),
+            Provider::Groq => request,
         };
         let value = response_json(
             provider
@@ -188,7 +199,7 @@ impl Client {
                 .map_err(network_error)?,
         )
         .await?;
-        choose_model(provider, &value).ok_or(Error::NoModel)
+        Ok(candidate_models(provider, &value))
     }
 
     async fn request(
@@ -214,6 +225,11 @@ impl Client {
                     "response_format": {"type":"json_object"}, "max_completion_tokens": 4096
                 });
                 if provider == Provider::OpenRouter {
+                    body["max_tokens"] = body
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("max_completion_tokens")
+                        .unwrap();
                     body["provider"] =
                         json!({"data_collection":"deny","zdr":true,"require_parameters":true});
                 }
@@ -227,7 +243,10 @@ impl Client {
                 .send()
         };
         let mut response = send(&body).await.map_err(network_error)?;
-        if provider != Provider::Gemini && response.status().as_u16() == 400 {
+        let status = response.status().as_u16();
+        if (provider != Provider::Gemini && status == 400)
+            || (provider == Provider::OpenRouter && status == 404)
+        {
             // The schema is also in the prompt for chat models without JSON mode.
             body.as_object_mut()
                 .expect("chat request object")
@@ -278,49 +297,76 @@ fn parse_answer(provider: Provider, value: &Value) -> Result<Value, Error> {
     serde_json::from_str(json.trim()).map_err(|_| Error::InvalidResponse)
 }
 
-fn choose_model(provider: Provider, value: &Value) -> Option<String> {
-    match provider {
-        Provider::Gemini => value["models"]
-            .as_array()?
-            .iter()
-            .filter_map(|entry| {
-                let name = entry["name"].as_str()?;
-                let version = name
-                    .strip_prefix("models/gemini-")?
-                    .strip_suffix("-flash")?;
-                let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
-                let major = major.parse::<u16>().ok()?;
-                let minor = minor.parse::<u16>().ok()?;
-                entry["supportedGenerationMethods"]
-                    .as_array()?
-                    .iter()
-                    .any(|method| method == "generateContent")
-                    .then_some(((major, minor), name))
-            })
-            .max()
-            .map(|(_, name)| name.to_owned()),
-        Provider::Groq => pick_known(value, &["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]),
-        Provider::OpenRouter => pick_known(
-            value,
-            &[
-                "google/gemini-2.5-flash-lite",
-                "openai/gpt-4.1-mini",
-                "openai/gpt-4o-mini",
-            ],
-        ),
-    }
+fn try_another_model(error: Error) -> bool {
+    matches!(
+        error,
+        Error::InvalidResponse
+            | Error::Http {
+                status: 400 | 404 | 410
+            }
+            | Error::Limited {
+                retry_after_seconds: None
+            }
+    )
 }
 
-fn pick_known(value: &Value, choices: &[&str]) -> Option<String> {
-    let models = value["data"].as_array()?;
+fn candidate_models(provider: Provider, value: &Value) -> Vec<String> {
+    let choices: &[&str] = match provider {
+        Provider::Gemini => {
+            let mut models = value["models"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| {
+                    let name = entry["name"].as_str()?;
+                    let name_version = name.strip_prefix("models/gemini-")?;
+                    let (version, flash) =
+                        if let Some(version) = name_version.strip_suffix("-flash") {
+                            (version, true)
+                        } else {
+                            (name_version.strip_suffix("-flash-lite")?, false)
+                        };
+                    let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
+                    let major = major.parse::<u16>().ok()?;
+                    let minor = minor.parse::<u16>().ok()?;
+                    entry["supportedGenerationMethods"]
+                        .as_array()?
+                        .iter()
+                        .any(|method| method == "generateContent")
+                        .then_some(((flash, major, minor), name))
+                })
+                .collect::<Vec<_>>();
+            models.sort_unstable_by(|left, right| right.cmp(left));
+            return models
+                .into_iter()
+                .map(|(_, name)| name.to_owned())
+                .collect();
+        }
+        Provider::Groq => &[
+            "openai/gpt-oss-20b",
+            "openai/gpt-oss-120b",
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+        ],
+        Provider::OpenRouter => &[
+            "openai/gpt-oss-20b",
+            "openai/gpt-4.1-mini",
+            "google/gemini-2.5-flash-lite",
+            "openai/gpt-4o-mini",
+        ],
+    };
+    let Some(models) = value["data"].as_array() else {
+        return Vec::new();
+    };
     choices
         .iter()
-        .find(|id| {
+        .filter(|id| {
             models
                 .iter()
                 .any(|model| model["id"].as_str() == Some(**id))
         })
         .map(|id| (*id).to_owned())
+        .collect()
 }
 
 fn network_error(error: reqwest::Error) -> Error {
@@ -362,12 +408,23 @@ mod tests {
     }
 
     #[test]
+    fn groq_catalog_works_without_legacy_llama_models() {
+        let catalog = json!({"data":[{"id":"whisper-large-v3"},{"id":"openai/gpt-oss-120b"},{"id":"openai/gpt-oss-20b"}]});
+        assert_eq!(
+            candidate_models(Provider::Groq, &catalog),
+            ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+        );
+    }
+
+    #[test]
     fn picks_stable_flash_versions_numerically() {
         let model = |name| json!({"name":name,"supportedGenerationMethods":["generateContent"]});
         let catalog = json!({"models":[model("models/gemini-2.9-flash"),model("models/gemini-2.10-flash"),
             model("models/gemini-9.0-flash-preview")]});
         assert_eq!(
-            choose_model(Provider::Gemini, &catalog).as_deref(),
+            candidate_models(Provider::Gemini, &catalog)
+                .first()
+                .map(String::as_str),
             Some("models/gemini-2.10-flash")
         );
     }
