@@ -49,6 +49,7 @@ data class SavedSession(
     val updatedAt: Long,
     val songs: List<SessionSong> = emptyList(),
     val deleted: Boolean = false,
+    val removedPositions: Set<Int> = emptySet(),
 )
 
 fun SessionSong.track() = Track(
@@ -61,16 +62,34 @@ fun Track.sessionSong() = SessionSong(
     Covers.url(thumbs, Covers.HUGE) ?: thumbs.lastOrNull()?.url, explicit, video, standsFor,
 )
 
-/**
- * Two copies of the saved sessions together (this phone's and Drive's): for each session the
- * later change wins, a deletion included; newest first.
- */
+/** Original positions distinguish repeated songs and remain stable as earlier rows are removed. */
+private fun SavedSession.positions(): Sequence<Int> =
+    generateSequence(0) { it + 1 }.filterNot { it in removedPositions }.take(songs.size)
+
+internal fun SavedSession.withoutSongs(indices: Set<Int>): SavedSession = copy(
+    songs = songs.filterIndexed { index, _ -> index !in indices },
+    removedPositions = removedPositions + positions().filterIndexed { index, _ -> index in indices }.toSet(),
+)
+
+/** Merge removals across devices while keeping the latest session name. */
 fun mergeSessions(a: List<SavedSession>, b: List<SavedSession>): List<SavedSession> =
     (a + b).groupBy { it.id }.values
-        .map { copies -> copies.maxWith(compareBy<SavedSession> { it.updatedAt }.thenBy { it.deleted }.thenBy { it.name }) }
+        .map { copies ->
+            val latest = copies.maxWith(compareBy<SavedSession> { it.deleted }.thenBy { it.updatedAt }.thenBy { it.name })
+            val removed = copies.flatMapTo(mutableSetOf()) { it.removedPositions }
+            when {
+                latest.deleted -> latest.copy(removedPositions = emptySet())
+                removed == latest.removedPositions -> latest
+                else -> latest.copy(
+                    songs = latest.positions().zip(latest.songs.asSequence())
+                        .filterNot { (position, _) -> position in removed }.map { it.second }.toList(),
+                    removedPositions = removed,
+                )
+            }
+        }
         .sortedWith(compareByDescending<SavedSession> { it.createdAt }.thenBy { it.id })
 
-private const val SESSIONS_VERSION = 1
+private const val SESSIONS_VERSION = 2
 
 /** The file format, on the phone and in Drive: gzipped JSON with short keys, every session in one file. */
 internal fun encodeSessions(sessions: List<SavedSession>): ByteArray {
@@ -80,6 +99,7 @@ internal fun encodeSessions(sessions: List<SavedSession>): ByteArray {
         if (s.deleted) o.put("deleted", true)
         else {
             o.put("name", s.name)
+            if (s.removedPositions.isNotEmpty()) o.put("removed", JSONArray(s.removedPositions.sorted()))
             o.put("songs", JSONArray().apply {
                 for (song in s.songs) put(JSONObject().apply {
                     put("v", song.id)
@@ -97,7 +117,9 @@ internal fun encodeSessions(sessions: List<SavedSession>): ByteArray {
         }
         list.put(o)
     }
-    val json = JSONObject().put("version", SESSIONS_VERSION).put("sessions", list).toString()
+    // Older builds can read untouched sessions, but must not rewrite a file with removal markers.
+    val version = if (sessions.any { it.removedPositions.isNotEmpty() }) SESSIONS_VERSION else 1
+    val json = JSONObject().put("version", version).put("sessions", list).toString()
     return ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(json.toByteArray()) } }.toByteArray()
 }
 
@@ -109,9 +131,11 @@ internal fun decodeSessions(bytes: ByteArray): List<SavedSession> {
     return (0 until list.length()).map { i ->
         val o = list.getJSONObject(i)
         val songs = o.optJSONArray("songs")
+        val removed = o.optJSONArray("removed")
         SavedSession(
             id = o.getString("id"), name = o.optString("name"), createdAt = o.getLong("created"), updatedAt = o.getLong("updated"),
             deleted = o.optBoolean("deleted"),
+            removedPositions = if (removed == null) emptySet() else (0 until removed.length()).mapTo(mutableSetOf()) { removed.getInt(it) },
             songs = if (songs == null) emptyList() else (0 until songs.length()).map { j ->
                 val s = songs.getJSONObject(j)
                 val artists = s.optJSONArray("a")
@@ -173,6 +197,20 @@ class SavedSessions internal constructor(app: Application) {
     suspend fun rename(id: String, name: String) {
         val clean = name.trim().takeIf { it.isNotEmpty() } ?: return
         change { list -> list.map { if (it.id == id && !it.deleted) it.copy(name = clean, updatedAt = System.currentTimeMillis()) else it } }
+    }
+
+    suspend fun removeSongs(expected: SavedSession, indices: Set<Int>) {
+        change { list ->
+            val session = list.firstOrNull { it.id == expected.id && !it.deleted }
+            if (session == null || session.songs != expected.songs || session.removedPositions != expected.removedPositions) {
+                throw java.io.IOException("This session changed. Select the songs again.")
+            }
+            list.map {
+                if (it.id == expected.id) it.withoutSongs(indices).copy(
+                    updatedAt = maxOf(System.currentTimeMillis(), it.updatedAt + 1),
+                ) else it
+            }
+        }
     }
 
     suspend fun delete(id: String) {

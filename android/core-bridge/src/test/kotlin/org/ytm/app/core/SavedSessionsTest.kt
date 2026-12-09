@@ -31,6 +31,21 @@ class SavedSessionsTest {
     }
 
     @Test
+    fun concurrent_removals_keep_the_other_occurrence_of_a_repeated_song() {
+        val original = session("x", 1).copy(songs = listOf(song("a"), song("b"), song("a"), song("c")))
+        val first = original.withoutSongs(setOf(0)).withoutSongs(setOf(2)).copy(updatedAt = 2)
+        val second = original.withoutSongs(setOf(1)).copy(updatedAt = 3, name = "Renamed")
+        val merged = mergeSessions(listOf(first), listOf(second)).single()
+
+        assertEquals("Renamed", merged.name)
+        assertEquals(listOf(song("a")), merged.songs)
+        assertEquals(setOf(0, 1, 3), merged.removedPositions)
+        assertEquals(merged, decodeSessions(encodeSessions(listOf(merged))).single())
+        assertEquals(listOf(merged), mergeSessions(listOf(merged), listOf(original)))
+        assertTrue(mergeSessions(listOf(merged), listOf(session("x", 2, deleted = true))).single().deleted)
+    }
+
+    @Test
     fun merging_again_changes_nothing() {
         val once = mergeSessions(listOf(session("x", 1), session("y", 2, deleted = true)), listOf(session("z", 3)))
         assertEquals(once, mergeSessions(once, once))
@@ -53,7 +68,7 @@ class SavedSessionsTest {
     @Test
     fun a_file_from_a_newer_tarane_is_refused() {
         val newer = java.io.ByteArrayOutputStream().also { out ->
-            java.util.zip.GZIPOutputStream(out).use { it.write("""{"version":2,"sessions":[]}""".toByteArray()) }
+            java.util.zip.GZIPOutputStream(out).use { it.write("""{"version":3,"sessions":[]}""".toByteArray()) }
         }.toByteArray()
         try { decodeSessions(newer); org.junit.Assert.fail("read a newer file") } catch (_: DriveSync.NewerFile) {}
     }

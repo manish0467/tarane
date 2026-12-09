@@ -1,6 +1,7 @@
 package org.ytm.app.core
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -366,6 +367,8 @@ fun TrackRow(
     setId: String? = null,
     number: Int? = null,
     modifier: Modifier = Modifier,
+    selected: Boolean? = null,
+    toggleSelection: (() -> Unit)? = null,
 ) {
     val track = songs[index]
     val actions = LocalSongActions.current
@@ -376,11 +379,12 @@ fun TrackRow(
     Row(
         modifier.fillMaxWidth()
             .alpha(if (unavailable) 0.38f else 1f)
-            .clickable {
-                if (unavailable) android.widget.Toast.makeText(context, "Not on this phone. It plays once you're back online.",
+            .combinedClickable(onLongClick = toggleSelection, onLongClickLabel = toggleSelection?.let { "Select song" }, onClick = {
+                if (selected != null) toggleSelection?.invoke()
+                else if (unavailable) android.widget.Toast.makeText(context, "Not on this phone. It plays once you're back online.",
                     android.widget.Toast.LENGTH_SHORT).show()
                 else actions.tap(songs, index, playlist)
-            }
+            })
             .padding(start = Dimens.gutter, end = 4.dp, top = Dimens.gapSmall, bottom = Dimens.gapSmall),
         horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
         verticalAlignment = Alignment.CenterVertically,
@@ -397,7 +401,8 @@ fun TrackRow(
                     style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkDim)
             }
         }
-        SongMenu(track, editablePlaylist, setId)
+        if (selected != null) androidx.compose.material3.Checkbox(selected, onCheckedChange = null)
+        else SongMenu(track, editablePlaylist, setId)
     }
 }
 

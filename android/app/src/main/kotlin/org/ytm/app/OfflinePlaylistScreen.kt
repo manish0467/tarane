@@ -1,5 +1,10 @@
 package org.ytm.app
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.activity.compose.BackHandler
+import org.ytm.app.core.LocalChromePadding
+import org.ytm.app.core.TrackSelectionBar
+import org.ytm.app.core.toggleSelection
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,67 +105,81 @@ internal fun OfflinePlaylistScreen(music: MusicRepository, rows: List<DownloadRo
     }
     val bytes = done.sumOf { it.total ?: it.completed }
 
-    LazyColumn(contentPadding = chromePadding()) {
-        item {
-            GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = close)
-        }
-        item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gap),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                CoverMosaic(all, Modifier.size(220.dp).shadow(28.dp, Shapes.card, ambientColor = glass.glow, spotColor = glass.glow))
-                Text(OFFLINE_PLAYLIST, style = MaterialTheme.typography.headlineMedium, color = glass.ink,
-                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.dp))
-                Text(
-                    if (done.isEmpty()) "Nothing downloaded yet"
-                    else "${done.size} song${if (done.size == 1) "" else "s"} · ${Formatter.formatShortFileSize(context, bytes)} · plays with no connection",
-                    style = MaterialTheme.typography.bodyMedium, color = glass.inkDim, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                if (done.isNotEmpty()) Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    PlayButton(tracks, 0, enabled = tracks.isNotEmpty())
-                    GlassIconButton(Icons.Filled.Shuffle, "Shuffle", size = 48.dp, enabled = tracks.isNotEmpty()) { model.playShuffled(tracks) }
-                    GlassIconButton(Icons.Filled.Search, "Find in $OFFLINE_PLAYLIST", size = 48.dp,
-                        tint = if (finding) glass.glow else null) { finding = !finding; if (!finding) find = "" }
-                    Box {
-                        GlassIconButton(Icons.AutoMirrored.Filled.Sort, "Sort: ${sort.title}", size = 48.dp) { menu = true }
-                        DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                            DownloadSort.entries.forEach { option ->
-                                DropdownMenuItem(text = { Text(option.title + if (option == sort) "  ✓" else "") },
-                                    onClick = { sort = option; menu = false })
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    val selection = selected
+    val back: () -> Unit = { if (selected.isEmpty()) close() else selected = emptySet() }
+    BackHandler(enabled = selection.isNotEmpty(), onBack = back)
+    val selectedDownloads = done.mapNotNull { it.videoId.takeIf(selection::contains) }.toSet()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = chromePadding(if (selected.isEmpty()) 16.dp else 120.dp)) {
+            item {
+                GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = back)
+            }
+            item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gap),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    CoverMosaic(all, Modifier.size(220.dp).shadow(28.dp, Shapes.card, ambientColor = glass.glow, spotColor = glass.glow))
+                    Text(OFFLINE_PLAYLIST, style = MaterialTheme.typography.headlineMedium, color = glass.ink,
+                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.dp))
+                    Text(
+                        if (done.isEmpty()) "Nothing downloaded yet"
+                        else "${done.size} song${if (done.size == 1) "" else "s"} · ${Formatter.formatShortFileSize(context, bytes)} · plays with no connection",
+                        style = MaterialTheme.typography.bodyMedium, color = glass.inkDim, textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    if (done.isNotEmpty()) Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        PlayButton(tracks, 0, enabled = tracks.isNotEmpty())
+                        GlassIconButton(Icons.Filled.Shuffle, "Shuffle", size = 48.dp, enabled = tracks.isNotEmpty()) { model.playShuffled(tracks) }
+                        GlassIconButton(Icons.Filled.Search, "Find in $OFFLINE_PLAYLIST", size = 48.dp,
+                            tint = if (finding) glass.glow else null) { finding = !finding; if (!finding) find = "" }
+                        Box {
+                            GlassIconButton(Icons.AutoMirrored.Filled.Sort, "Sort: ${sort.title}", size = 48.dp) { menu = true }
+                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                                DownloadSort.entries.forEach { option ->
+                                    DropdownMenuItem(text = { Text(option.title + if (option == sort) "  ✓" else "") },
+                                        onClick = { sort = option; menu = false })
+                                }
+                                HorizontalDivider(color = glass.hairline)
+                                DropdownMenuItem(text = { Text("Delete all downloads") }, onClick = { menu = false; confirmAll = true },
+                                    leadingIcon = { Icon(Icons.Filled.DeleteOutline, null) })
                             }
-                            HorizontalDivider(color = glass.hairline)
-                            DropdownMenuItem(text = { Text("Delete all downloads") }, onClick = { menu = false; confirmAll = true },
-                                leadingIcon = { Icon(Icons.Filled.DeleteOutline, null) })
                         }
                     }
                 }
             }
-        }
-        message?.let { item { MessageRow(it) } }
-        if (finding) item {
-            TextField(
-                value = find, onValueChange = { find = it },
-                placeholder = { Text("Title, artist or album") },
-                leadingIcon = { Icon(Icons.Filled.Search, null) },
-                trailingIcon = {
-                    androidx.compose.material3.IconButton(onClick = { find = ""; finding = false }) { Icon(Icons.Filled.Close, "Close search") }
-                },
-                singleLine = true, shape = CircleShape,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = glass.fillStrong, unfocusedContainerColor = glass.fill,
-                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                ),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp),
-            )
-        }
-        when {
-            done.isEmpty() -> item {
-                MessageRow("Download songs from their ⋯ menu, or a whole album or playlist from its page, and they'll be here.")
+            message?.let { item { MessageRow(it) } }
+            if (finding) item {
+                TextField(
+                    value = find, onValueChange = { find = it },
+                    placeholder = { Text("Title, artist or album") },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    trailingIcon = {
+                        androidx.compose.material3.IconButton(onClick = { find = ""; finding = false }) { Icon(Icons.Filled.Close, "Close search") }
+                    },
+                    singleLine = true, shape = CircleShape,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = glass.fillStrong, unfocusedContainerColor = glass.fill,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp),
+                )
             }
-            tracks.isEmpty() -> item { MessageRow("No songs match “$needle”.") }
-            else -> items(tracks.size, key = { "o-" + tracks[it].id }) { TrackRow(tracks, it) }
+            when {
+                done.isEmpty() -> item {
+                    MessageRow("Download songs from their ⋯ menu, or a whole album or playlist from its page, and they'll be here.")
+                }
+                tracks.isEmpty() -> item { MessageRow("No songs match “$needle”.") }
+                else -> items(tracks.size, key = { "o-" + tracks[it].id }) { index ->
+                    val songId = tracks[index].id
+                    TrackRow(tracks, index, selected = if (selected.isEmpty()) null else songId in selected,
+                        toggleSelection = { selected = selected.toggleSelection(songId) })
+                }
+            }
         }
+        TrackSelectionBar(selection.size, selectedDownloads, music, { selected = emptySet() },
+            Modifier.align(Alignment.BottomCenter).padding(bottom = LocalChromePadding.current.calculateBottomPadding()),
+        )
     }
     if (confirmAll) AlertDialog(
         onDismissRequest = { confirmAll = false },

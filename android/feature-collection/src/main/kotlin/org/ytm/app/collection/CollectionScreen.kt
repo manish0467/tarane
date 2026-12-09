@@ -1,5 +1,9 @@
 package org.ytm.app.collection
 
+import uniffi.ytm_ffi.PlaylistRemoval
+import org.ytm.app.core.LocalDownloadedSongs
+import org.ytm.app.core.TrackSelectionBar
+import org.ytm.app.core.toggleSelection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -435,8 +439,22 @@ fun CollectionScreen(
     val tint by animateColorAsState(colors?.accent ?: glass.glow, tween(Motion.SLOW), label = "page")
     val page = tint.copy(alpha = if (glass.dark) 0.10f else 0.07f).compositeOver(glass.page)
     val bottom = LocalChromePadding.current.calculateBottomPadding() + 16.dp
+    var selected by remember(model, details == null, state.editing) { mutableStateOf(emptySet<Int>()) }
+    val downloaded = LocalDownloadedSongs.current
+    val selectedDownloads = selected.mapNotNull { details?.tracks?.getOrNull(it)?.id }.toSet().intersect(downloaded)
+    val removals = selected.mapNotNull { index ->
+        val track = details?.tracks?.getOrNull(index) ?: return@mapNotNull null
+        val setId = details.setIds.getOrNull(index) ?: return@mapNotNull null
+        PlaylistRemoval(track.id, setId)
+    }
+    val remove: (suspend () -> Unit)? = if (details?.editable == true && removals.isNotEmpty() && removals.size == selected.size) {
+        {
+            music.client().removeFromPlaylist(id, removals)
+            music.playlistsChanged()
+        }
+    } else null
     Box(Modifier.fillMaxSize().background(page)) {
-        LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottom)) {
+        LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottom + if (selected.isEmpty()) 0.dp else 104.dp)) {
             when (val result = state.content) {
                 LoadState.Loading -> item {
                     Column(Modifier.statusBarsPadding().padding(top = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -504,6 +522,10 @@ fun CollectionScreen(
                                 editablePlaylist = id.takeIf { kind == CollectionKind.PLAYLIST && loaded.editable },
                                 setId = loaded.setIds.getOrNull(index),
                                 number = if (kind == CollectionKind.ALBUM) index + 1 else null,
+                                selected = if (selected.isEmpty()) null else index in selected,
+                                toggleSelection = if (kind == CollectionKind.PLAYLIST) {
+                                    { selected = selected.toggleSelection(index) }
+                                } else null,
                             )
                         }
                     }
@@ -525,7 +547,10 @@ fun CollectionScreen(
             }
         }
         GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back",
-            Modifier.statusBarsPadding().padding(start = Dimens.gap, top = 4.dp), onClick = onBack)
+            Modifier.statusBarsPadding().padding(start = Dimens.gap, top = 4.dp),
+            onClick = { if (selected.isEmpty()) onBack() else selected = emptySet() })
+        TrackSelectionBar(selected.size, selectedDownloads, music, { selected = emptySet() },
+            Modifier.align(Alignment.BottomCenter).padding(bottom = bottom - 16.dp), remove = remove)
     }
 }
 

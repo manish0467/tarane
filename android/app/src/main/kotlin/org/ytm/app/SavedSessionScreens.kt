@@ -1,5 +1,11 @@
 package org.ytm.app
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.activity.compose.BackHandler
+import org.ytm.app.core.LocalDownloadedSongs
+import org.ytm.app.core.LocalChromePadding
+import org.ytm.app.core.TrackSelectionBar
+import org.ytm.app.core.toggleSelection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,42 +109,56 @@ internal fun SavedSessionScreen(music: MusicRepository, model: PlayerModel, id: 
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
 
-    LazyColumn(contentPadding = chromePadding()) {
-        item {
-            GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = close)
-        }
-        item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gap),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                CoverMosaic(tracks, Modifier.size(220.dp).shadow(28.dp, Shapes.card, ambientColor = glass.glow, spotColor = glass.glow))
-                Text(session.name, style = MaterialTheme.typography.headlineMedium, color = glass.ink,
-                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.dp))
-                val minutes = session.songs.sumOf { it.durationS ?: 0 } / 60
-                Text(
-                    "${tracks.size} song${if (tracks.size == 1) "" else "s"}" + (if (minutes > 0) " · $minutes min" else "") +
-                        " · saved " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(session.createdAt)),
-                    style = MaterialTheme.typography.bodyMedium, color = glass.inkDim, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PlayButton(tracks, 0, enabled = tracks.isNotEmpty())
-                    GlassIconButton(Icons.Filled.Shuffle, "Shuffle", size = 48.dp, enabled = tracks.isNotEmpty()) {
-                        model.playShuffled(tracks)
-                    }
-                    Box {
-                        GlassIconButton(Icons.Filled.MoreVert, "More", size = 48.dp) { menu = true }
-                        DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true },
-                                leadingIcon = { Icon(Icons.Filled.Edit, null) })
-                            DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; deleting = true },
-                                leadingIcon = { Icon(Icons.Filled.DeleteOutline, null) })
+    var selected by remember(id, session.songs, session.removedPositions) { mutableStateOf(emptySet<Int>()) }
+    val selection = selected
+    val back: () -> Unit = { if (selected.isEmpty()) close() else selected = emptySet() }
+    BackHandler(enabled = selection.isNotEmpty(), onBack = back)
+    val selectedDownloads = selection.map { tracks[it].id }.toSet().intersect(LocalDownloadedSongs.current)
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = chromePadding(if (selected.isEmpty()) 16.dp else 120.dp)) {
+            item {
+                GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = back)
+            }
+            item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gap),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    CoverMosaic(tracks, Modifier.size(220.dp).shadow(28.dp, Shapes.card, ambientColor = glass.glow, spotColor = glass.glow))
+                    Text(session.name, style = MaterialTheme.typography.headlineMedium, color = glass.ink,
+                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.dp))
+                    val minutes = session.songs.sumOf { it.durationS ?: 0 } / 60
+                    Text(
+                        "${tracks.size} song${if (tracks.size == 1) "" else "s"}" + (if (minutes > 0) " · $minutes min" else "") +
+                            " · saved " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(session.createdAt)),
+                        style = MaterialTheme.typography.bodyMedium, color = glass.inkDim, textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PlayButton(tracks, 0, enabled = tracks.isNotEmpty())
+                        GlassIconButton(Icons.Filled.Shuffle, "Shuffle", size = 48.dp, enabled = tracks.isNotEmpty()) {
+                            model.playShuffled(tracks)
+                        }
+                        Box {
+                            GlassIconButton(Icons.Filled.MoreVert, "More", size = 48.dp) { menu = true }
+                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true },
+                                    leadingIcon = { Icon(Icons.Filled.Edit, null) })
+                                DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; deleting = true },
+                                    leadingIcon = { Icon(Icons.Filled.DeleteOutline, null) })
+                            }
                         }
                     }
                 }
             }
+            // The same song can come twice in a session: rows go by place, not by song.
+            items(tracks.size, key = { "s-$it" }) { index ->
+                TrackRow(tracks, index, selected = if (selected.isEmpty()) null else index in selected,
+                    toggleSelection = { selected = selected.toggleSelection(index) })
+            }
         }
-        // The same song can come twice in a session: rows go by place, not by song.
-        items(tracks.size, key = { "s-$it" }) { TrackRow(tracks, it) }
+        TrackSelectionBar(selection.size, selectedDownloads, music, { selected = emptySet() },
+            Modifier.align(Alignment.BottomCenter).padding(bottom = LocalChromePadding.current.calculateBottomPadding()),
+            remove = { music.sessions.removeSongs(session, selection) },
+        )
     }
     if (renaming) {
         var name by remember { mutableStateOf(session.name) }
