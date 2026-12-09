@@ -140,3 +140,52 @@ automated tests. Nothing has been merged, pushed or installed.
 and active limits instead of quoting a daily allowance. Groq and OpenRouter can take over
 when their keys are configured. Check Groq's current transcription limits before shipping
 Sing to Search.
+
+## Tansen voice assistant (planned)
+
+A Siri-like assistant, named after the ancient musician Tansen: the listener speaks a
+request and Tarane plays it. Nothing is implemented yet; this is the feasibility finding.
+
+**Verdict.** Feasible. Almost every part already exists in the app: voice input (Search
+uses Android's `RecognizerIntent`), audio transcription (Sing to Search sends clips to Groq
+Whisper), text-to-speech (the AI DJ uses the phone's own voice), a Rust AI layer that turns
+free text into validated structured JSON, playback control through the MediaSession
+(`PlaybackService`), and the car voice path through Make a Mix.
+
+**Shape.**
+
+```
+mic → speech-to-text → Tansen intent parser (Rust core, JSON schema)
+    → local validation against an allowlist of actions
+    → dispatch: play / mix / steer / search / next / pause / volume
+    → Android TTS reply
+```
+
+The parser returns something like `{action: "mix", request: "chill Punjabi for the drive"}`;
+the app runs it with the existing pipelines and speaks a short reply. Unknown or unsafe
+actions get an honest spoken refusal. Replies duck the music the way the DJ does.
+
+**Invocation, easiest to hardest.**
+
+1. Push-to-talk (recommended first): a mic button in the app, a headset long-press, or the
+   car's voice button listens once and acts. Siri-like in use, no always-on service.
+2. Assistant integration: an Android App Action or custom intent, so "Hey Google, ask
+   Tansen to play…" or the car assistant can hand over a spoken request.
+3. Wake word "Hey Tansen": needs an always-listening foreground service with the
+   microphone and an on-device wake-word engine (openWakeWord, Porcupine, sherpa-onnx).
+   Possible, but restricted by modern Android's mic foreground-service rules, fights calls
+   and other assistants for the mic, costs battery, and conflicts with the current promise
+   that nothing runs in the background except the opt-in DJ. A product decision first.
+
+**Findings and risks.**
+
+- Song-request speech is often inaccurate, especially Hindi/Urdu with the system
+  recogniser. The AI layer plus YouTube Music verification is what makes a request
+  reliable; Whisper is more accurate for non-English but costs a round trip.
+- TTS replies must be short, cancellable, and must duck and restore music correctly.
+- Audio goes only to the configured provider, is never logged, and Tansen must not use
+  listening history unless the listener agrees for that request; in the car it never does.
+- Bluetooth headset, phone-call interruption and the car all need testing on a real phone.
+
+**First milestone, if taken up:** push-to-talk Tansen (listen once → parse → play → speak
+a one-line reply), reusing the AI, mix and TTS plumbing.
