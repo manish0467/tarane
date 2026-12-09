@@ -21,6 +21,8 @@ import org.ytm.app.playback.SteeredQueue
 import org.ytm.app.playback.toTrack
 import uniffi.ytm_ffi.SearchScope
 import uniffi.ytm_ffi.AiMixResult
+import uniffi.ytm_ffi.JamContribution
+import uniffi.ytm_ffi.aiJamText
 import uniffi.ytm_ffi.AiExplanation
 import uniffi.ytm_ffi.AiStatus
 import uniffi.ytm_ffi.DuplicatePolicy
@@ -322,6 +324,60 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
                 is LoadState.Ready -> messages.emit(result.value)
                 is LoadState.Failed -> messages.emit(result.message)
                 LoadState.Loading -> Unit
+            }
+        }
+    }
+
+    private val blendingState = MutableStateFlow(false)
+    /** A Jam blend is being picked. */
+    val blending = blendingState.asStateFlow()
+
+    /**
+     * The host asks for the room's next songs: real radio candidates, balanced by what each
+     * member added. Member names stay here; contributions are grouped locally and sent under
+     * anonymous labels. Members may join or leave during the request, so the snapshot taken
+     * now is what is ranked, and the result is applied only if this phone is still the host.
+     */
+    fun blendJam() {
+        val room = jam.value
+        if (!room.host || room.code == null || blendingState.value || !settings.current.aiJam) return
+        val playing = state.value
+        val current = playing.current?.mediaId?.substringBefore('/') ?: return
+        val upcoming = playing.queue.drop(playing.index + 1)
+        val excluded = playing.queue.map { it.mediaId.substringBefore('/') }.distinct()
+        val seeds = (listOf(current) + upcoming.map { it.mediaId.substringBefore('/') }).distinct().take(3)
+        val byMember = LinkedHashMap<String, MutableList<String>>()
+        upcoming.forEach { item ->
+            val id = item.mediaId.substringBefore('/')
+            val who = JamControls.addedBy(id) ?: return@forEach
+            byMember.getOrPut(who) { mutableListOf() }
+                .add("${item.mediaMetadata.title} - ${item.mediaMetadata.artist}")
+        }
+        val contributions = byMember.values.take(8).mapIndexed { index, songs ->
+            JamContribution("member ${index + 1}", songs.take(10))
+        }
+        blendingState.value = true
+        viewModelScope.launch {
+            try {
+                val client = music.client()
+                val candidates = eligibleAiSongs(client.aiRadioCandidates(seeds, excluded))
+                if (!jam.value.host) { messages.emit(aiJamText("not-host")); return@launch }
+                when (val result = client.aiJamBlend(candidates, contributions, 10u)) {
+                    is AiMixResult.Failed -> messages.emit(result.status.aiMessage())
+                    is AiMixResult.Songs -> {
+                        val picks = eligibleAiSongs(result.tracks).filter { it.id !in excluded }
+                        if (picks.isEmpty()) { messages.emit(aiJamText("empty")); return@launch }
+                        if (!jam.value.host) { messages.emit(aiJamText("not-host")); return@launch }
+                        picks.forEach { enqueue(it, next = false) }
+                        messages.emit(aiJamText("added"))
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messages.emit(e.readableMessage())
+            } finally {
+                blendingState.value = false
             }
         }
     }

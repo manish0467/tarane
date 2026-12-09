@@ -114,8 +114,8 @@ object JamControls {
     /** 1 up, -1 down, 0 takes the vote back. */
     fun vote(videoId: String, value: Int) = session?.vote(videoId, value)
 
-    /** Who put [videoId] in the Jam's queue, if a guest did. */
-    internal fun addedBy(videoId: String): String? = session?.addedBy(videoId)
+    /** Who put [videoId] in the Jam's queue, if a guest did. Kept on the phone. */
+    fun addedBy(videoId: String): String? = session?.addedBy(videoId)
 }
 
 internal class JamSession(

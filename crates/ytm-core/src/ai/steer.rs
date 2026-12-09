@@ -47,7 +47,7 @@ pub async fn pick(
     Ok(resolve_picks(candidates, picks.ids, limit))
 }
 
-fn resolve_picks(candidates: Vec<Track>, ids: Vec<String>, limit: usize) -> Vec<Track> {
+pub(crate) fn resolve_picks(candidates: Vec<Track>, ids: Vec<String>, limit: usize) -> Vec<Track> {
     let mut tracks: HashMap<_, _> = candidates
         .into_iter()
         .map(|track| (track.id.clone(), track))

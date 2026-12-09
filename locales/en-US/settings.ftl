@@ -77,3 +77,10 @@ ai-playlist-description = Playlist description
 ai-playlist-preview = Suggested by AI. Edit it before saving.
 ai-playlist-accept = Use these
 ai-playlist-disclosure = Sends the playlist's text and a few song titles to your configured AI providers.
+
+ai-jam-blend = Blend for the room
+ai-jam-working = Blending the room's picks…
+ai-jam-added = Added songs from the room's picks.
+ai-jam-empty = No blend songs were found.
+ai-jam-not-host = Only the host can blend for the room.
+ai-jam-disclosure = Members' names stay on the phone; only what each added is sent, with an anonymous label.

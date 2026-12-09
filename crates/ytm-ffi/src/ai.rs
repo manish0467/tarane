@@ -485,6 +485,68 @@ pub fn ai_playlist_text(key: String) -> String {
     ytm_core::i18n::text(id).to_owned()
 }
 
+/// One Jam member's additions, grouped on the phone under an anonymous label.
+#[derive(uniffi::Record)]
+pub struct JamContribution {
+    pub label: String,
+    pub songs: Vec<String>,
+}
+
+#[uniffi::export]
+impl YtmClient {
+    pub async fn ai_jam_blend(
+        self: Arc<Self>,
+        candidates: Vec<crate::Track>,
+        contributions: Vec<JamContribution>,
+        limit: u8,
+    ) -> Result<AiMixResult, YtmError> {
+        run(async move {
+            if limit == 0 || contributions.len() > 50 {
+                return Err(YtmError::InvalidArgument);
+            }
+            let contributions = contributions
+                .into_iter()
+                .map(|contribution| ai::jam::Contribution {
+                    label: contribution.label,
+                    songs: contribution.songs,
+                })
+                .collect();
+            Ok(
+                match ai::jam::blend(
+                    &self.ai,
+                    candidates.into_iter().map(Into::into).collect(),
+                    contributions,
+                    limit.into(),
+                )
+                .await
+                {
+                    Ok(tracks) => AiMixResult::Songs {
+                        tracks: tracks.into_iter().map(Into::into).collect(),
+                    },
+                    Err(error) => AiMixResult::Failed {
+                        status: error.into(),
+                    },
+                },
+            )
+        })
+        .await
+    }
+}
+
+#[uniffi::export]
+pub fn ai_jam_text(key: String) -> String {
+    let id = match key.as_str() {
+        "blend" => "ai-jam-blend",
+        "working" => "ai-jam-working",
+        "added" => "ai-jam-added",
+        "empty" => "ai-jam-empty",
+        "not-host" => "ai-jam-not-host",
+        "disclosure" => "ai-jam-disclosure",
+        _ => return key,
+    };
+    ytm_core::i18n::text(id).to_owned()
+}
+
 #[derive(uniffi::Enum)]
 pub enum AiExplanation {
     Text { text: String },
