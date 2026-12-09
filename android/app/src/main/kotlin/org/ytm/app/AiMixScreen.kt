@@ -47,14 +47,10 @@ import uniffi.ytm_ffi.Track
 import uniffi.ytm_ffi.aiMixText
 
 @Composable
-internal fun AiMixEntry(compact: Boolean = false, open: () -> Unit) {
-    if (compact) {
-        IconButton(onClick = open) { Icon(Icons.Filled.AutoAwesome, aiMixText("title")) }
-    } else {
-        TextButton(onClick = open, modifier = Modifier.padding(horizontal = Dimens.gutter)) {
-            Icon(Icons.Filled.AutoAwesome, null, Modifier.padding(end = 8.dp))
-            Text(aiMixText("title"))
-        }
+internal fun AiMixEntry(open: () -> Unit) {
+    TextButton(onClick = open, modifier = Modifier.padding(horizontal = Dimens.gutter)) {
+        Icon(Icons.Filled.AutoAwesome, null, Modifier.padding(end = 8.dp))
+        Text(aiMixText("title"))
     }
 }
 

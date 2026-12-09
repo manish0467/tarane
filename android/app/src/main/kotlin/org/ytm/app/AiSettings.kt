@@ -90,6 +90,7 @@ internal fun AiSettings(music: MusicRepository, settings: PlaybackPreferences) {
         }
     }
 
+    var choosingVoice by remember { mutableStateOf(false) }
     SettingsGroup("AI") {
         AiProvider.entries.forEach { provider ->
             SettingAction(provider.label, if (provider in configured) "Key saved" else "Add your own API key") {
@@ -138,7 +139,15 @@ internal fun AiSettings(music: MusicRepository, settings: PlaybackPreferences) {
             subtitle = aiDjText("disclosure")) {
             scope.launch { music.settings.aiDj(it) }
         }
+        if (settings.aiDj) {
+            SettingAction("DJ voice", settings.djVoice.ifEmpty { "System default" }) { choosingVoice = true }
+        }
         message?.let { Text(it) }
+    }
+
+    if (choosingVoice) DjVoiceDialog(settings.djVoice, close = { choosingVoice = false }) { name ->
+        scope.launch { music.settings.djVoice(name) }
+        choosingVoice = false
     }
 
     editing?.let { provider ->

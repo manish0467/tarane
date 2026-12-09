@@ -104,7 +104,12 @@ internal class DjVoice(
         val text = intros.remove(id) ?: return
         val utterance = (++sequence).toString()
         speaking = utterance
-        val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH,
+        val engine = tts ?: return finish(utterance)
+        val preferred = music.settings.current.djVoice
+        val voice = engine.voices.orEmpty().firstOrNull { it.name == preferred && it.availableForDj() }
+            ?: engine.defaultVoice
+        if (voice != null && engine.voice != voice) engine.setVoice(voice)
+        val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH,
             null, utterance)
         if (result != TextToSpeech.SUCCESS) finish(utterance)
     }
@@ -154,3 +159,6 @@ internal class DjVoice(
         tts = null
     }
 }
+
+fun android.speech.tts.Voice.availableForDj(): Boolean =
+    !isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in features.orEmpty()

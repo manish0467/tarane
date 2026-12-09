@@ -349,9 +349,7 @@ private fun App(
                                 })
                         }
                         composable(Tab.SEARCH.route) {
-                            SearchScreen(music, ::target, mixAction = {
-                                if (preferences?.aiMix == true) AiMixEntry(compact = true) { nav.navigate("ai-mix") }
-                            }, aiSearchAction = {
+                            SearchScreen(music, ::target, aiSearchAction = {
                                 if (preferences?.aiSearch == true) AiSearchEntry(compact = true) { nav.navigate("ai-search") }
                             }, singAction = {
                                 if (preferences?.aiSing == true) SingSearchEntry(compact = true) { nav.navigate("sing-search") }

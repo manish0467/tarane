@@ -10,7 +10,7 @@ Tarane plays YouTube Music, and keeps what you play on the phone so it plays off
 - "Sing to search" records about eight seconds of you singing the lyrics, sends the clip to Groq to write out the words, then searches those words in song lyrics. Humming alone can't be searched. The clip is not kept.
 
 ## Home and mixes
-- "Make a mix" on Home or the sparkle in Search writes a playlist from a description. You can save it to YouTube Music when signed in.
+- "Make a mix" on Home writes a playlist from a description. You can save it to YouTube Music when signed in.
 - "Use my listening for this mix" asks first, and then shares only your top 15 artists of the last 90 days.
 
 ## The player
