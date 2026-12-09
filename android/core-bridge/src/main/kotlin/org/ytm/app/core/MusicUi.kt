@@ -259,6 +259,9 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
             track.album?.id?.let { album ->
                 DropdownMenuItem(text = { Text("Go to album") }, onClick = { open = false; openTarget(Target.Album(album)) })
             }
+            LocalAboutSong.current?.let { about ->
+                DropdownMenuItem(text = { Text(uniffi.ytm_ffi.aiAboutText("menu")) }, onClick = { open = false; about(track) })
+            }
             DropdownMenuItem(text = { Text("Share") }, onClick = { open = false; share(context, track.title, Links.song(track.id)) })
             DropdownMenuItem(text = { Text("Snooze…") }, onClick = { open = false; snoozing = true })
             if (playlistId != null && setId != null) {
@@ -317,6 +320,9 @@ fun SnoozeDialog(track: Track, close: () -> Unit) {
 
 /** Opens an album, playlist or artist page, or plays a song; provided by the app's navigation. */
 val LocalOpenTarget = staticCompositionLocalOf<(Target) -> Unit> { {} }
+
+/** Opens the AI song information view, or null when the feature is off; provided by the app. */
+val LocalAboutSong = staticCompositionLocalOf<((Track) -> Unit)?> { null }
 
 /** Whether the playing song is actually playing (not paused), for the row's equalizer. */
 val LocalNowPlayingActive = staticCompositionLocalOf { false }

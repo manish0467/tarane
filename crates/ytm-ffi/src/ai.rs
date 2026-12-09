@@ -135,24 +135,23 @@ impl YtmClient {
 
 #[uniffi::export]
 pub fn ai_mix_text(key: String) -> String {
-    let id = match key.as_str() {
-        "title" => "ai-mix",
-        "prompt" => "ai-mix-prompt",
-        "example" => "ai-mix-example",
-        "generate" => "ai-mix-generate",
-        "listening" => "ai-mix-use-listening",
-        "consent" => "ai-mix-consent",
-        "accept" => "ai-mix-consent-accept",
-        "decline" => "ai-mix-consent-decline",
-        "save" => "ai-mix-save",
-        "sign-in" => "ai-mix-sign-in",
-        "empty" => "ai-mix-no-matches",
-        "saved" => "ai-mix-saved",
-        "name" => "ai-mix-name",
-        "play" => "ai-mix-play",
+    match key.as_str() {
+        "title" => ytm_core::i18n::text("ai-mix").to_owned(),
+        "prompt" => ytm_core::i18n::text("ai-mix-prompt").to_owned(),
+        "example" => ytm_core::i18n::text("ai-mix-example").to_owned(),
+        "generate" => ytm_core::i18n::text("ai-mix-generate").to_owned(),
+        "listening" => ytm_core::i18n::text("ai-mix-use-listening").to_owned(),
+        "consent" => ytm_core::i18n::text("ai-mix-consent").to_owned(),
+        "accept" => ytm_core::i18n::text("ai-mix-consent-accept").to_owned(),
+        "decline" => ytm_core::i18n::text("ai-mix-consent-decline").to_owned(),
+        "save" => ytm_core::i18n::text("ai-mix-save").to_owned(),
+        "sign-in" => ytm_core::i18n::text("ai-mix-sign-in").to_owned(),
+        "empty" => ytm_core::i18n::text("ai-mix-no-matches").to_owned(),
+        "saved" => ytm_core::i18n::text("ai-mix-saved").to_owned(),
+        "name" => ytm_core::i18n::text("ai-mix-name").to_owned(),
+        "play" => ytm_core::i18n::text("ai-mix-play").to_owned(),
         _ => return key,
-    };
-    ytm_core::i18n::text(id).to_owned()
+    }
 }
 
 #[uniffi::export]
@@ -260,18 +259,17 @@ impl YtmClient {
 
 #[uniffi::export]
 pub fn ai_search_text(key: String) -> String {
-    let id = match key.as_str() {
-        "title" => "ai-search",
-        "prompt" => "ai-search-prompt",
-        "example" => "ai-search-example",
-        "generate" => "ai-search-generate",
-        "empty" => "ai-search-no-matches",
-        "play" => "ai-search-play",
-        "setting" => "ai-search-setting",
-        "disclosure" => "ai-search-disclosure",
+    match key.as_str() {
+        "title" => ytm_core::i18n::text("ai-search").to_owned(),
+        "prompt" => ytm_core::i18n::text("ai-search-prompt").to_owned(),
+        "example" => ytm_core::i18n::text("ai-search-example").to_owned(),
+        "generate" => ytm_core::i18n::text("ai-search-generate").to_owned(),
+        "empty" => ytm_core::i18n::text("ai-search-no-matches").to_owned(),
+        "play" => ytm_core::i18n::text("ai-search-play").to_owned(),
+        "setting" => ytm_core::i18n::text("ai-search-setting").to_owned(),
+        "disclosure" => ytm_core::i18n::text("ai-search-disclosure").to_owned(),
         _ => return key,
-    };
-    ytm_core::i18n::text(id).to_owned()
+    }
 }
 
 #[derive(uniffi::Record)]
@@ -326,26 +324,25 @@ impl YtmClient {
 
 #[uniffi::export]
 pub fn ai_sing_text(key: String) -> String {
-    let id = match key.as_str() {
-        "title" => "ai-sing",
-        "notice" => "ai-sing-notice",
-        "notice-accept" => "ai-sing-notice-accept",
-        "hint" => "ai-sing-hint",
-        "record" => "ai-sing-record",
-        "recording" => "ai-sing-recording",
-        "stop" => "ai-sing-stop",
-        "retry" => "ai-sing-retry",
-        "cancel" => "ai-sing-cancel",
-        "no-speech" => "ai-sing-no-speech",
-        "permission" => "ai-sing-permission",
-        "needs-groq" => "ai-sing-needs-groq",
-        "found" => "ai-sing-found",
-        "heard" => "ai-sing-heard",
-        "setting" => "ai-sing-setting",
-        "disclosure" => "ai-sing-disclosure",
+    match key.as_str() {
+        "title" => ytm_core::i18n::text("ai-sing").to_owned(),
+        "notice" => ytm_core::i18n::text("ai-sing-notice").to_owned(),
+        "notice-accept" => ytm_core::i18n::text("ai-sing-notice-accept").to_owned(),
+        "hint" => ytm_core::i18n::text("ai-sing-hint").to_owned(),
+        "record" => ytm_core::i18n::text("ai-sing-record").to_owned(),
+        "recording" => ytm_core::i18n::text("ai-sing-recording").to_owned(),
+        "stop" => ytm_core::i18n::text("ai-sing-stop").to_owned(),
+        "retry" => ytm_core::i18n::text("ai-sing-retry").to_owned(),
+        "cancel" => ytm_core::i18n::text("ai-sing-cancel").to_owned(),
+        "no-speech" => ytm_core::i18n::text("ai-sing-no-speech").to_owned(),
+        "permission" => ytm_core::i18n::text("ai-sing-permission").to_owned(),
+        "needs-groq" => ytm_core::i18n::text("ai-sing-needs-groq").to_owned(),
+        "found" => ytm_core::i18n::text("ai-sing-found").to_owned(),
+        "heard" => ytm_core::i18n::text("ai-sing-heard").to_owned(),
+        "setting" => ytm_core::i18n::text("ai-sing-setting").to_owned(),
+        "disclosure" => ytm_core::i18n::text("ai-sing-disclosure").to_owned(),
         _ => return key,
-    };
-    ytm_core::i18n::text(id).to_owned()
+    }
 }
 
 /// Replay's aggregate for one month: counts and top artist names, never the play log.
@@ -420,17 +417,16 @@ impl YtmClient {
 
 #[uniffi::export]
 pub fn ai_replay_text(key: String) -> String {
-    let id = match key.as_str() {
-        "write" => "ai-replay-write",
-        "caption" => "ai-replay-caption",
-        "consent" => "ai-replay-consent",
-        "accept" => "ai-replay-consent-accept",
-        "decline" => "ai-replay-consent-decline",
-        "disclosure" => "ai-replay-disclosure",
-        "share" => "ai-replay-share",
+    match key.as_str() {
+        "write" => ytm_core::i18n::text("ai-replay-write").to_owned(),
+        "caption" => ytm_core::i18n::text("ai-replay-caption").to_owned(),
+        "consent" => ytm_core::i18n::text("ai-replay-consent").to_owned(),
+        "accept" => ytm_core::i18n::text("ai-replay-consent-accept").to_owned(),
+        "decline" => ytm_core::i18n::text("ai-replay-consent-decline").to_owned(),
+        "disclosure" => ytm_core::i18n::text("ai-replay-disclosure").to_owned(),
+        "share" => ytm_core::i18n::text("ai-replay-share").to_owned(),
         _ => return key,
-    };
-    ytm_core::i18n::text(id).to_owned()
+    }
 }
 
 #[derive(uniffi::Enum)]
@@ -473,16 +469,15 @@ impl YtmClient {
 
 #[uniffi::export]
 pub fn ai_playlist_text(key: String) -> String {
-    let id = match key.as_str() {
-        "suggest" => "ai-playlist-suggest",
-        "name" => "ai-playlist-name",
-        "description" => "ai-playlist-description",
-        "preview" => "ai-playlist-preview",
-        "accept" => "ai-playlist-accept",
-        "disclosure" => "ai-playlist-disclosure",
+    match key.as_str() {
+        "suggest" => ytm_core::i18n::text("ai-playlist-suggest").to_owned(),
+        "name" => ytm_core::i18n::text("ai-playlist-name").to_owned(),
+        "description" => ytm_core::i18n::text("ai-playlist-description").to_owned(),
+        "preview" => ytm_core::i18n::text("ai-playlist-preview").to_owned(),
+        "accept" => ytm_core::i18n::text("ai-playlist-accept").to_owned(),
+        "disclosure" => ytm_core::i18n::text("ai-playlist-disclosure").to_owned(),
         _ => return key,
-    };
-    ytm_core::i18n::text(id).to_owned()
+    }
 }
 
 /// One Jam member's additions, grouped on the phone under an anonymous label.
@@ -535,16 +530,87 @@ impl YtmClient {
 
 #[uniffi::export]
 pub fn ai_jam_text(key: String) -> String {
-    let id = match key.as_str() {
-        "blend" => "ai-jam-blend",
-        "working" => "ai-jam-working",
-        "added" => "ai-jam-added",
-        "empty" => "ai-jam-empty",
-        "not-host" => "ai-jam-not-host",
-        "disclosure" => "ai-jam-disclosure",
+    match key.as_str() {
+        "blend" => ytm_core::i18n::text("ai-jam-blend").to_owned(),
+        "working" => ytm_core::i18n::text("ai-jam-working").to_owned(),
+        "added" => ytm_core::i18n::text("ai-jam-added").to_owned(),
+        "empty" => ytm_core::i18n::text("ai-jam-empty").to_owned(),
+        "not-host" => ytm_core::i18n::text("ai-jam-not-host").to_owned(),
+        "disclosure" => ytm_core::i18n::text("ai-jam-disclosure").to_owned(),
         _ => return key,
-    };
-    ytm_core::i18n::text(id).to_owned()
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct AiAbout {
+    /// Only what MusicBrainz metadata documents.
+    pub facts: Vec<String>,
+    /// What the lyrics suggest, clearly an interpretation.
+    pub interpretation: Option<String>,
+}
+
+#[derive(uniffi::Enum)]
+pub enum AiAboutResult {
+    About { article: AiAbout },
+    /// Nothing documented and no lyrics: there is nothing to show.
+    NotEnough,
+    Failed { status: AiStatus },
+}
+
+#[uniffi::export]
+impl YtmClient {
+    pub async fn ai_about_song(
+        self: Arc<Self>,
+        video_id: String,
+        title: String,
+        artist: String,
+        album: Option<String>,
+        year: Option<u16>,
+    ) -> Result<AiAboutResult, YtmError> {
+        run(async move {
+            crate::require_video_id(&video_id)?;
+            crate::require_text(&title)?;
+            if artist.len() > 300 || album.as_ref().is_some_and(|album| album.len() > 300) {
+                return Err(YtmError::InvalidArgument);
+            }
+            let language = ytm_core::i18n::current();
+            let song = ai::about::Song {
+                video_id: &video_id,
+                title: &title,
+                artist: &artist,
+                album: album.as_deref(),
+                year,
+                language: &language,
+            };
+            Ok(match self.ai_about.about(&self.ai, &self.api, song).await {
+                Ok(ai::about::Answer::About(article)) => AiAboutResult::About {
+                    article: AiAbout {
+                        facts: article.facts,
+                        interpretation: article.interpretation,
+                    },
+                },
+                Ok(ai::about::Answer::NotEnough) => AiAboutResult::NotEnough,
+                Err(error) => AiAboutResult::Failed {
+                    status: error.into(),
+                },
+            })
+        })
+        .await
+    }
+}
+
+#[uniffi::export]
+pub fn ai_about_text(key: String) -> String {
+    match key.as_str() {
+        "title" => ytm_core::i18n::text("ai-about-title").to_owned(),
+        "facts" => ytm_core::i18n::text("ai-about-facts").to_owned(),
+        "interpretation" => ytm_core::i18n::text("ai-about-interpretation").to_owned(),
+        "label" => ytm_core::i18n::text("ai-about-label").to_owned(),
+        "not-enough" => ytm_core::i18n::text("ai-about-not-enough").to_owned(),
+        "close" => ytm_core::i18n::text("ai-about-close").to_owned(),
+        "menu" => ytm_core::i18n::text("ai-about-menu").to_owned(),
+        _ => return key,
+    }
 }
 
 #[derive(uniffi::Enum)]
@@ -591,15 +657,14 @@ impl YtmClient {
 
 #[uniffi::export]
 pub fn ai_lyrics_text(key: String) -> String {
-    let id = match key.as_str() {
-        "setting" => "ai-lyrics-setting",
-        "line" => "ai-lyrics-line",
-        "song" => "ai-lyrics-song",
-        "disclosure" => "ai-lyrics-disclosure",
-        "loading" => "ai-lyrics-loading",
-        "label" => "ai-lyrics-label",
-        "close" => "ai-lyrics-close",
+    match key.as_str() {
+        "setting" => ytm_core::i18n::text("ai-lyrics-setting").to_owned(),
+        "line" => ytm_core::i18n::text("ai-lyrics-line").to_owned(),
+        "song" => ytm_core::i18n::text("ai-lyrics-song").to_owned(),
+        "disclosure" => ytm_core::i18n::text("ai-lyrics-disclosure").to_owned(),
+        "loading" => ytm_core::i18n::text("ai-lyrics-loading").to_owned(),
+        "label" => ytm_core::i18n::text("ai-lyrics-label").to_owned(),
+        "close" => ytm_core::i18n::text("ai-lyrics-close").to_owned(),
         _ => return key,
-    };
-    ytm_core::i18n::text(id).to_owned()
+    }
 }

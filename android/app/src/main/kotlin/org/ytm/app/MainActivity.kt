@@ -59,6 +59,8 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import org.ytm.app.core.LocalChromePadding
 import org.ytm.app.core.LocalOpenTarget
+import org.ytm.app.core.LocalAboutSong
+import uniffi.ytm_ffi.Track
 import org.ytm.app.core.LocalHazeState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
@@ -206,6 +208,7 @@ private fun App(
     LifecycleEventEffect(Lifecycle.Event.ON_START) { org.ytm.app.update.Updater.checkIfDue(appContext) }
     org.ytm.app.update.UpdateDialog()
     val nav = rememberNavController()
+    var aboutSong by remember { mutableStateOf<Track?>(null) }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     // The tab whose stack the page on screen belongs to: the last tab root under it, so a
@@ -267,6 +270,10 @@ private fun App(
     CompositionLocalProvider(
         LocalSongActions provides model,
         LocalOpenTarget provides ::target,
+        LocalAboutSong provides if (preferences?.aiAbout == true) ({ track: Track ->
+            aboutSong = track
+            nav.navigate("about-song")
+        }) else null,
         LocalHideExplicit provides (preferences?.hideExplicit == true),
         LocalTapToToggle provides (preferences?.tapToToggle == true),
         LocalDownloadedSongs provides downloaded,
@@ -365,6 +372,9 @@ private fun App(
                         }
                         composable("sing-search") {
                             SingSearchScreen(music, model, close = { nav.popBackStack() })
+                        }
+                        composable("about-song") {
+                            aboutSong?.let { AboutSongScreen(music, it, close = { nav.popBackStack() }) }
                         }
                         composable("tracks/{list}", arguments = listOf(navArgument("list") { type = NavType.StringType })) { entry ->
                             val list = TrackList.valueOf(requireNotNull(entry.arguments?.getString("list")))

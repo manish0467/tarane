@@ -84,3 +84,11 @@ ai-jam-added = Added songs from the room's picks.
 ai-jam-empty = No blend songs were found.
 ai-jam-not-host = Only the host can blend for the room.
 ai-jam-disclosure = Members' names stay on the phone; only what each added is sent, with an anonymous label.
+
+ai-about-title = About this song
+ai-about-menu = About this song
+ai-about-facts = Documented
+ai-about-interpretation = From the lyrics
+ai-about-label = AI, may be wrong.
+ai-about-not-enough = There isn't enough documented information or lyrics for this song yet.
+ai-about-close = Close
