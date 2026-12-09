@@ -101,3 +101,6 @@ ai-help-no-key = Add an API key in AI settings to ask questions.
 ai-help-disclaimer = Answers come from the app's built-in help and may be incomplete.
 ai-help-open = Open
 ai-help-settings = AI settings
+
+ai-dj-setting = AI DJ
+ai-dj-disclosure = Short spoken introductions between songs, read by your phone's voice. Off by default; it is the only AI feature that runs in the background.

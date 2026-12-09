@@ -613,6 +613,73 @@ pub fn ai_about_text(key: String) -> String {
     }
 }
 
+/// A song the DJ may introduce: id, title and artist only.
+#[derive(uniffi::Record)]
+pub struct AiDjSong {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+}
+
+#[derive(uniffi::Record)]
+pub struct AiDjIntro {
+    pub track_id: String,
+    pub text: String,
+}
+
+#[derive(uniffi::Enum)]
+pub enum AiDjResult {
+    Intros { intros: Vec<AiDjIntro> },
+    Failed { status: AiStatus },
+}
+
+#[uniffi::export]
+impl YtmClient {
+    pub async fn ai_dj_intros(
+        self: Arc<Self>,
+        songs: Vec<AiDjSong>,
+    ) -> Result<AiDjResult, YtmError> {
+        run(async move {
+            if songs.len() > 20 {
+                return Err(YtmError::InvalidArgument);
+            }
+            let language = ytm_core::i18n::current();
+            let wanted: Vec<_> = songs
+                .iter()
+                .map(|song| ai::dj::Song {
+                    id: &song.id,
+                    title: &song.title,
+                    artist: &song.artist,
+                })
+                .collect();
+            Ok(match ai::dj::intros(&self.ai, wanted, &language).await {
+                Ok(intros) => AiDjResult::Intros {
+                    intros: intros
+                        .into_iter()
+                        .map(|intro| AiDjIntro {
+                            track_id: intro.track_id,
+                            text: intro.text,
+                        })
+                        .collect(),
+                },
+                Err(error) => AiDjResult::Failed {
+                    status: error.into(),
+                },
+            })
+        })
+        .await
+    }
+}
+
+#[uniffi::export]
+pub fn ai_dj_text(key: String) -> String {
+    match key.as_str() {
+        "setting" => ytm_core::i18n::text("ai-dj-setting").to_owned(),
+        "disclosure" => ytm_core::i18n::text("ai-dj-disclosure").to_owned(),
+        _ => return key,
+    }
+}
+
 #[derive(uniffi::Record)]
 pub struct AiHelpAnswer {
     pub answer: String,

@@ -52,6 +52,7 @@ class PlaybackService : MediaLibraryService() {
 
     private lateinit var jam: JamSession
     private lateinit var liveLyrics: LiveLyrics
+    private lateinit var dj: DjVoice
     private var roomLock: PowerManager.WakeLock? = null
     private var roomActive = false
     private var emptyRoomNotification = false
@@ -137,6 +138,8 @@ class PlaybackService : MediaLibraryService() {
         // The next songs in the queue go into the song cache as one plays, for skipping ahead offline.
         engine.addListener(Preloader(music, streams, scope))
         liveLyrics = LiveLyrics(this, engine, queue, music, scope).also { it.start() }
+        dj = DjVoice(this, engine, music, scope)
+        engine.addListener(dj)
         // The home-screen widget follows the song, its cover and play/pause.
         engine.addListener(object : Player.Listener {
             private var widget: Job? = null
@@ -177,7 +180,8 @@ class PlaybackService : MediaLibraryService() {
         }
         // While a crossfade brings the next song in, its volume rises from nothing to its own.
         fun updateVolume() {
-            engine.volume = volumeOf(engine.currentMediaItem) * crossfader.incoming * SleepTimer.volume.value * JamControls.volume
+            engine.volume = volumeOf(engine.currentMediaItem) * crossfader.incoming * SleepTimer.volume.value *
+                JamControls.volume * DjControls.volume
         }
         crossfader = Crossfader(players, scope,
             fadeMs = { music.settings.current.crossfadeSeconds * 1000L },
@@ -190,6 +194,8 @@ class PlaybackService : MediaLibraryService() {
         scope.launch { JamControls.duck.collect { updateVolume() } }
         // On a call in a Jam, the music plays on without a sound.
         scope.launch { JamControls.silent.collect { updateVolume() } }
+        // The AI DJ lowers the music while its introduction speaks, and brings it back after.
+        scope.launch { DjControls.duck.collect { updateVolume() } }
         JamControls.voiceDir = java.io.File(cacheDir, "jam-voice")
         SleepTimer.applyVolume = ::updateVolume
         scope.launch {
@@ -351,6 +357,7 @@ class PlaybackService : MediaLibraryService() {
         session.takeIf { controllerInfo.uid == applicationInfo.uid || controllerInfo.isTrusted || controllerInfo.packageName in CARS }
 
     override fun onDestroy() {
+        dj.release()
         liveLyrics.stop()
         JamControls.session = null
         SleepTimer.set(null)

@@ -66,26 +66,15 @@ pub async fn ask(client: &Client, question: &str, language: &str) -> Result<Repl
 
 fn read(value: &serde_json::Value) -> Result<Reply, Error> {
     let answer: Answer = serde_json::from_value(value.clone()).map_err(|_| Error::InvalidResponse)?;
-    let answer = answer.answer.trim();
-    if answer.is_empty() || answer.chars().count() > MAX_ANSWER {
+    let text = answer.answer.trim();
+    if text.is_empty() || text.chars().count() > MAX_ANSWER {
         return Err(Error::InvalidResponse);
     }
-    let mut seen = HashSet::new();
-    let actions = answer_actions(&answer_source(value), &mut seen);
+    let actions = answer_actions(&answer.actions, &mut HashSet::new());
     Ok(Reply {
-        answer: answer.to_owned(),
+        answer: text.to_owned(),
         actions,
     })
-}
-
-/// The answer's raw action ids, before the allowlist.
-fn answer_source(value: &serde_json::Value) -> Vec<String> {
-    value["actions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|action| action.as_str().map(str::to_owned))
-        .collect()
 }
 
 fn answer_actions(actions: &[String], seen: &mut HashSet<String>) -> Vec<String> {
