@@ -11,6 +11,7 @@ import org.ytm.app.core.Covers
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.DownloadStatus
 import kotlinx.coroutines.flow.first
+import uniffi.ytm_ffi.AiMixResult
 import uniffi.ytm_ffi.Card
 import uniffi.ytm_ffi.SearchScope
 import uniffi.ytm_ffi.ShelfKind
@@ -132,8 +133,25 @@ internal class AutoLibrary(private val context: Context, private val music: Musi
         return playable(songs, start, parent.takeIf { it.startsWith(PLAYLIST) }?.removePrefix(PLAYLIST))
     }
 
-    /** "Play … on Tarane": the songs a search finds, the best match first. */
+    /**
+     * A spoken request in the car. With Make a Mix on, it goes through the same AI mix
+     * pipeline as the phone, and its verified songs start through the media session. No
+     * listening history is sent: in the car there is no way to ask, so the artists are always
+     * empty. Anything unavailable or unverified falls back to an ordinary YouTube Music search.
+     */
     suspend fun voice(query: String): Pair<List<MediaItem>, Int>? {
+        if (music.settings.current.aiMix) {
+            try {
+                val mix = music.client().aiMakeMix(query, emptyList(), music.settings.current.hideExplicit)
+                if (mix is AiMixResult.Songs && mix.tracks.isNotEmpty()) {
+                    playable(visible(mix.tracks), 0, null)?.let { return it }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Offline, no key or a provider error: the ordinary search below still works.
+            }
+        }
         val songs = visible(music.client().search(query, SearchScope.EVERYWHERE).tracks)
         return playable(songs, 0, null)
     }

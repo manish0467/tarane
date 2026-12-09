@@ -10,8 +10,9 @@ below, and only for the features that need them.
   account's email address, name and YouTube handle, and the app's version, so Tarane's developer
   knows who uses it. Nothing about what you play or search is sent. To have your entry deleted,
   email [alenboshdev@gmail.com](mailto:alenboshdev@gmail.com).
-- **MusicBrainz** (`musicbrainz.org`), when you choose Soundtracks in Search: the name you searched
-  for, to find the show's or film's official soundtrack albums.
+- **MusicBrainz** (`musicbrainz.org`), when you choose Soundtracks in Search, or open About this
+  song: the name you searched for, or the song's title and artist, to find official soundtrack
+  albums or a recording's credits and release.
 - **Lyrics** (`lyrics.api.dacubeking.com`, `unison.betterlyrics.org`, `lrclib.net`): the song's
   YouTube ID, title, artist, album and length, to find its lyrics.
 - **Free Dictionary API** (`freedictionaryapi.com`), only when you hold a word in the lyrics: that
@@ -77,3 +78,44 @@ to the configured AI providers. A line explanation sends the chosen line and up 
 two nearby lines on either side. A song overview sends an excerpt capped at 4,000
 characters. Tarane caches successful explanations in the app's local cache so
 reopening one can avoid another provider request.
+
+Search in plain words sends the words you type and the app language to your configured
+AI providers. It then checks each suggested title and artist in YouTube Music and keeps
+only songs that were found; the short reason is written from your request and the song's
+own title and artist. Typed-lyrics search is unchanged and makes no AI request.
+
+Sing to search records about eight seconds of audio on the phone and sends that clip to
+Groq (`api.groq.com`, Whisper) to write out the words; no other provider gets it. The
+transcript then goes to the same lyric search as typed words, which may ask YouTube Music
+and the lyrics services above. The clip is held in memory only and discarded when the
+search ends, is cancelled, or the screen closes. It is never written to a log. Humming
+alone has no words and finds nothing.
+
+Write my month and Story caption on Replay send your configured AI providers only the
+month's totals, after you agree: minutes, plays, song and artist counts, and the top
+artist names. They never send the play log, an email or an account identifier. Answers
+are cached on the phone for that month and summary. The playlist name and description
+ideas send the playlist's current text and up to 30 song titles and artists; saving still
+goes through the app's own playlist edit.
+
+Blend for the room in a Jam sends the configured AI providers the radio candidate
+metadata and, for each member who added songs, an anonymous label and the songs they
+added. Member names stay on the phone. The room's queue itself is not sent; the host
+picks from candidates already offered by YouTube Music radio.
+
+About this song sends the AI providers the song's title, artist, album and year, the
+credits and release MusicBrainz returned, and a lyrics excerpt. It caches the answer on
+the phone. With no documented metadata and no lyrics it makes no request.
+
+Ask Tarane sends the question you type and the app language. The help text it answers
+from is bundled in the app, not uploaded. Its suggested buttons are destination ids from
+a fixed list, checked again by the app before anything opens.
+
+AI DJ (off by default) sends the configured AI providers the titles and artists of the
+next songs in the queue, up to five at a time, to write short introductions. Introductions
+are kept in memory and spoken by your phone's text-to-speech; they are not sent anywhere
+else. Generation stops when the provider reports no quota left.
+
+Android Auto spoken requests use the same Make a Mix path as the phone when Make a Mix is
+on, and an ordinary YouTube Music search otherwise. Listening history is never sent in
+the car, because there is no way to ask there.

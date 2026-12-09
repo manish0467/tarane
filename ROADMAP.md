@@ -119,6 +119,23 @@ crates/ytm-ffi/src/ai.rs   the exported calls and an AiError Kotlin can show (no
 
 Stages 1–5 are the main part. Each later stage is small once stage 0 exists.
 
+**Where things stand (December 2026).** All eight later stages are implemented on their own
+local branches, each with the AI contract (providers in the Rust core, keys from the secret
+store, one request per action, validated songs, bounded fallback, localized text) and
+automated tests. Nothing has been merged, pushed or installed.
+
+- Implemented and covered by automated tests: Search in plain words, Sing to search (WAV +
+  Groq request and silence handling), Replay writing and playlist ideas (aggregate-only
+  consent, caching), Jam blend (anonymous contributions, ID validation), About this song
+  (evidence gating), Ask Tarane (help file and action allowlist), AI DJ (intro binding and
+  ducking state), Android Auto (Make a Mix with no listening history, ordinary search
+  otherwise).
+- Awaiting device verification: real-provider answers for every new feature; recording and
+  permission flows for Sing to search; Android Auto voice in a car; AI DJ speech, ducking
+  and restore during calls, sleep timer and crossfade; Jam blend on two phones.
+- Still unverified from earlier stages: successful generation with a listener's real keys.
+  The Gemini, Groq and OpenRouter model-discovery and fallback fixes are kept.
+
 **Quota.** Gemini's limits vary by project, tier and model. Use the provider's response
 and active limits instead of quoting a daily allowance. Groq and OpenRouter can take over
 when their keys are configured. Check Groq's current transcription limits before shipping
