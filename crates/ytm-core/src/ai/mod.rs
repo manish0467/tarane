@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::platform::SecretStore;
 pub mod about;
+pub mod help;
 pub mod jam;
 pub mod lyrics;
 pub mod mix;

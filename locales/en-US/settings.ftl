@@ -92,3 +92,12 @@ ai-about-interpretation = From the lyrics
 ai-about-label = AI, may be wrong.
 ai-about-not-enough = There isn't enough documented information or lyrics for this song yet.
 ai-about-close = Close
+
+ai-help-title = Ask Tarane
+ai-help-placeholder = Ask how something works
+ai-help-send = Ask
+ai-help-thinking = Looking it up…
+ai-help-no-key = Add an API key in AI settings to ask questions.
+ai-help-disclaimer = Answers come from the app's built-in help and may be incomplete.
+ai-help-open = Open
+ai-help-settings = AI settings

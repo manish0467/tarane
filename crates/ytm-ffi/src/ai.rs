@@ -613,6 +613,59 @@ pub fn ai_about_text(key: String) -> String {
     }
 }
 
+#[derive(uniffi::Record)]
+pub struct AiHelpAnswer {
+    pub answer: String,
+    /// Allowlisted destination ids the app may turn into buttons.
+    pub actions: Vec<String>,
+}
+
+#[derive(uniffi::Enum)]
+pub enum AiHelpResult {
+    Answer { reply: AiHelpAnswer },
+    Failed { status: AiStatus },
+}
+
+#[uniffi::export]
+impl YtmClient {
+    pub async fn ai_ask(self: Arc<Self>, question: String) -> Result<AiHelpResult, YtmError> {
+        run(async move {
+            let question = question.trim();
+            if question.is_empty() || question.chars().count() > 500 {
+                return Err(YtmError::InvalidArgument);
+            }
+            let language = ytm_core::i18n::current();
+            Ok(match ai::help::ask(&self.ai, question, &language).await {
+                Ok(reply) => AiHelpResult::Answer {
+                    reply: AiHelpAnswer {
+                        answer: reply.answer,
+                        actions: reply.actions,
+                    },
+                },
+                Err(error) => AiHelpResult::Failed {
+                    status: error.into(),
+                },
+            })
+        })
+        .await
+    }
+}
+
+#[uniffi::export]
+pub fn ai_help_text(key: String) -> String {
+    match key.as_str() {
+        "title" => ytm_core::i18n::text("ai-help-title").to_owned(),
+        "placeholder" => ytm_core::i18n::text("ai-help-placeholder").to_owned(),
+        "send" => ytm_core::i18n::text("ai-help-send").to_owned(),
+        "thinking" => ytm_core::i18n::text("ai-help-thinking").to_owned(),
+        "no-key" => ytm_core::i18n::text("ai-help-no-key").to_owned(),
+        "disclaimer" => ytm_core::i18n::text("ai-help-disclaimer").to_owned(),
+        "open" => ytm_core::i18n::text("ai-help-open").to_owned(),
+        "settings" => ytm_core::i18n::text("ai-help-settings").to_owned(),
+        _ => return key,
+    }
+}
+
 #[derive(uniffi::Enum)]
 pub enum AiExplanation {
     Text { text: String },

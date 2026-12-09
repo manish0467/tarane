@@ -376,6 +376,25 @@ private fun App(
                         composable("about-song") {
                             aboutSong?.let { AboutSongScreen(music, it, close = { nav.popBackStack() }) }
                         }
+                        composable("ask") {
+                            // Only the destinations the app really has, checked again here.
+                            fun openHelpDestination(id: String) {
+                                when (id) {
+                                    "home" -> nav.navigate(Tab.HOME.route)
+                                    "search" -> nav.navigate(Tab.SEARCH.route)
+                                    "library", "saved-sessions" -> nav.navigate(Tab.LIBRARY.route)
+                                    "downloads" -> nav.navigate(Tab.DOWNLOADS.route)
+                                    "settings", "account" -> nav.navigate("settings")
+                                    "replay" -> nav.navigate("replay")
+                                    "history" -> nav.navigate("history")
+                                    "jam" -> model.showJam()
+                                    "smart-offline" -> nav.navigate("smart-offline")
+                                    "on-phone" -> nav.navigate("on-phone")
+                                    "offline-playlist" -> nav.navigate("offline-playlist")
+                                }
+                            }
+                            AskTaraneScreen(music, open = ::openHelpDestination, close = { nav.popBackStack() })
+                        }
                         composable("tracks/{list}", arguments = listOf(navArgument("list") { type = NavType.StringType })) { entry ->
                             val list = TrackList.valueOf(requireNotNull(entry.arguments?.getString("list")))
                             TrackListScreen(music, list) { nav.popBackStack() }
@@ -405,7 +424,7 @@ private fun App(
                             }
                         }
                         composable("spotify-transfer") { Inset { SpotifyTransferScreen(music) { nav.popBackStack() } } }
-                        composable("settings") { Inset { SettingsScreen(music) { nav.popBackStack() } } }
+                        composable("settings") { Inset { SettingsScreen(music, { nav.popBackStack() }, openHelp = { nav.navigate("ask") }) } }
                         composable(
                             route = "collection/{kind}/{id}",
                             arguments = listOf(

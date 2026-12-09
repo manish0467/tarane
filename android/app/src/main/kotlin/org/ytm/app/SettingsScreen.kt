@@ -49,10 +49,11 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import org.ytm.app.core.load
+import uniffi.ytm_ffi.aiHelpText
 import uniffi.ytm_ffi.StreamQuality
 
 @Composable
-internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
+internal fun SettingsScreen(music: MusicRepository, close: () -> Unit, openHelp: (() -> Unit)? = null) {
     val values by music.settings.values.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
@@ -175,6 +176,11 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 }
             }
             DriveSyncSettings(music)
+            if (openHelp != null && values?.aiHelp == true) {
+                SettingsGroup("Help") {
+                    SettingAction(aiHelpText("title"), aiHelpText("disclaimer"), action = openHelp)
+                }
+            }
             AiSettings(music, settings)
             SettingsGroup("Scrobbling") { ScrobbleSettings(music, settings) }
             SettingsGroup("Storage") {

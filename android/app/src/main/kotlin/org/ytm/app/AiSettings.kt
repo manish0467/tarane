@@ -31,6 +31,7 @@ import uniffi.ytm_ffi.aiReplayText
 import uniffi.ytm_ffi.aiPlaylistText
 import uniffi.ytm_ffi.aiJamText
 import uniffi.ytm_ffi.aiAboutText
+import uniffi.ytm_ffi.aiHelpText
 
 internal val AiProvider.label: String
     get() = when (this) {
@@ -75,6 +76,7 @@ internal fun AiSettings(music: MusicRepository, settings: PlaybackPreferences) {
                             music.settings.aiPlaylist(false)
                             music.settings.aiJam(false)
                             music.settings.aiAbout(false)
+                            music.settings.aiHelp(false)
                         }
                     }
                     is LoadState.Failed -> message = result.message
@@ -125,6 +127,10 @@ internal fun AiSettings(music: MusicRepository, settings: PlaybackPreferences) {
         }
         SettingSwitch(aiAboutText("menu"), settings.aiAbout && configured.isNotEmpty(), configured.isNotEmpty() && !busy) {
             scope.launch { music.settings.aiAbout(it) }
+        }
+        SettingSwitch(aiHelpText("title"), settings.aiHelp && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+            subtitle = aiHelpText("disclaimer")) {
+            scope.launch { music.settings.aiHelp(it) }
         }
         message?.let { Text(it) }
     }
