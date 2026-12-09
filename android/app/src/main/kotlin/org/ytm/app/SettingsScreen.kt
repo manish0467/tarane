@@ -175,7 +175,7 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 }
             }
             DriveSyncSettings(music)
-            AiSettings(music, settings.aiMix, settings.aiSteer, settings.aiLyrics)
+            AiSettings(music, settings.aiMix, settings.aiSteer, settings.aiLyrics, settings.aiSearch)
             SettingsGroup("Scrobbling") { ScrobbleSettings(music, settings) }
             SettingsGroup("Storage") {
                 SettingAction("Clear search history", "Forget the searches kept on this phone") {

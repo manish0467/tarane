@@ -76,6 +76,7 @@ data class PlaybackPreferences(
     val aiMix: Boolean = false,
     val aiSteer: Boolean = false,
     val aiLyrics: Boolean = false,
+    val aiSearch: Boolean = false,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -123,6 +124,7 @@ private val jamPausesForCalls = booleanPreferencesKey("jam_pauses_for_calls")
 private val aiMix = booleanPreferencesKey("ai_mix")
 private val aiSteer = booleanPreferencesKey("ai_steer")
 private val aiLyrics = booleanPreferencesKey("ai_lyrics")
+private val aiSearch = booleanPreferencesKey("ai_search")
 
 /** The crossfade lengths offered, in seconds; 0 is off. */
 val CROSSFADE_CHOICES = listOf(0, 3, 6, 9, 12)
@@ -180,6 +182,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             aiMix = prefs[aiMix] ?: false,
             aiSteer = prefs[aiSteer] ?: false,
             aiLyrics = prefs[aiLyrics] ?: false,
+            aiSearch = prefs[aiSearch] ?: false,
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -228,6 +231,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun aiMix(enabled: Boolean) { store.edit { it[aiMix] = enabled } }
     suspend fun aiSteer(enabled: Boolean) { store.edit { it[aiSteer] = enabled } }
     suspend fun aiLyrics(enabled: Boolean) { store.edit { it[aiLyrics] = enabled } }
+    suspend fun aiSearch(enabled: Boolean) { store.edit { it[aiSearch] = enabled } }
 
     /** Snoozes [snooze] (a song or an artist), replacing an earlier snooze of it; ended ones are cleared. */
     suspend fun snooze(snooze: Snooze) = editSnoozes { list -> list.filterNot { it.kind == snooze.kind && it.id == snooze.id } + snooze }

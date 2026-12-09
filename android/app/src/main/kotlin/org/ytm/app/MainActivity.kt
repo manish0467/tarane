@@ -344,6 +344,8 @@ private fun App(
                         composable(Tab.SEARCH.route) {
                             SearchScreen(music, ::target, mixAction = {
                                 if (preferences?.aiMix == true) AiMixEntry(compact = true) { nav.navigate("ai-mix") }
+                            }, aiSearchAction = {
+                                if (preferences?.aiSearch == true) AiSearchEntry(compact = true) { nav.navigate("ai-search") }
                             }) { destination ->
                                 nav.navigate(when (destination) {
                                     BrowseDestination.Charts -> "browse/charts"
@@ -355,6 +357,9 @@ private fun App(
                         }
                         composable("ai-mix") {
                             AiMixScreen(music, model, close = { nav.popBackStack() }, signIn = { nav.navigate("settings") })
+                        }
+                        composable("ai-search") {
+                            AiSearchScreen(music, model, close = { nav.popBackStack() })
                         }
                         composable("tracks/{list}", arguments = listOf(navArgument("list") { type = NavType.StringType })) { entry ->
                             val list = TrackList.valueOf(requireNotNull(entry.arguments?.getString("list")))

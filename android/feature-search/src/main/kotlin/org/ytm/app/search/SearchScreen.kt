@@ -224,6 +224,7 @@ fun SearchScreen(
     music: MusicRepository,
     onTarget: (Target) -> Unit,
     mixAction: (@Composable () -> Unit)? = null,
+    aiSearchAction: (@Composable () -> Unit)? = null,
     openBrowse: (BrowseDestination) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -266,6 +267,7 @@ fun SearchScreen(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     Row {
+                        aiSearchAction?.invoke()
                         mixAction?.invoke()
                         if (state.query.isNotEmpty()) IconButton(onClick = { model.edit(""); focus.requestFocus() }) {
                             Icon(Icons.Filled.Close, contentDescription = "Clear search")

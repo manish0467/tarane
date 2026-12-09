@@ -212,6 +212,68 @@ impl YtmClient {
     }
 }
 
+#[derive(uniffi::Record)]
+pub struct AiSong {
+    pub track: crate::Track,
+    pub reason: String,
+}
+
+#[derive(uniffi::Enum)]
+pub enum AiSongSearch {
+    Songs { songs: Vec<AiSong> },
+    Failed { status: AiStatus },
+}
+
+#[uniffi::export]
+impl YtmClient {
+    pub async fn ai_search_words(
+        self: Arc<Self>,
+        query: String,
+        hide_explicit: bool,
+    ) -> Result<AiSongSearch, YtmError> {
+        run(async move {
+            let query = query.trim();
+            if query.is_empty() || query.chars().count() > 500 {
+                return Err(YtmError::InvalidArgument);
+            }
+            let language = ytm_core::i18n::current();
+            Ok(
+                match ai::search::search(&self.ai, &self.api, query, &language, hide_explicit).await {
+                    Ok(picks) => AiSongSearch::Songs {
+                        songs: picks
+                            .into_iter()
+                            .map(|pick| AiSong {
+                                track: pick.track.into(),
+                                reason: pick.reason,
+                            })
+                            .collect(),
+                    },
+                    Err(error) => AiSongSearch::Failed {
+                        status: error.into(),
+                    },
+                },
+            )
+        })
+        .await
+    }
+}
+
+#[uniffi::export]
+pub fn ai_search_text(key: String) -> String {
+    let id = match key.as_str() {
+        "title" => "ai-search",
+        "prompt" => "ai-search-prompt",
+        "example" => "ai-search-example",
+        "generate" => "ai-search-generate",
+        "empty" => "ai-search-no-matches",
+        "play" => "ai-search-play",
+        "setting" => "ai-search-setting",
+        "disclosure" => "ai-search-disclosure",
+        _ => return key,
+    };
+    ytm_core::i18n::text(id).to_owned()
+}
+
 #[derive(uniffi::Enum)]
 pub enum AiExplanation {
     Text { text: String },

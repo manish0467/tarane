@@ -36,3 +36,12 @@ ai-lyrics-disclosure = Requests send the song title and relevant lyrics to your 
 ai-lyrics-loading = Working on an interpretation…
 ai-lyrics-label = AI interpretation. Other readings are possible.
 ai-lyrics-close = Close
+
+ai-search = Search in plain words
+ai-search-prompt = Describe the song
+ai-search-example = That slow Arijit rain song from 2019
+ai-search-generate = Find songs
+ai-search-no-matches = No songs could be verified. Try more detail, like an artist or a year.
+ai-search-play = Play these songs
+ai-search-setting = Search in plain words
+ai-search-disclosure = Sends your description to your configured AI providers, then checks each suggested song in YouTube Music.

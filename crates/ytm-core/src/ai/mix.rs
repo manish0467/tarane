@@ -91,13 +91,7 @@ pub async fn build(
 }
 
 fn matches(proposal: &Proposal, track: &Track) -> bool {
-    let artist = words(&proposal.artist);
-    !artist.is_empty()
-        && words(&proposal.title) == words(&track.title)
-        && track
-            .artists
-            .iter()
-            .any(|candidate| words(&candidate.name) == artist)
+    super::same_song(&proposal.title, &proposal.artist, track)
 }
 
 #[cfg(test)]

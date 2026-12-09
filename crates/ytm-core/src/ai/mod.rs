@@ -7,7 +7,20 @@ use serde_json::{Value, json};
 use crate::platform::SecretStore;
 pub mod lyrics;
 pub mod mix;
+pub mod search;
 pub mod steer;
+
+/// Whether a proposed title and artist name the same song as a YouTube Music result. Words
+/// are compared the way lyric search compares them, so punctuation and case don't matter.
+pub(crate) fn same_song(title: &str, artist: &str, track: &crate::model::Track) -> bool {
+    let artist = crate::lyric_search::words(artist);
+    !artist.is_empty()
+        && crate::lyric_search::words(title) == crate::lyric_search::words(&track.title)
+        && track
+            .artists
+            .iter()
+            .any(|candidate| crate::lyric_search::words(&candidate.name) == artist)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {
