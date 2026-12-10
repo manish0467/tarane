@@ -118,7 +118,7 @@ impl Api {
     }
 
     #[cfg(feature = "test-support")]
-    pub(crate) fn recorded(&self, endpoint: &str, body: &Value) -> Option<Value> {
+    pub fn recorded(&self, endpoint: &str, body: &Value) -> Option<Value> {
         self.recorded_response.get().map(|response| response(endpoint, body))
     }
 
@@ -563,6 +563,22 @@ impl Api {
     /// GET `url` as the signed-in account, the way the web player sends its stats pings.
     pub async fn get_signed_in(&self, url: &str, query: &[(&str, &str)]) -> anyhow::Result<()> {
         let account = self.account().ok_or_else(|| anyhow::anyhow!("sign in first"))?;
+        #[cfg(feature = "test-support")]
+        if let Some(response) = self.recorded(
+            "get_signed_in",
+            &json!({
+                "url": url,
+                "query": query
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), Value::String((*v).to_owned())))
+                    .collect::<serde_json::Map<_, _>>(),
+            }),
+        ) {
+            if let Some(err) = response.as_str() {
+                anyhow::bail!("{err}");
+            }
+            return Ok(());
+        }
         let req = self.http()
             .get(url)
             .query(query)

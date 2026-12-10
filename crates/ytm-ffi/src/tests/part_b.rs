@@ -654,3 +654,114 @@ async fn network_changed_clears_range_decisions_and_isolates_old_probes() {
     old_probe.set(false).unwrap();
     assert_eq!(client.range_status().get(), None);
 }
+
+#[tokio::test]
+async fn report_play_signed_out_returns_none() {
+    let (_profile, client) = open_client().await;
+    assert!(client.report_play("gIhejm0k3dU".into()).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn report_play_and_watchtime() {
+    let calls = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
+    let seen = calls.clone();
+    let (_profile, client) = signed(move |endpoint, body| {
+        seen.lock().unwrap().push((endpoint.to_owned(), body.clone()));
+        match endpoint {
+            "jsc/sts" => json!(20767),
+            "player" => json!({
+                "playbackTracking": {
+                    "videostatsPlaybackUrl": {"baseUrl": "https://music.youtube.com/api/stats/playback"},
+                    "videostatsWatchtimeUrl": {"baseUrl": "https://music.youtube.com/api/stats/watchtime"},
+                    "videostatsScheduledFlushWalltimeSeconds": [10, 20, 30],
+                    "videostatsDefaultFlushIntervalSeconds": 40
+                }
+            }),
+            "get_signed_in" => Value::Null,
+            _ => panic!("unexpected endpoint {endpoint}"),
+        }
+    })
+    .await;
+
+    let report = client
+        .clone()
+        .report_play("gIhejm0k3dU".into())
+        .await
+        .unwrap()
+        .expect("signed-in play report");
+    assert_eq!(report.flush_at_seconds, vec![10, 20, 30]);
+    assert_eq!(report.flush_every_seconds, 40);
+
+    client
+        .clone()
+        .report_watchtime(report.handle.clone(), 0.0, 10.0, 10.0, false)
+        .await
+        .unwrap();
+    client
+        .clone()
+        .report_watchtime(report.handle, 10.0, 25.0, 25.0, true)
+        .await
+        .unwrap();
+
+    let recorded = calls.lock().unwrap();
+    assert_eq!(recorded[1].0, "player");
+    assert_eq!(recorded[1].1["videoId"], "gIhejm0k3dU");
+    assert_eq!(
+        recorded[1].1["playbackContext"]["contentPlaybackContext"]["signatureTimestamp"],
+        20767
+    );
+
+    assert_eq!(recorded[2].0, "get_signed_in");
+    assert_eq!(recorded[2].1["url"], "https://music.youtube.com/api/stats/playback");
+    assert_eq!(recorded[2].1["query"]["ver"], "2");
+    assert_eq!(recorded[2].1["query"]["c"], "WEB_REMIX");
+    let cpn = recorded[2].1["query"]["cpn"].as_str().unwrap().to_owned();
+    assert_eq!(cpn.len(), 16);
+
+    assert_eq!(recorded[3].0, "get_signed_in");
+    assert_eq!(recorded[3].1["url"], "https://music.youtube.com/api/stats/watchtime");
+    assert_eq!(recorded[3].1["query"]["cpn"], cpn);
+    assert_eq!(recorded[3].1["query"]["st"], "0.000");
+    assert_eq!(recorded[3].1["query"]["et"], "10.000");
+    assert_eq!(recorded[3].1["query"]["cmt"], "10.000");
+    assert_eq!(recorded[3].1["query"]["rt"], "10.000");
+    assert_eq!(recorded[3].1["query"]["state"], "playing");
+    assert!(recorded[3].1["query"].get("final").is_none());
+
+    assert_eq!(recorded[4].0, "get_signed_in");
+    assert_eq!(recorded[4].1["query"]["st"], "10.000");
+    assert_eq!(recorded[4].1["query"]["et"], "25.000");
+    assert_eq!(recorded[4].1["query"]["state"], "paused");
+    assert_eq!(recorded[4].1["query"]["final"], "1");
+}
+
+#[tokio::test]
+async fn report_watchtime_rejects_after_sign_out() {
+    let (_profile, client) = signed(|endpoint, _| match endpoint {
+        "jsc/sts" => json!(20767),
+        "player" => json!({
+            "playbackTracking": {
+                "videostatsPlaybackUrl": {"baseUrl": "https://music.youtube.com/api/stats/playback"},
+                "videostatsWatchtimeUrl": {"baseUrl": "https://music.youtube.com/api/stats/watchtime"}
+            }
+        }),
+        "get_signed_in" => Value::Null,
+        _ => panic!("unexpected endpoint {endpoint}"),
+    })
+    .await;
+
+    let report = client
+        .clone()
+        .report_play("gIhejm0k3dU".into())
+        .await
+        .unwrap()
+        .unwrap();
+    client.clone().sign_out(SignInSite::Google).await.unwrap();
+
+    assert!(matches!(
+        client
+            .report_watchtime(report.handle, 0.0, 5.0, 5.0, true)
+            .await,
+        Err(YtmError::AccountChanged)
+    ));
+}

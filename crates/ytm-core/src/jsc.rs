@@ -44,14 +44,61 @@ pub struct Solver {
     dir: PathBuf,
     worker: Mutex<Option<Sender<Job>>>,
     player: tokio::sync::Mutex<Option<(Player, Instant)>>,
+    sts: tokio::sync::Mutex<Option<(u32, Instant)>>,
     /// When preparing a player last failed: each song would otherwise download
     /// base.js (~2.5 MB) and preprocess it again.
     failed: Mutex<Option<Instant>>,
+    sts_failed: Mutex<Option<Instant>>,
 }
 
 impl Solver {
     pub fn new(data_dir: &Path) -> Self {
-        Self { dir: data_dir.join("ejs"), worker: Mutex::new(None), player: tokio::sync::Mutex::new(None), failed: Mutex::new(None) }
+        Self {
+            dir: data_dir.join("ejs"),
+            worker: Mutex::new(None),
+            player: tokio::sync::Mutex::new(None),
+            sts: tokio::sync::Mutex::new(None),
+            failed: Mutex::new(None),
+            sts_failed: Mutex::new(None),
+        }
+    }
+
+    /// The current player's `signatureTimestamp`, without running the JS preprocessor.
+    pub async fn signature_timestamp(&self, http: &reqwest::Client) -> anyhow::Result<u32> {
+        if let Ok(cached) = self.player.try_lock()
+            && let Some((p, _)) = cached.as_ref().filter(|(_, at)| at.elapsed() < PLAYER_TTL)
+        {
+            return Ok(p.sts);
+        }
+        let mut cached = self.sts.lock().await;
+        if let Some((sts, _)) = cached.as_ref().filter(|(_, at)| at.elapsed() < PLAYER_TTL) {
+            return Ok(*sts);
+        }
+        if self.sts_failed.lock().unwrap().is_some_and(|at| at.elapsed() < Duration::from_secs(600)) {
+            anyhow::bail!("the player signatureTimestamp couldn't be fetched a moment ago");
+        }
+        let res = self.fetch_sts(http).await;
+        match res {
+            Ok(sts) => *cached = Some((sts, Instant::now())),
+            Err(_) => *self.sts_failed.lock().unwrap() = Some(Instant::now()),
+        }
+        res
+    }
+
+    async fn fetch_sts(&self, http: &reqwest::Client) -> anyhow::Result<u32> {
+        let iframe = http.get("https://www.youtube.com/iframe_api").send().await?.error_for_status()?.text().await?;
+        let id = player_id(&iframe).ok_or_else(|| anyhow::anyhow!("no player version in iframe_api"))?;
+        let sts_path = self.dir.join(format!("{id}.sts"));
+        if let Some(sts) = std::fs::read_to_string(&sts_path).ok().and_then(|s| s.trim().parse().ok()) {
+            return Ok(sts);
+        }
+        let url = format!("https://www.youtube.com/s/player/{id}/player_ias.vflset/en_US/base.js");
+        let base = http.get(url).send().await?.error_for_status()?.text().await?;
+        let sts = signature_timestamp(&base).ok_or_else(|| anyhow::anyhow!("no signatureTimestamp in player {id}"))?;
+        if let Err(e) = std::fs::create_dir_all(&self.dir).and_then(|()| std::fs::write(&sts_path, sts.to_string())) {
+            log::warn!("couldn't cache player {id} signatureTimestamp: {e}");
+        }
+        Ok(sts)
     }
 
     /// The current player version, preprocessed and ready to solve with.

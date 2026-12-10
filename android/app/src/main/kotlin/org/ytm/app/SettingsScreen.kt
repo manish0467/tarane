@@ -114,6 +114,11 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 }
                 SettingSwitch("Volume normalization", settings.normalize) { change { music.settings.normalize(it) } }
                 SettingSwitch("Skip SponsorBlock segments", settings.sponsorBlock) { change { music.settings.sponsorBlock(it) } }
+                SettingSwitch(
+                    "YouTube watch history",
+                    settings.youtubeHistory,
+                    subtitle = "Save songs you play to your signed-in YouTube history, Recap and recommendations",
+                ) { change { music.settings.youtubeHistory(it) } }
             }
             SettingsGroup("Live lyrics") { LiveLyricsSetting(music, settings.liveLyrics) }
             SettingsGroup("Browsing") {

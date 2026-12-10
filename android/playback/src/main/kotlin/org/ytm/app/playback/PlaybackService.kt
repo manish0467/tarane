@@ -51,6 +51,7 @@ class PlaybackService : MediaLibraryService() {
 
     private lateinit var jam: JamSession
     private lateinit var liveLyrics: LiveLyrics
+    private lateinit var youtubeHistory: YouTubeHistory
     private var roomLock: PowerManager.WakeLock? = null
     private var roomActive = false
     private var emptyRoomNotification = false
@@ -128,6 +129,8 @@ class PlaybackService : MediaLibraryService() {
         equalizer.apply(music.settings.current)
         engine.addListener(ListeningSession(engine, music, scope))
         engine.addListener(ListeningPing(engine, music, scope))
+        youtubeHistory = YouTubeHistory(engine, music, scope)
+        engine.addListener(youtubeHistory)
         // The next songs in the queue go into the song cache as one plays, for skipping ahead offline.
         engine.addListener(Preloader(music, streams, scope))
         liveLyrics = LiveLyrics(this, engine, queue, music, scope).also { it.start() }
@@ -316,6 +319,7 @@ class PlaybackService : MediaLibraryService() {
         session.takeIf { controllerInfo.uid == applicationInfo.uid || controllerInfo.isTrusted || controllerInfo.packageName in CARS }
 
     override fun onDestroy() {
+        youtubeHistory.close()
         liveLyrics.stop()
         JamControls.session = null
         SleepTimer.set(null)

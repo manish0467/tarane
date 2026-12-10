@@ -29,7 +29,8 @@ use account::Challenges;
 pub use account::{Account, ChallengeOutcome, Channel, Channels, SignInResult, SignInSite};
 pub use integrations::*;
 pub use library::{
-    AddResult, DuplicatePolicy, LibrarySnapshot, PlaylistRemoval, PlaylistSortToken, SongRating,
+    AddResult, DuplicatePolicy, LibrarySnapshot, PlayReport, PlayReportHandle, PlaylistRemoval,
+    PlaylistSortToken, SongRating,
 };
 pub use lyrics::{Lyrics, LyricsLine};
 pub use platform::{

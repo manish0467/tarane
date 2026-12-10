@@ -60,6 +60,8 @@ data class PlaybackPreferences(
     val country: String? = null,
     /** Where the line being sung shows while the app is in the background. */
     val liveLyrics: LiveLyricsMode = LiveLyricsMode.OFF,
+    /** Save songs you play to your signed-in YouTube watch history, Recap and recommendations. */
+    val youtubeHistory: Boolean = true,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -98,6 +100,7 @@ private val autoplay = booleanPreferencesKey("autoplay")
 private val listeningCount = booleanPreferencesKey("listening_count")
 private val country = stringPreferencesKey("content_country")
 private val liveLyrics = stringPreferencesKey("live_lyrics")
+private val youtubeHistory = booleanPreferencesKey("youtube_history")
 
 /** How many songs Smart Offline can keep. */
 val SMART_SIZES = listOf(25, 50, 100, 200)
@@ -143,6 +146,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             listeningCount = prefs[listeningCount] ?: true,
             country = prefs[country]?.takeIf { it.isNotBlank() },
             liveLyrics = LiveLyricsMode.entries.firstOrNull { it.name == prefs[liveLyrics] } ?: LiveLyricsMode.OFF,
+            youtubeHistory = prefs[youtubeHistory] ?: true,
         )
     }.catch { error ->
         if (error !is IOException) throw error
@@ -183,6 +187,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun autoplay(enabled: Boolean) { store.edit { it[autoplay] = enabled } }
     suspend fun listeningCount(enabled: Boolean) { store.edit { it[listeningCount] = enabled } }
     suspend fun liveLyrics(mode: LiveLyricsMode) { store.edit { it[liveLyrics] = mode.name } }
+    suspend fun youtubeHistory(enabled: Boolean) { store.edit { it[youtubeHistory] = enabled } }
     /** Null goes back to the device's country. */
     suspend fun country(code: String?) { store.edit { if (code == null) it.remove(country) else it[country] = code } }
     suspend fun storageLimitMb(mb: Int) { store.edit { it[storageLimit] = mb.coerceAtLeast(100) } }
