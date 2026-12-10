@@ -5,7 +5,10 @@ below, and only for the features that need them.
 
 - **YouTube Music and Google** (`music.youtube.com`, `youtube.com`, `youtubei.googleapis.com`,
   `googlevideo.com`, `googleusercontent.com`, `accounts.google.com`): browsing, search, playback,
-  downloads, and your library, likes and playlists. Your sign-in itself stays on your phone.
+  downloads, and your library, likes and playlists. While signed in, the songs you play are also
+  reported to your account, the way music.youtube.com does, so they appear in your YouTube Music
+  history and feed Recap and recommendations. Settings › Playback, "Save plays to YouTube
+  history" turns that off. Your sign-in itself stays on your phone.
 - **Tarane's sign-up list** (on Neon, `neon.tech`), each time you sign in with Google: the
   account's email address, name and YouTube handle, and the app's version, so Tarane's developer
   knows who uses it. Nothing about what you play or search is sent. To have your entry deleted,
