@@ -61,7 +61,7 @@ data class PlaybackPreferences(
     /** Where the line being sung shows while the app is in the background. */
     val liveLyrics: LiveLyricsMode = LiveLyricsMode.OFF,
     /** Save songs you play to your signed-in YouTube watch history, Recap and recommendations. */
-    val youtubeHistory: Boolean = true,
+    val youtubeHistory: Boolean = false,
 ) {
     fun scrobbles(service: ScrobbleService) = when (service) {
         ScrobbleService.LAST_FM -> lastFm
@@ -146,7 +146,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             listeningCount = prefs[listeningCount] ?: true,
             country = prefs[country]?.takeIf { it.isNotBlank() },
             liveLyrics = LiveLyricsMode.entries.firstOrNull { it.name == prefs[liveLyrics] } ?: LiveLyricsMode.OFF,
-            youtubeHistory = prefs[youtubeHistory] ?: true,
+            youtubeHistory = prefs[youtubeHistory] ?: false,
         )
     }.catch { error ->
         if (error !is IOException) throw error
