@@ -1,5 +1,8 @@
 package org.ytm.app
 
+import org.ytm.app.core.aiMessage
+import org.ytm.app.core.LoadState
+import org.ytm.app.core.load
 import android.app.Application
 import android.content.ComponentName
 import androidx.lifecycle.AndroidViewModel
@@ -7,16 +10,27 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.*
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.media3.session.SessionResult
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.ytm.app.core.*
 import org.ytm.app.playback.JamControls
+import org.ytm.app.core.covers
 import uniffi.ytm_ffi.JamAction
 import org.ytm.app.playback.PlaybackService
 import org.ytm.app.playback.asMediaItem
+import org.ytm.app.playback.SteeredQueue
+import org.ytm.app.playback.toTrack
 import uniffi.ytm_ffi.SearchScope
+import uniffi.ytm_ffi.AiMixResult
+import uniffi.ytm_ffi.JamContribution
+import uniffi.ytm_ffi.aiJamText
+import uniffi.ytm_ffi.AiExplanation
+import uniffi.ytm_ffi.AiStatus
+import uniffi.ytm_ffi.DuplicatePolicy
 import uniffi.ytm_ffi.Track
 import uniffi.ytm_ffi.Lyrics
+import uniffi.ytm_ffi.LyricsExtras
 import uniffi.ytm_ffi.SongRating
 import androidx.core.content.ContextCompat
 
@@ -43,8 +57,14 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     private val mutable = MutableStateFlow(Playing())
     val state = mutable.asStateFlow()
+    private val dismissedState = MutableStateFlow(false)
+    /** The mini player was swiped away: playback stopped, the queue kept, and the mini player hidden until something plays. */
+    val dismissed = dismissedState.asStateFlow()
     private val lyricsState = MutableStateFlow<Pair<String, LoadState<Lyrics?>>?>(null)
     val lyrics = lyricsState.asStateFlow()
+    private val extrasState = MutableStateFlow<Pair<String, LoadState<LyricsExtras?>>?>(null)
+    /** The playing song's lyrics translated and in English letters, while either is switched on. */
+    val lyricsExtras = extrasState.asStateFlow()
 
     val settings = music.settings
     /** The phone's play log, for what's played in the Jam so far. */
@@ -65,10 +85,22 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     }
 
     init {
+        viewModelScope.launch { org.ytm.app.playback.SleepTimer.ended.collect { messages.emit("Sleep timer ended") } }
         viewModelScope.launch {
             state.map { it.current?.mediaId?.substringBefore('/') }.distinctUntilChanged().collectLatest { id ->
                 lyricsState.value = id?.let { it to LoadState.Loading }
                 if (id != null) lyricsState.value = id to load { music.client().lyrics(id) }
+            }
+        }
+        viewModelScope.launch {
+            val wanted = settings.values.map { it?.lyricsTranslate == true || it?.lyricsRomanize == true }.distinctUntilChanged()
+            combine(lyricsState, wanted) { lyrics, on -> lyrics.takeIf { on } }.distinctUntilChanged().collectLatest { loaded ->
+                val (id, state) = loaded ?: run { extrasState.value = null; return@collectLatest }
+                val words = (state as? LoadState.Ready)?.value ?: run { extrasState.value = null; return@collectLatest }
+                extrasState.value = id to LoadState.Loading
+                extrasState.value = id to load {
+                    music.client().lyricsExtras(id, words.source, words.textLines(), words.language, translationLanguage())
+                }
             }
         }
         viewModelScope.launch {
@@ -87,9 +119,24 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
 
     private fun update() {
         val p = player ?: return
+        val playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playerError == null
         mutable.value = Playing(List(p.mediaItemCount, p::getMediaItemAt), p.currentMediaItemIndex,
-            p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playerError == null,
-            p.shuffleModeEnabled, p.repeatMode, p.duration.coerceAtLeast(0), p.playerError != null, position())
+            playing, p.shuffleModeEnabled, p.repeatMode, p.duration.coerceAtLeast(0), p.playerError != null, position())
+        // Playing again, from wherever it was started, brings the mini player back.
+        if (playing) dismissedState.value = false
+    }
+
+    /**
+     * Swiping the mini player down: stops playback and hides the mini player. The queue and
+     * the position stay, so Play (a headset, the car, a tap on the song) picks up from there.
+     */
+    fun dismiss() = command { p ->
+        // A guest's player follows the host's, so there's nothing here for a guest to stop.
+        if (jam.value.guest) return@command
+        p.pause()
+        // In a Jam the room follows this player: pause it, but keep it ready.
+        if (jam.value.code == null) p.stop()
+        dismissedState.value = true
     }
 
     private fun command(action: suspend (MediaController) -> Unit) = viewModelScope.launch {
@@ -106,6 +153,35 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     fun openJam(input: String?, name: String) = command { JamControls.open(input, name) }
     fun leaveJam() = command { JamControls.leave() }
     fun permissions(control: Boolean, queue: Boolean) = command { JamControls.permissions(control, queue) }
+    /** Listening sessions saved as playlists. */
+    val sessions get() = music.sessions
+    /** Google Drive sync: whether it's connected, for where saved sessions are kept. */
+    val drive get() = music.drive
+
+    /** Keeps [songs] (a listening session) as a playlist called [name]. */
+    fun saveSession(name: String, songs: List<Track>) {
+        viewModelScope.launch {
+            val saved = (load { music.sessions.save(name, songs.map { it.sessionSong() }) } as? LoadState.Failed)
+            messages.emit(saved?.message ?: "Saved “${name.trim()}” in your Library")
+        }
+    }
+    fun removeSessionSong(session: org.ytm.app.core.SavedSession, index: Int) {
+        viewModelScope.launch {
+            when (val result = load { music.sessions.removeSongs(session, setOf(index)) }) {
+                is LoadState.Ready -> messages.emit("Removed from playlist")
+                is LoadState.Failed -> messages.emit(result.message)
+                LoadState.Loading -> Unit
+            }
+        }
+    }
+
+    fun renameSession(id: String, name: String) { viewModelScope.launch { load { music.sessions.rename(id, name) } } }
+    fun deleteSession(id: String) {
+        viewModelScope.launch { (load { music.sessions.delete(id) } as? LoadState.Failed)?.let { messages.emit(it.message) } }
+    }
+
+    /** Hosting: whether the music stops for everyone while anyone in the Jam is on a call. */
+    fun jamPausesForCalls(on: Boolean) { viewModelScope.launch { music.settings.jamPausesForCalls(on) } }
 
     override fun play(songs: List<Track>, index: Int, playlist: String?) {
         command { p ->
@@ -195,6 +271,188 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         }
     }
 
+    suspend fun previewChatQueue(request: String, forJam: Boolean): ChatQueuePreview {
+        val room = jam.value
+        val player = connected.await()
+        val current = player.currentMediaItem?.toTrack() ?: throw ChatSkillException("Start playing a song first.")
+        val prefs = settings.current
+        if (forJam) {
+            if (!prefs.aiJam || !room.host || room.code == null) throw ChatSkillException("Host a Jam and enable Blend for the room in AI settings.")
+        } else {
+            if (!prefs.aiSteer || room.code != null) throw ChatSkillException("Enable Steer the radio in AI settings and leave the Jam to refine your queue.")
+            if (player.shuffleModeEnabled) throw ChatSkillException("Turn off shuffle before refining the queue.")
+        }
+        val snapshot = SteeredQueue.snapshot(player)
+        val rows = List(player.mediaItemCount) { player.getMediaItemAt(it).toTrack() }
+        val next = player.currentMediaItemIndex + 1
+        val upcoming = rows.drop(next)
+        val keep = if (forJam) upcoming.size else chatKeepCount(request).coerceAtMost(upcoming.size)
+        val excluded = rows.take(next + keep).map { it.id }.distinct()
+        val guests = if (forJam) upcoming.mapNotNull { track ->
+            JamControls.addedBy(track.id)?.let { it to track }
+        }.groupBy({ it.first }, { it.second }).values.mapNotNull { it.firstOrNull() } else emptyList()
+        val client = music.client()
+        val seeds = (listOf(current) + if (forJam) guests else upcoming.drop(keep)).map { it.id }.distinct().take(3)
+        val radio = client.aiRadioCandidates(seeds, excluded)
+        val candidates = eligibleAiSongs(if (forJam) radio else upcoming.drop(keep).take(25) + radio)
+            .filter { it.id !in excluded }.distinctBy { it.id }
+        val guestContext = guests.take(5).joinToString { it.title.take(20) }
+        val instruction = if (forJam && guestContext.isNotEmpty())
+            "$request. Existing guest picks that will play first: $guestContext." else request
+        val picks = chatRank(client, candidates, instruction, if (forJam) 10u else 15u)
+        if (picks.isEmpty()) throw ChatSkillException("No songs matched. Try a different description.")
+        return ChatQueuePreview(snapshot, picks, keep.takeUnless { forJam }, room.code, room.logId, keep)
+    }
+
+    suspend fun applyChatQueue(preview: ChatQueuePreview): String {
+        val controller = connected.await()
+        val pending = controller.sendCustomCommand(SteeredQueue.command,
+            SteeredQueue.request(preview.snapshot, preview.tracks.map { it.asMediaItem() }, preview.keepUpcoming,
+                preview.roomCode, preview.roomLog))
+        val result = withContext(Dispatchers.IO) { pending.get(5, java.util.concurrent.TimeUnit.SECONDS) }
+        if (result.resultCode != SessionResult.RESULT_SUCCESS || result.extras.getInt("count") == 0) {
+            throw ChatSkillException("The queue or room changed, or the proposed songs are unavailable. Refresh the preview.")
+        }
+        return "Queue updated."
+    }
+
+    private val steeringState = MutableStateFlow(false)
+    val steering = steeringState.asStateFlow()
+    private var playlistRecommendations: Job? = null
+
+    fun steerRadio(request: String) {
+        if (steeringState.value || !settings.current.aiSteer || jam.value.code != null) return
+        steeringState.value = true
+        command { p ->
+            val seed = p.currentMediaItem?.mediaId?.substringBefore('/') ?: return@command
+            val snapshot = SteeredQueue.snapshot(p)
+            val excluded = List(p.mediaItemCount) { p.getMediaItemAt(it).mediaId.substringBefore('/') }.distinct()
+            val client = music.client()
+            val candidates = eligibleAiSongs(client.aiRadioCandidates(listOf(seed), excluded))
+            if (snapshot != SteeredQueue.snapshot(p) || jam.value.code != null || !settings.current.aiSteer) {
+                messages.emit("The queue changed. Try steering again.")
+                return@command
+            }
+            when (val result = client.aiSteer(candidates, request, 15u)) {
+                is AiMixResult.Failed -> messages.emit(result.status.aiMessage())
+                is AiMixResult.Songs -> {
+                    val picks = eligibleAiSongs(result.tracks)
+                    if (picks.isEmpty()) {
+                        messages.emit("No radio songs matched that request.")
+                        return@command
+                    }
+                    val pending = p.sendCustomCommand(SteeredQueue.command,
+                        SteeredQueue.request(snapshot, picks.map { it.asMediaItem() }))
+                    val applied = withContext(Dispatchers.IO) { pending.get(5, java.util.concurrent.TimeUnit.SECONDS) }
+                    messages.emit(if (applied.resultCode != SessionResult.RESULT_SUCCESS) "The queue changed. Try steering again."
+                        else {
+                            val count = applied.extras.getInt("count")
+                            if (count == 0) "No new radio songs were added." else "Added $count songs to play next."
+                        })
+                }
+            }
+        }.invokeOnCompletion { steeringState.value = false }
+    }
+
+    fun addSimilarToPlaylist(id: String) {
+        if (!settings.current.aiSteer || playlistRecommendations?.isActive == true) return
+        playlistRecommendations = viewModelScope.launch {
+            messages.emit("Finding similar songs…")
+            val revision = music.accountRevision.value
+            when (val result = load {
+                val client = music.client()
+                val playlist = playlistTracks(id)
+                val existing = eligibleAiSongs(playlist)
+                if (existing.isEmpty()) return@load "This playlist has no eligible songs to start from."
+                val seeds = listOf(existing.first(), existing[existing.size / 2], existing.last()).map { it.id }.distinct()
+                val candidates = eligibleAiSongs(client.aiRadioCandidates(seeds, playlist.map { it.id }.distinct()))
+                if (!settings.current.aiSteer || revision != music.accountRevision.value) return@load "The account or AI setting changed. Try again."
+                when (val suggestions = client.aiSteer(candidates, "Choose songs similar to the radio seeds, with a variety of artists.", 10u)) {
+                    is AiMixResult.Failed -> suggestions.status.aiMessage()
+                    is AiMixResult.Songs -> {
+                        val picks = eligibleAiSongs(suggestions.tracks)
+                        if (picks.isEmpty()) return@load "No similar songs were found."
+                        if (!settings.current.aiSteer || revision != music.accountRevision.value) return@load "The account or AI setting changed. Try again."
+                        client.addToPlaylist(id, picks, DuplicatePolicy.SKIP)
+                        music.playlistsChanged()
+                        "Playlist updated with similar songs."
+                    }
+                }
+            }) {
+                is LoadState.Ready -> messages.emit(result.value)
+                is LoadState.Failed -> messages.emit(result.message)
+                LoadState.Loading -> Unit
+            }
+        }
+    }
+
+    private val blendingState = MutableStateFlow(false)
+    /** A Jam blend is being picked. */
+    val blending = blendingState.asStateFlow()
+
+    /**
+     * The host asks for the room's next songs: real radio candidates, balanced by what each
+     * member added. Member names stay here; contributions are grouped locally and sent under
+     * anonymous labels. Members may join or leave during the request, so the snapshot taken
+     * now is what is ranked, and only the original room can receive the result.
+     */
+    fun blendJam() {
+        val room = jam.value
+        if (!room.host || room.code == null || blendingState.value || !settings.current.aiJam) return
+        fun canApplyBlend() = settings.current.aiJam && jam.value.let {
+            it.host && it.code == room.code && it.logId == room.logId
+        }
+        val playing = state.value
+        val current = playing.current?.mediaId?.substringBefore('/') ?: return
+        val upcoming = playing.queue.drop(playing.index + 1)
+        val excluded = playing.queue.map { it.mediaId.substringBefore('/') }.distinct()
+        val seeds = (listOf(current) + upcoming.map { it.mediaId.substringBefore('/') }).distinct().take(3)
+        val byMember = LinkedHashMap<String, MutableList<String>>()
+        upcoming.forEach { item ->
+            val id = item.mediaId.substringBefore('/')
+            val who = JamControls.addedBy(id) ?: return@forEach
+            byMember.getOrPut(who) { mutableListOf() }
+                .add("${item.mediaMetadata.title} - ${item.mediaMetadata.artist}")
+        }
+        val contributions = byMember.values.take(8).mapIndexed { index, songs ->
+            JamContribution("member ${index + 1}", songs.take(10))
+        }
+        blendingState.value = true
+        viewModelScope.launch {
+            try {
+                val client = music.client()
+                val candidates = eligibleAiSongs(client.aiRadioCandidates(seeds, excluded))
+                if (!canApplyBlend()) return@launch
+                val result = client.aiJamBlend(candidates, contributions, 10u)
+                if (!canApplyBlend()) return@launch
+                when (result) {
+                    is AiMixResult.Failed -> messages.emit(result.status.aiMessage())
+                    is AiMixResult.Songs -> {
+                        val picks = eligibleAiSongs(result.tracks).filter { it.id !in excluded }
+                        if (picks.isEmpty()) { messages.emit(aiJamText("empty")); return@launch }
+                        val player = connected.await()
+                        if (!canApplyBlend()) return@launch
+                        val wasEmpty = player.mediaItemCount == 0
+                        player.addMediaItems(picks.map { it.asMediaItem() })
+                        if (wasEmpty) { player.prepare(); player.play() }
+                        messages.emit(aiJamText("added"))
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messages.emit(e.readableMessage())
+            } finally {
+                blendingState.value = false
+            }
+        }
+    }
+
+    private fun eligibleAiSongs(songs: List<Track>): List<Track> {
+        val prefs = settings.current
+        return songs.filterNot { (prefs.hideExplicit && it.explicit) || prefs.snoozed.covers(it) }
+    }
+
     override fun download(tracks: List<Track>, playlist: String?) {
         viewModelScope.launch {
             // A long playlist takes a moment to read to its end: say so, rather than seem to do nothing.
@@ -255,9 +513,37 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
 
     override fun addToPlaylist(track: Track) { playlistEdit.value = SongPlaylistEdit.Add(track) }
 
+    /** Snoozes a song or artist; when that's what's playing, it moves on to the next song. */
+    override fun snooze(snooze: org.ytm.app.core.Snooze) {
+        command { p ->
+            music.settings.snooze(snooze)
+            val days = ((snooze.until - System.currentTimeMillis() + 3_600_000) / 86_400_000).coerceAtLeast(1)
+            messages.emit("${snooze.label} snoozed for ${if (days == 1L) "a day" else "$days days"}")
+            val playing = p.currentMediaItem?.toTrack() ?: return@command
+            if (!jam.value.guest && listOf(snooze).covers(playing) && p.hasNextMediaItem()) p.seekToNextMediaItem()
+        }
+    }
+
+    fun wake(snooze: org.ytm.app.core.Snooze) = viewModelScope.launch { music.settings.wake(snooze.kind, snooze.id) }
+
     override fun removeFromPlaylist(track: Track, playlistId: String, setId: String) {
         playlistEdit.value = SongPlaylistEdit.Remove(track, playlistId, setId)
     }
+
+    override fun tap(songs: List<Track>, index: Int, playlist: String?) {
+        // A swiped-away song isn't shown as playing, so a tap on it starts it like any other.
+        val playingId = state.value.current?.takeUnless { dismissed.value }?.mediaId?.substringBefore('/')
+        if (settings.current.tapToToggle && playingId != null && songs.getOrNull(index)?.id == playingId) toggle()
+        else play(songs, index, playlist)
+    }
+
+    fun lyricsTranslate(on: Boolean) = viewModelScope.launch { settings.lyricsTranslate(on) }
+    suspend fun explainLyrics(id: String, song: String, lines: List<String>, line: Int?): AiExplanation {
+        if (!settings.current.aiLyrics) return AiExplanation.Failed(AiStatus.NoKey)
+        return music.client().aiExplainLyrics(id, song, lines, line?.toUInt())
+    }
+
+    fun lyricsRomanize(on: Boolean) = viewModelScope.launch { settings.lyricsRomanize(on) }
 
     fun toggle() = command { p ->
         if (jam.value.guest) { JamControls.request(JamAction.Toggle); return@command }
@@ -275,11 +561,28 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     /** Jump back (negative) or forward within the song, as the notification's skip buttons do. */
     fun skip(seconds: Int) = command { org.ytm.app.playback.skipBy(it, seconds * 1000L) }
 
-    /** The service's sleep timer: an elapsed-realtime deadline, [SLEEP_END_OF_SONG], or null when off. */
     val sleepTimer = org.ytm.app.playback.SleepTimer.until
+    val sleepMinutes = org.ytm.app.playback.SleepTimer.durationMinutes
+    val sleepSongs = org.ytm.app.playback.SleepTimer.remainingSongs
 
-    /** Pause after [minutes], at the end of this song ([SLEEP_END_OF_SONG]), or never (null). */
-    fun sleepIn(minutes: Int?) = org.ytm.app.playback.SleepTimer.set(minutes)
+    fun sleepIn(minutes: Int?) {
+        org.ytm.app.playback.SleepTimer.set(minutes)
+        if (minutes != null) viewModelScope.launch { settings.lastSleepMinutes(minutes) }
+        messages.tryEmit(if (minutes == null) "Sleep timer canceled" else "Sleep timer set")
+    }
+
+    fun sleepAfterSongs(count: Int) {
+        org.ytm.app.playback.SleepTimer.afterSongs(count)
+        messages.tryEmit("Sleep timer set")
+    }
+
+    fun sleepLonger(minutes: Int) {
+        org.ytm.app.playback.SleepTimer.extend(minutes)
+        messages.tryEmit("$minutes minutes added to the sleep timer")
+    }
+
+    /** 1 normally, falling to 0 while the sleep timer fades the music out. */
+    val sleepFade = org.ytm.app.playback.SleepTimer.volume
 
     override fun playShuffled(songs: List<Track>, playlist: String?) {
         if (songs.isEmpty()) return
@@ -315,6 +618,26 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     /** Whether the song is liked: a like made offline and not sent yet counts first. */
     suspend fun liked(id: String) = music.edits.pendingLike(id) ?: (music.client().songRating(id) == SongRating.LIKE)
 
+    private val likingSongs = mutableSetOf<String>()
+
+    override fun likeSong(track: Track) {
+        if (!likingSongs.add(track.id)) return
+        viewModelScope.launch {
+            try {
+                when (val result = load { like(track.id, true) }) {
+                    is LoadState.Ready -> {
+                        if (result.value) music.playlistsChanged()
+                        messages.emit(if (result.value) "Added to Liked songs" else "Will like when back online")
+                    }
+                    is LoadState.Failed -> messages.emit(result.message)
+                    LoadState.Loading -> Unit
+                }
+            } finally {
+                likingSongs.remove(track.id)
+            }
+        }
+    }
+
     /** Likes or unlikes the song; offline it's kept and sent later. True when it went now. */
     suspend fun like(id: String, value: Boolean): Boolean =
         music.edits.sendOrKeep(org.ytm.app.core.PendingEdit(kind = if (value) org.ytm.app.core.EditKind.LIKE else org.ytm.app.core.EditKind.UNLIKE, videoId = id)) {
@@ -328,8 +651,6 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     }
 }
 
-/** [PlayerModel.sleepIn] value for "at the end of this song". */
-internal const val SLEEP_END_OF_SONG = -1L
 
 /**
  * What to queue for [songs] from [index]. Online ([playable] null): all of them. Offline: only those

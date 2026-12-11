@@ -13,7 +13,7 @@ AutoName: Tarane
 
 AntiFeatures:
   NonFreeNet:
-    en-US: Plays music from YouTube Music. Optional features use Shazam, Spotify, Last.fm and other online services.
+    en-US: Plays music from YouTube Music. Optional features use Spotify, Last.fm and other online services.
   Tracking:
     en-US: Signing in with Google sends the account's email address, name and YouTube handle to the developer's sign-up list.
 

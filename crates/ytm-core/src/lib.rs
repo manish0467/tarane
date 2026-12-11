@@ -1,5 +1,6 @@
 //! Shared YouTube Music client and platform services.
 
+pub mod ai;
 pub mod downloads;
 pub mod hls_audio;
 pub mod i18n;
@@ -10,6 +11,7 @@ pub mod lastfm;
 pub mod link;
 pub mod listenbrainz;
 pub mod locale;
+pub mod lyric_search;
 pub mod lyrics;
 pub mod model;
 pub mod musicbrainz;

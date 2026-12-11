@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.LoadingRow
+import org.ytm.app.core.active
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
 import org.ytm.app.account.AccountSection
@@ -35,6 +36,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.ui.graphics.Color
 import org.ytm.app.core.GlassIconButton
 import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.HOLD_TO_LIKE_SECONDS
 import org.ytm.app.core.PillSegmentedControl
 import org.ytm.app.core.Shapes
 import org.ytm.app.core.glassFill
@@ -48,10 +50,11 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import org.ytm.app.core.load
+import uniffi.ytm_ffi.aiHelpText
 import uniffi.ytm_ffi.StreamQuality
 
 @Composable
-internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
+internal fun SettingsScreen(music: MusicRepository, close: () -> Unit, openHelp: (() -> Unit)? = null) {
     val values by music.settings.values.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
@@ -106,6 +109,59 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                 SettingSwitch("Autoplay", settings.autoplay, subtitle = "When the queue ends, keep playing similar songs") {
                     change { music.settings.autoplay(it) }
                 }
+                // Crossfade: songs blend into each other, each at its own matched loudness.
+                Text("Crossfade", Modifier.padding(start = 16.dp, top = 14.dp),
+                    style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.ink)
+                Text("Songs blend into the next, DJ-style, each at its own matched loudness. Off in a Jam.",
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkDim)
+                PillSegmentedControl(org.ytm.app.core.CROSSFADE_CHOICES.map { if (it == 0) "Off" else "${it}s" },
+                    org.ytm.app.core.CROSSFADE_CHOICES.indexOf(settings.crossfadeSeconds).coerceAtLeast(0),
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                    change { music.settings.crossfade(org.ytm.app.core.CROSSFADE_CHOICES[it]) }
+                }
+                SettingSwitch("Tap the playing song to pause", settings.tapToToggle,
+                    subtitle = "Tapping the song that's playing (in a list, on its cover, or Play on a one-song album or playlist) pauses or resumes it instead of starting it over") {
+                    change { music.settings.tapToToggle(it) }
+                }
+                SettingSwitch("Hold to like songs", settings.holdToLike,
+                    subtitle = "Hold a song row to add it to Liked songs. Release sooner to start playlist selection.") {
+                    change { music.settings.holdToLike(it) }
+                }
+                if (settings.holdToLike) {
+                    Text("Hold duration", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp),
+                        style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.ink)
+                    PillSegmentedControl(HOLD_TO_LIKE_SECONDS.map { "${it}s" },
+                        HOLD_TO_LIKE_SECONDS.indexOf(settings.holdToLikeSeconds),
+                        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                        change { music.settings.holdToLikeSeconds(HOLD_TO_LIKE_SECONDS[it]) }
+                    }
+                }
+                // What's snoozed (from a song's menu, Snooze…), each with when it ends and a way to end it now.
+                val snoozes = settings.snoozed.active()
+                if (snoozes.isNotEmpty()) {
+                    androidx.compose.material3.Text("Snoozed", Modifier.padding(start = 16.dp, top = 12.dp),
+                        style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    snoozes.forEach { snooze ->
+                        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                                androidx.compose.material3.Text(snooze.label, maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                androidx.compose.material3.Text(
+                                    (if (snooze.kind == org.ytm.app.core.Snooze.Kind.SONG) "Song" else "Artist") + " · until " +
+                                        android.text.format.DateUtils.formatDateTime(context, snooze.until,
+                                            android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_MONTH),
+                                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                                    color = org.ytm.app.core.LocalGlass.current.inkDim)
+                            }
+                            androidx.compose.material3.TextButton(onClick = { change { music.settings.wake(snooze.kind, snooze.id) } }) {
+                                androidx.compose.material3.Text("Wake")
+                            }
+                        }
+                    }
+                }
                 SettingSwitch("High quality on Wi-Fi", settings.quality == StreamQuality.HIGH) { change { music.settings.quality(it) } }
                 SettingSwitch("High quality on mobile data", settings.mobileQuality == StreamQuality.HIGH,
                     subtitle = "Uses more data; standard is lighter on your plan") { change { music.settings.mobileQuality(it) } }
@@ -138,6 +194,13 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                     } else change { music.settings.sharedDownloads(enabled) }
                 }
             }
+            DriveSyncSettings(music)
+            if (openHelp != null && values?.aiHelp == true) {
+                SettingsGroup("Help") {
+                    SettingAction(aiHelpText("title"), aiHelpText("disclaimer"), action = openHelp)
+                }
+            }
+            AiSettings(music, settings)
             SettingsGroup("Scrobbling") { ScrobbleSettings(music, settings) }
             SettingsGroup("Storage") {
                 SettingAction("Clear search history", "Forget the searches kept on this phone") {
@@ -169,11 +232,6 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit) {
                         automatic = it
                         org.ytm.app.update.Updater.setAutomatic(context, it)
                     }
-                }
-                SettingSwitch("Count me in \"listening now\"", settings.listeningCount,
-                    subtitle = "While music plays, adds one to the live count on the Tarane website. " +
-                        "Sends only a random number that changes each time the app starts") {
-                    change { music.settings.listeningCount(it) }
                 }
                 SettingAction("Licences", "Inter typeface: SIL Open Font License 1.1") { licences = true }
             }

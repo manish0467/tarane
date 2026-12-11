@@ -44,6 +44,8 @@ for (variant in listOf("debug", "release")) {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // The real org.json, for testing Drive sync's file (Android's is only a stub in unit tests).
+    testImplementation("org.json:json:20240303")
     implementation("androidx.room:room-runtime:2.7.0")
     // The song cache: what you have played stays on the phone, to play again offline.
     api("androidx.media3:media3-datasource:1.11.0")
@@ -51,6 +53,8 @@ dependencies {
     ksp("androidx.room:room-compiler:2.7.0")
     api("androidx.work:work-runtime:2.12.0")
     implementation("androidx.activity:activity:1.12.2")
+    // Drive sync's Google sign-in opens in a Custom Tab (the browser, inside the app).
+    implementation("androidx.browser:browser:1.10.0")
     implementation("androidx.datastore:datastore-preferences:1.3.0")
     api("androidx.core:core:1.19.1")
     implementation("net.java.dev.jna:jna:5.17.0@aar")

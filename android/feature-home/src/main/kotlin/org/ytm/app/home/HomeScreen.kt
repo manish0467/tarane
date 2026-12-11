@@ -79,6 +79,8 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
     private var filter: String? = null
     /** Recently played songs for "Jump back in"; empty when signed out or unavailable. */
     val recent = MutableStateFlow<List<uniffi.ytm_ffi.Track>>(emptyList())
+    /** "On this day": earlier days' listening from this phone's play log, offline too. */
+    val memories = MutableStateFlow<List<org.ytm.app.core.Memory>>(emptyList())
 
     init {
         viewModelScope.launch {
@@ -94,6 +96,9 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
             mutable.value = HomeState(content = load { music.client().home(params) })
         }
         // Only on the unfiltered feed: a mood chip asks for that mood, not for what you played.
+        if (params == null) viewModelScope.launch {
+            memories.value = (load { org.ytm.app.core.OnThisDay.load(music.plays) } as? LoadState.Ready)?.value.orEmpty()
+        }
         if (params == null) viewModelScope.launch {
             recent.value = (load { music.client().history() } as? LoadState.Ready)?.value
                 .orEmpty().distinctBy { it.id }.take(12)
@@ -136,6 +141,8 @@ fun HomeScreen(
     onTarget: (Target) -> Unit,
     openOfflineMix: () -> Unit = {},
     headerAction: (@Composable () -> Unit)? = null,
+    /** A card under the heading, such as the offer to sign in; it hides itself when it has nothing to say. */
+    topCard: (@Composable () -> Unit)? = null,
 ) {
     val model = viewModel { HomeViewModel(music) }
     val hideExplicit = LocalHideExplicit.current
@@ -144,6 +151,7 @@ fun HomeScreen(
     val list = rememberLazyListState()
     val loaded = (state.content as? LoadState.Ready)?.value
     val recent by model.recent.collectAsStateWithLifecycle()
+    val memories by model.memories.collectAsStateWithLifecycle()
     val pull = rememberPullToRefreshState()
     // Offline (or when Home can't load), the songs on the phone come first: a mix to play, and the songs.
     val online by music.isOnline.collectAsStateWithLifecycle()
@@ -189,6 +197,8 @@ fun HomeScreen(
         ) {
         LazyColumn(state = list, contentPadding = chromePadding()) {
             item { ScreenHeading(greeting(), action = headerAction) }
+            topCard?.let { card -> item(key = "top-card") { card() } }
+            if (memories.isNotEmpty()) item(key = "on-this-day") { OnThisDayCard(memories) }
             if (offline && onPhone.isNotEmpty()) {
                 item { OfflineMixCard(onPhone, online, openOfflineMix) }
                 item { QuickPicksGrid("On this phone", onPhone.take(24)) }
@@ -269,7 +279,7 @@ private fun OfflineMixCard(songs: List<uniffi.ytm_ffi.Track>, online: Boolean, o
             }
         }
         androidx.compose.foundation.layout.Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            org.ytm.app.core.GlowButton("Play", Icons.Filled.PlayArrow) { actions.play(songs, 0) }
+            org.ytm.app.core.PlayButton(songs, 0)
             org.ytm.app.core.GlassButton("Shuffle", Icons.Filled.Shuffle) { actions.playShuffled(songs) }
         }
     }

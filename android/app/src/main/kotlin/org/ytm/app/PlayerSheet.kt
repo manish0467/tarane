@@ -167,6 +167,8 @@ internal class CoverLayer {
     var swipe by mutableStateOf({ 0f })
     /** The sideways swipe on the mini player, in px. */
     var miniSwipe by mutableStateOf({ 0f })
+    /** How far the mini player is pulled down to be swiped away, in px. */
+    var miniDrop by mutableStateOf({ 0f })
     /** How far something covers the cover (full-screen lyrics), 0..1. */
     var veil by mutableStateOf({ 0f })
     /** The last double-tap jump on Now Playing's cover, shown on that half of it for a moment. */
@@ -259,16 +261,18 @@ internal fun SharedCover(song: MediaItem, layer: CoverLayer, sheet: PlayerSheet)
                 val big = e * (1f - p)
                 val swipe = layer.swipe() * big
                 val miniSwipe = layer.miniSwipe() * (1f - e)
+                val miniDrop = layer.miniDrop() * (1f - e)
                 val scale = rect.width / size.width
                 val sat = 1f + (layer.pausedScale() - 1f) * big
                 scaleX = scale * sat
                 scaleY = scale * sat
                 translationX = rect.center.x - size.width / 2f + swipe + miniSwipe * PlayerMotion.MINI_SWIPE_FOLLOW
-                translationY = rect.center.y - size.height / 2f
+                translationY = rect.center.y - size.height / 2f + miniDrop
                 rotationZ = swipe / 60f
                 alpha = (1f - layer.veil()) *
                     (1f - (abs(swipe) / 1400f).coerceAtMost(0.4f)) *
-                    (1f - (abs(miniSwipe) / 600f).coerceAtMost(0.5f))
+                    (1f - (abs(miniSwipe) / 600f).coerceAtMost(0.5f)) *
+                    (1f - miniDrop / PlayerMotion.MINI_DISMISS_FADE.toPx()).coerceIn(0f, 1f)
                 // Corners and shadow are what the slot would show, undone by the scale so they read true.
                 val corner = (PlayerMotion.MINI_CORNER.toPx() * (1f - e) +
                     (PlayerMotion.FULL_CORNER.toPx() * (1f - p) + PlayerMotion.HEADER_CORNER.toPx() * p) * e) / scale

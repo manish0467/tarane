@@ -48,4 +48,25 @@ class JamStatsTest {
         assertEquals("12 min", listenTime(12 * min))
         assertEquals("1 h 05 min", listenTime(65 * min))
     }
+
+    @Test
+    fun a_recap_finds_the_crowd_favourite_and_the_top_picker() {
+        val jams = listOf(JamRow("j", "AAA", true, 0, 60 * min), JamRow("other", "BBB", true, 0, 60 * min))
+        val members = listOf(member("j", "me", "Me", 0, null, you = true), member("j", "x", "Sam", 0, null), member("j", "y", "Ana", 0, null))
+        val plays = listOf(play("a", "j", 1 * min), play("b", "j", 5 * min, by = "Sam"), play("c", "j", 9 * min, by = "Sam"), play("d", "j", 13 * min, by = "Ana"))
+        val summary = JamStats.summaries(jams, members, plays, now = 100 * min, liveId = null).first { it.jam.id == "j" }
+        fun react(song: String, emoji: String, jam: String = "j") = JamReactionRow(jamId = jam, videoId = song, emoji = emoji, name = "Sam", you = false, at = 0)
+        val reactions = listOf(react("b", "🔥"), react("b", "🔥"), react("c", "❤️"), react("c", "🔥"), react("c", "🔥", jam = "other"))
+        // Two reactions on b, but c's two reactions and two votes up make it the favourite.
+        val votes = listOf(JamVoteRow("j", "c", 2, 0), JamVoteRow("j", "a", 0, 3), JamVoteRow("other", "b", 9, 0))
+        val recap = JamStats.recap(summary, reactions, votes)
+        assertEquals("c", recap.favourite?.videoId)
+        assertEquals(4, recap.favouriteLove)
+        assertEquals("Sam" to 2, recap.topPicker)
+        assertEquals(listOf("🔥" to 3, "❤️" to 1), recap.reactions)
+        assertEquals(listOf("a", "b", "c", "d"), recap.songs.map { it.videoId })
+        assertEquals(listOf("Me", "Sam", "Ana"), recap.people)
+        // Nobody reacted or voted up: no favourite.
+        assertEquals(null, JamStats.recap(summary, emptyList(), emptyList()).favourite)
+    }
 }

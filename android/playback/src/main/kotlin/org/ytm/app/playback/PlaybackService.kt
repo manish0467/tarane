@@ -47,11 +47,13 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var session: MediaLibrarySession
     private lateinit var engine: ExoPlayer
     private lateinit var equalizer: SessionEqualizer
+    private lateinit var crossfader: Crossfader
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var jam: JamSession
     private lateinit var liveLyrics: LiveLyrics
     private lateinit var youtubeHistory: YouTubeHistory
+    private lateinit var dj: DjVoice
     private var roomLock: PowerManager.WakeLock? = null
     private var roomActive = false
     private var emptyRoomNotification = false
@@ -104,24 +106,29 @@ class PlaybackService : MediaLibraryService() {
         val music = (application as YtmApplication).music
         val streams = Streams(music)
         equalizer = SessionEqualizer(music)
-        // The equalizer runs in the player's own audio path, ahead of speed and pitch.
+        // Karaoke and the equalizer run in the player's own audio path, ahead of speed and pitch.
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(EqAudioProcessor(equalizer.params)))
+                    .setAudioProcessors(arrayOf(KaraokeAudioProcessor(), EqAudioProcessor(equalizer.params)))
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
         }
-        engine = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(SongSources(this, music.downloads, music.songCache, streams))
-            .setAudioAttributes(AudioAttributes.DEFAULT, true)
-            .setHandleAudioBecomingNoisy(true)
+        val sources = SongSources(this, music.downloads, music.songCache, streams)
+        // Two players behind one (see PlayerSwitch): the second starts the next song for a crossfade.
+        // Only the one playing for the listener holds audio focus and pauses for unplugged headphones.
+        fun player(main: Boolean) = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(sources)
+            .setAudioAttributes(AudioAttributes.DEFAULT, main)
+            .setHandleAudioBecomingNoisy(main)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setUseLazyPreparation(true)
             .build()
+        val players = PlayerSwitch(player(true), player(false))
+        engine = players.player
         val queue = SongQueue(engine, music, scope)
-        jam = JamSession(engine, queue, music, scope, ::roomChanged)
+        jam = JamSession(engine, queue, music, scope, ::roomChanged, getSystemService(android.media.AudioManager::class.java))
         JamControls.session = jam
         engine.addListener(jam)
         SleepTimer.player = engine
@@ -134,6 +141,8 @@ class PlaybackService : MediaLibraryService() {
         // The next songs in the queue go into the song cache as one plays, for skipping ahead offline.
         engine.addListener(Preloader(music, streams, scope))
         liveLyrics = LiveLyrics(this, engine, queue, music, scope).also { it.start() }
+        dj = DjVoice(this, engine, music, scope)
+        engine.addListener(dj)
         // The home-screen widget follows the song, its cover and play/pause.
         engine.addListener(object : Player.Listener {
             private var widget: Job? = null
@@ -167,16 +176,41 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         }
-        fun updateVolume() {
-            val loudness = if (music.settings.current.normalize) {
-                streams.loudness(engine.currentMediaItem?.videoId.orEmpty())
-            } else null
-            engine.volume = 10.0.pow(-(loudness ?: 0f) / 20.0).toFloat().coerceIn(0f, 1f)
+        /** A song's volume with its loudness normalized (when that's on), 0..1. */
+        fun volumeOf(item: MediaItem?): Float {
+            val loudness = if (music.settings.current.normalize) streams.loudness(item?.videoId.orEmpty()) else null
+            return 10.0.pow(-(loudness ?: 0f) / 20.0).toFloat().coerceIn(0f, 1f)
         }
+        // While a crossfade brings the next song in, its volume rises from nothing to its own.
+        fun updateVolume() {
+            engine.volume = volumeOf(engine.currentMediaItem) * crossfader.incoming * SleepTimer.volume.value *
+                JamControls.volume * DjControls.volume
+        }
+        crossfader = Crossfader(players, scope,
+            fadeMs = { music.settings.current.crossfadeSeconds * 1000L },
+            allowed = { JamControls.status.value.code == null && SleepTimer.until.value != SleepTimer.END_OF_SONG },
+            volumeOf = ::volumeOf,
+            applyVolume = ::updateVolume)
+        crossfader.start()
+        // Only now that the crossfader exists: these set the volume straight away.
+        // A Jam voice note playing turns the music down, and back up after.
+        scope.launch { JamControls.duck.collect { updateVolume() } }
+        // On a call in a Jam, the music plays on without a sound.
+        scope.launch { JamControls.silent.collect { updateVolume() } }
+        // The AI DJ lowers the music while its introduction speaks, and brings it back after.
+        scope.launch { DjControls.duck.collect { updateVolume() } }
+        JamControls.voiceDir = java.io.File(cacheDir, "jam-voice")
+        SleepTimer.applyVolume = ::updateVolume
         scope.launch {
             music.settings.read()
             var previous = music.streamQuality()
+            var snoozes = music.settings.current.snoozed
             music.settings.values.filterNotNull().collect { preferences ->
+                // A new snooze takes its songs out of what's still to come.
+                if (preferences.snoozed != snoozes) {
+                    if (preferences.snoozed.any { it !in snoozes }) queue.removeSnoozed()
+                    snoozes = preferences.snoozed
+                }
                 updateVolume()
                 val parameters = PlaybackParameters(if (JamControls.status.value.code == null) preferences.speed else 1f, preferences.pitch)
                 if (engine.playbackParameters != parameters) engine.playbackParameters = parameters
@@ -198,7 +232,7 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 lastRefreshMs = null
-                engine.volume = 1f
+                engine.volume = crossfader.incoming * SleepTimer.volume.value * JamControls.volume
                 if (music.settings.current.hideExplicit) queue.removeHidden()
             }
 
@@ -237,12 +271,19 @@ class PlaybackService : MediaLibraryService() {
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
                 MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                     .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-                        .add(SKIP_BACK).add(SKIP_FORWARD).build())
+                        .add(SKIP_BACK).add(SKIP_FORWARD).apply {
+                            if (controller.packageName == packageName) add(SteeredQueue.command)
+                        }.build())
                     .setMediaButtonPreferences(skipButtons(music.settings.current.skipBackSeconds, music.settings.current.skipForwardSeconds))
                     .build()
 
             override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
                 customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+                if (customCommand.customAction == SteeredQueue.command.customAction && controller.packageName == packageName) {
+                    val count = queue.insertSteered(args)
+                    val code = if (count < 0) SessionResult.RESULT_ERROR_INVALID_STATE else SessionResult.RESULT_SUCCESS
+                    return Futures.immediateFuture(SessionResult(code, Bundle().apply { putInt("count", count) }))
+                }
                 val seconds = when (customCommand.customAction) {
                     SKIP_BACK.customAction -> -music.settings.current.skipBackSeconds
                     SKIP_FORWARD.customAction -> music.settings.current.skipForwardSeconds
@@ -320,15 +361,18 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         youtubeHistory.close()
+        dj.release()
         liveLyrics.stop()
         JamControls.session = null
         SleepTimer.set(null)
         SleepTimer.player = null
+        SleepTimer.applyVolume = {}
         jam.leave(end = false)
         scope.cancel()
         NowPlayingWidget.clear(this)
         session.release()
         equalizer.release()
+        crossfader.release()
         engine.release()
         super.onDestroy()
     }

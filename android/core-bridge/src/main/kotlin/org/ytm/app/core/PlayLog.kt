@@ -6,6 +6,7 @@ import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
@@ -74,6 +75,22 @@ data class JamMemberRow(
     val leftAt: Long?,
 )
 
+/** A reaction sent in a Jam (by this phone when [you]), and the song it was sent during. */
+@Entity(tableName = "jam_reactions", indices = [Index("jamId")])
+data class JamReactionRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val jamId: String,
+    val videoId: String?,
+    val emoji: String,
+    val name: String,
+    val you: Boolean,
+    val at: Long,
+)
+
+/** A song's latest votes in a Jam: how many up and down from those in the room. */
+@Entity(tableName = "jam_votes", primaryKeys = ["jamId", "videoId"])
+data class JamVoteRow(val jamId: String, val videoId: String, val up: Int, val down: Int)
+
 @Dao
 internal interface PlayDao {
     @Insert
@@ -84,6 +101,9 @@ internal interface PlayDao {
 
     @Query("SELECT * FROM plays WHERE playedAt >= :since ORDER BY playedAt DESC")
     fun observeSince(since: Long): Flow<List<PlayRow>>
+
+    @Query("SELECT * FROM plays WHERE playedAt >= :from AND playedAt < :until ORDER BY playedAt")
+    suspend fun between(from: Long, until: Long): List<PlayRow>
 
     @Query("SELECT * FROM plays ORDER BY playedAt DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<PlayRow>>
@@ -115,14 +135,81 @@ internal interface PlayDao {
     @Query("SELECT * FROM jam_members ORDER BY joinedAt")
     fun observeMembers(): Flow<List<JamMemberRow>>
 
+    @Insert
+    suspend fun insertReaction(row: JamReactionRow)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putVotes(row: JamVoteRow)
+
+    @Query("SELECT * FROM jam_reactions ORDER BY at")
+    fun observeReactions(): Flow<List<JamReactionRow>>
+
+    @Query("SELECT * FROM jam_votes")
+    fun observeVotes(): Flow<List<JamVoteRow>>
+
+    @Query("DELETE FROM jam_reactions")
+    suspend fun clearReactions()
+
+    @Query("DELETE FROM jam_votes")
+    suspend fun clearVotes()
+
     @Query("DELETE FROM jams")
     suspend fun clearJams()
+
+    // For syncing with other phones (PlaySync, DriveSync).
+    @Query("SELECT * FROM plays")
+    suspend fun allPlays(): List<PlayRow>
+
+    @Query("SELECT * FROM jams")
+    suspend fun allJams(): List<JamRow>
+
+    @Query("SELECT * FROM jam_members")
+    suspend fun allMembers(): List<JamMemberRow>
+
+    @Query("SELECT * FROM jam_reactions")
+    suspend fun allReactions(): List<JamReactionRow>
+
+    @Query("SELECT * FROM jam_votes")
+    suspend fun allVotes(): List<JamVoteRow>
+
+    @Insert
+    suspend fun insertPlays(rows: List<PlayRow>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertJams(rows: List<JamRow>)
+
+    @Insert
+    suspend fun insertMembers(rows: List<JamMemberRow>)
+
+    @Insert
+    suspend fun insertReactions(rows: List<JamReactionRow>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putAllVotes(rows: List<JamVoteRow>)
+
+    @Query("UPDATE jam_members SET leftAt = :at WHERE jamId = :jamId AND memberId = :memberId AND joinedAt = :joinedAt AND leftAt IS NULL")
+    suspend fun memberLeftAt(jamId: String, memberId: String, joinedAt: Long, at: Long)
+
+    @Query("DELETE FROM plays WHERE playedAt < :before")
+    suspend fun clearPlaysBefore(before: Long)
+
+    @Query("DELETE FROM jams WHERE startedAt < :before")
+    suspend fun clearJamsBefore(before: Long)
+
+    @Query("DELETE FROM jam_members WHERE joinedAt < :before OR jamId NOT IN (SELECT id FROM jams)")
+    suspend fun clearMembersBefore(before: Long)
+
+    @Query("DELETE FROM jam_reactions WHERE at < :before OR jamId NOT IN (SELECT id FROM jams)")
+    suspend fun clearReactionsBefore(before: Long)
+
+    @Query("DELETE FROM jam_votes WHERE jamId NOT IN (SELECT id FROM jams)")
+    suspend fun clearOrphanVotes()
 
     @Query("DELETE FROM jam_members")
     suspend fun clearMembers()
 }
 
-@Database(entities = [PlayRow::class, JamRow::class, JamMemberRow::class], version = 2, exportSchema = false)
+@Database(entities = [PlayRow::class, JamRow::class, JamMemberRow::class, JamReactionRow::class, JamVoteRow::class], version = 3, exportSchema = false)
 internal abstract class PlayDatabase : RoomDatabase() {
     abstract fun plays(): PlayDao
 }
@@ -141,15 +228,60 @@ private val TO_2 = object : Migration(1, 2) {
     }
 }
 
-/** The listening history kept on this phone (never sent anywhere), Jams included. */
+/** Version 3: Jam reactions, and the votes songs got. */
+private val TO_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS jam_reactions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, jamId TEXT NOT NULL, " +
+            "videoId TEXT, emoji TEXT NOT NULL, name TEXT NOT NULL, you INTEGER NOT NULL, at INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_jam_reactions_jamId ON jam_reactions (jamId)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS jam_votes (jamId TEXT NOT NULL, videoId TEXT NOT NULL, up INTEGER NOT NULL, " +
+            "down INTEGER NOT NULL, PRIMARY KEY(jamId, videoId))")
+    }
+}
+
+/**
+ * The listening history kept on this phone, Jams included. It leaves the phone only in Android's
+ * backup, and to the user's own Google Drive when they connect it (DriveSync).
+ */
 class PlayLog internal constructor(app: Application) {
-    private val dao = Room.databaseBuilder(app, PlayDatabase::class.java, "plays.db").addMigrations(TO_2).build().plays()
+    private val dao = Room.databaseBuilder(app, PlayDatabase::class.java, "plays.db").addMigrations(TO_2, TO_3).build().plays()
+    private val prefs = app.getSharedPreferences("play_log", android.content.Context.MODE_PRIVATE)
+
+    /** When this phone's history was last cleared (here, or by a synced phone); 0 if never. */
+    val clearedAt get() = prefs.getLong(CLEARED_AT, 0L)
+
+    /** Everything, for syncing. */
+    suspend fun snapshot(): PlaySnapshot = withContext(Dispatchers.IO) {
+        PlaySnapshot(clearedAt, dao.allPlays(), dao.allJams(), dao.allMembers(), dao.allReactions(), dao.allVotes())
+    }
+
+    /** Takes in what synced phones had that this one didn't (see [changesFor]). */
+    suspend fun apply(changes: PlayChanges) = withContext(Dispatchers.IO) {
+        changes.clearBefore?.let { before ->
+            dao.clearPlaysBefore(before)
+            dao.clearJamsBefore(before)
+            dao.clearMembersBefore(before)
+            dao.clearReactionsBefore(before)
+            dao.clearOrphanVotes()
+            prefs.edit().putLong(CLEARED_AT, before).apply()
+        }
+        if (changes.plays.isNotEmpty()) dao.insertPlays(changes.plays)
+        if (changes.jams.isNotEmpty()) dao.insertJams(changes.jams)
+        changes.jamEnds.forEach { (id, at) -> dao.endJam(id, at) }
+        if (changes.members.isNotEmpty()) dao.insertMembers(changes.members)
+        changes.memberLeaves.forEach { dao.memberLeftAt(it.jamId, it.memberId, it.joinedAt, it.leftAt ?: return@forEach) }
+        if (changes.reactions.isNotEmpty()) dao.insertReactions(changes.reactions)
+        if (changes.votes.isNotEmpty()) dao.putAllVotes(changes.votes)
+    }
 
     suspend fun record(row: PlayRow) = withContext(Dispatchers.IO) { dao.insert(row) }
 
     suspend fun since(since: Long): List<PlayRow> = withContext(Dispatchers.IO) { dao.since(since) }
 
     fun observeSince(since: Long): Flow<List<PlayRow>> = dao.observeSince(since)
+
+    /** Plays that started from [from] up to [until] (epoch ms), oldest first. */
+    suspend fun between(from: Long, until: Long): List<PlayRow> = withContext(Dispatchers.IO) { dao.between(from, until) }
 
     /** The latest [limit] plays, newest first; a new play shows the moment it's logged. */
     fun observeRecent(limit: Int = 500): Flow<List<PlayRow>> = dao.observeRecent(limit)
@@ -166,14 +298,28 @@ class PlayLog internal constructor(app: Application) {
 
     suspend fun memberLeft(jamId: String, memberId: String, at: Long) = withContext(Dispatchers.IO) { dao.memberLeft(jamId, memberId, at) }
 
+    suspend fun reacted(row: JamReactionRow) = withContext(Dispatchers.IO) { dao.insertReaction(row) }
+
+    suspend fun voted(row: JamVoteRow) = withContext(Dispatchers.IO) { dao.putVotes(row) }
+
+    fun observeJamReactions(): Flow<List<JamReactionRow>> = dao.observeReactions()
+
+    fun observeJamVotes(): Flow<List<JamVoteRow>> = dao.observeVotes()
+
     suspend fun jamEnded(jamId: String, at: Long) = withContext(Dispatchers.IO) {
         dao.everyoneLeft(jamId, at)
         dao.endJam(jamId, at)
     }
 
+    /** Clears the history, here and, at the next sync, on synced phones too. */
     suspend fun clear() = withContext(Dispatchers.IO) {
+        prefs.edit().putLong(CLEARED_AT, System.currentTimeMillis()).apply()
         dao.clear()
         dao.clearMembers()
+        dao.clearReactions()
+        dao.clearVotes()
         dao.clearJams()
     }
 }
+
+private const val CLEARED_AT = "cleared_at"

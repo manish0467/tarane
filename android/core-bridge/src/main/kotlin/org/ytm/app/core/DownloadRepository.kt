@@ -31,7 +31,52 @@ class DownloadRepository internal constructor(
     val rows = dao.observe()
 
     internal suspend fun recover() {
+        try { sweep() } catch (e: Exception) { android.util.Log.w("Downloads", "Couldn't clear leftovers: ${e.javaClass.simpleName}") }
         if (dao.next() != null) schedule()
+    }
+
+    /**
+     * Deletes what downloads left behind with nothing to show for it: a file or cover whose song
+     * is no longer in Downloads, or a shared copy in Music/Tarane this app made and lost track of
+     * (the app killed mid-way). Rows are written before their files, under [state]: holding it,
+     * a file with no row is a leftover, never one on its way.
+     */
+    private suspend fun sweep() = withContext(Dispatchers.IO) {
+        state.withLock {
+            val rows = dao.all()
+            val attempts = rows.mapTo(HashSet()) { it.attempt }
+            val songs = rows.mapTo(HashSet()) { it.videoId }
+            // Every file a download makes starts with its attempt: 1a2b….m4a, ….m4a.part, ….copy.
+            storage.listFiles()?.filter { it.isFile && it.name.substringBefore('.') !in attempts }?.forEach { it.delete() }
+            File(app.filesDir, "covers").listFiles()?.filter { it.isFile && it.name.substringBefore('.') !in songs }?.forEach { it.delete() }
+            if (Build.VERSION.SDK_INT >= 29) {
+                val kept = rows.mapNotNull { row -> row.uri?.let(Uri::parse)?.takeIf { it.scheme == "content" }?.lastPathSegment?.toLongOrNull() }.toSet()
+                sharedCopies().filter { it.first !in kept }.forEach { (_, uri) ->
+                    try { app.contentResolver.delete(uri, null, null) } catch (_: SecurityException) { }
+                }
+            }
+        }
+    }
+
+    /** The songs in Music/Tarane this app put there (another app's, or the user's own, aren't), unfinished ones too. */
+    @androidx.annotation.RequiresApi(29)
+    private fun sharedCopies(): List<Pair<Long, Uri>> {
+        val audio = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val where = "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+        val args = arrayOf(app.packageName, "${Environment.DIRECTORY_MUSIC}/Tarane/%")
+        val cursor = if (Build.VERSION.SDK_INT >= 30) {
+            app.contentResolver.query(audio, arrayOf(MediaStore.MediaColumns._ID), android.os.Bundle().apply {
+                putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, where)
+                putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args)
+                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            }, null)
+        } else {
+            @Suppress("DEPRECATION")
+            app.contentResolver.query(MediaStore.setIncludePending(audio), arrayOf(MediaStore.MediaColumns._ID), where, args, null)
+        }
+        return cursor?.use { c ->
+            buildList { while (c.moveToNext()) c.getLong(0).let { add(it to android.content.ContentUris.withAppendedId(audio, it)) } }
+        }.orEmpty()
     }
 
     /**
@@ -260,7 +305,10 @@ class DownloadRepository internal constructor(
             if (activeOnly && row.status !in listOf(DownloadStatus.QUEUED, DownloadStatus.RUNNING)) return@withLock
             row.uri?.let { raw ->
                 val uri = Uri.parse(raw)
-                if (uri.scheme == "content") app.contentResolver.delete(uri, null, null)
+                // Android can decline without saying so (0 deleted): the copy is only gone if it's gone.
+                if (uri.scheme == "content" && app.contentResolver.delete(uri, null, null) == 0 && sharedCopyExists(uri)) {
+                    throw IOException("Could not delete the copy in Music/Tarane")
+                }
             }
             for (file in files(row)) if (file.exists() && !file.delete()) throw IOException("Could not delete download")
             coverFile(row.videoId).delete()
@@ -272,6 +320,10 @@ class DownloadRepository internal constructor(
             dao.delete(row)
         }
     }
+
+    private fun sharedCopyExists(uri: Uri): Boolean = try {
+        app.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.moveToFirst() } == true
+    } catch (_: Exception) { false }
 
     suspend fun local(id: String): DownloadRow? = withContext(Dispatchers.IO) {
         val row = dao.find(id)?.takeIf { it.status == DownloadStatus.DONE } ?: return@withContext null

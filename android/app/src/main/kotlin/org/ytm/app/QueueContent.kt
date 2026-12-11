@@ -1,5 +1,7 @@
 package org.ytm.app
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -25,12 +27,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,11 +49,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import org.ytm.app.playback.JamControls
+import org.ytm.app.playback.JamStatus
+import org.ytm.app.playback.JamTally
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +87,33 @@ internal fun InlineQueue(model: PlayerModel, state: Playing, modifier: Modifier 
     val list = rememberLazyListState()
     val current = state.current
     val upcoming = state.queue.withIndex().drop(state.index + 1)
+    val preferences by model.settings.values.collectAsStateWithLifecycle()
+    val jam by model.jam.collectAsStateWithLifecycle()
+    val steering by model.steering.collectAsStateWithLifecycle()
+    val online by model.online.collectAsStateWithLifecycle()
+    var steer by remember { mutableStateOf(false) }
+    val canSteer = preferences?.aiSteer == true && current != null && jam.code == null
+    if (steer && canSteer) {
+        var request by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { steer = false },
+            title = { Text("Steer the radio") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(request, { request = it.take(500) }, label = { Text("What should play next?") },
+                        placeholder = { Text("More upbeat, only Punjabi, no remixes") }, modifier = Modifier.fillMaxWidth())
+                    Text("Your request and radio candidates are sent to your configured AI providers. Picks go next in the queue.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = online && !steering && request.isNotBlank(), onClick = {
+                    steer = false
+                    model.steerRadio(request.trim())
+                }) { Text("Pick songs") }
+            },
+            dismissButton = { TextButton(onClick = { steer = false }) { Text("Cancel") } },
+        )
+    }
     LazyColumn(modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 12.dp)) {
         if (current != null) {
             item(key = "now-heading") { QueueHeading("Now playing") }
@@ -88,6 +131,11 @@ internal fun InlineQueue(model: PlayerModel, state: Playing, modifier: Modifier 
                     for (i in state.queue.lastIndex downTo state.index + 1) model.remove(i)
                 }, modifier = Modifier.padding(end = 8.dp, top = 8.dp)) { Text("Clear") }
             }
+        }
+        if (canSteer) item(key = "steer-radio") {
+            FilterChip(selected = false, enabled = online && !steering, onClick = { steer = true },
+                label = { Text(if (steering) "Picking songs…" else "Steer the radio") },
+                modifier = Modifier.padding(horizontal = Dimens.gutter))
         }
         items(upcoming, key = { it.value.mediaId }) { (index, item) ->
             QueueRow(model, state, index, item, playing = false, playingNow = false)
@@ -112,6 +160,9 @@ private fun QueueRow(model: PlayerModel, state: Playing, index: Int, item: Media
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val tick = rememberTick()
+    // With "Tap the playing song to pause" on, the playing row pauses or resumes it.
+    val tapToToggle = model.settings.values.collectAsStateWithLifecycle().value?.tapToToggle == true
+    val jam by model.jam.collectAsStateWithLifecycle()
     val swipe = remember(item.mediaId) { Animatable(0f) }
     // Read the live queue inside gestures that outlive a recomposition.
     val queue by rememberUpdatedState(state.queue)
@@ -146,7 +197,7 @@ private fun QueueRow(model: PlayerModel, state: Playing, index: Int, item: Media
             Modifier.fillMaxSize()
                 .offset { IntOffset(swipe.value.roundToInt(), 0) }
                 .background(if (playing) glass.fillStrong else glass.page.copy(alpha = if (swipe.value != 0f) 1f else 0f))
-                .clickable(enabled = !playing) { model.jump(indexNow()) }
+                .clickable(enabled = !playing || tapToToggle) { if (playing) { tick(); model.toggle() } else model.jump(indexNow()) }
                 .then(if (playing) Modifier else Modifier.pointerInput(item.mediaId) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -182,6 +233,7 @@ private fun QueueRow(model: PlayerModel, state: Playing, index: Int, item: Media
                 Text(item.mediaMetadata.artist?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
             }
+            if (jam.canReact) Votes(jam, item.mediaId.substringBefore('/'), item.mediaMetadata.title?.toString().orEmpty())
             if (!playing) {
                 // Hold and drag the handle to move the song; it moves one slot per row of travel.
                 val row = with(density) { ROW.toPx() }
@@ -203,6 +255,32 @@ private fun QueueRow(model: PlayerModel, state: Playing, index: Int, item: Media
                     },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.DragHandle, "Move ${item.mediaMetadata.title}", tint = glass.inkFaint) }
+            }
+        }
+    }
+}
+
+/** In a Jam: thumbs up and down on a song, with the room's counts. Tapping your vote again takes it back. */
+@Composable
+private fun Votes(jam: JamStatus, videoId: String, title: String) {
+    val glass = LocalGlass.current
+    val tally = jam.votes[videoId] ?: JamTally(0, 0)
+    val mine = jam.voted[videoId] ?: 0
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        for ((value, count) in listOf(1 to tally.up, -1 to tally.down)) {
+            val chosen = mine == value
+            Row(
+                Modifier.clip(CircleShape).clickable { JamControls.vote(videoId, if (chosen) 0 else value) }
+                    .semantics { contentDescription = (if (value > 0) "Vote up" else "Vote down") + " $title, $count so far" }
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    if (value > 0) (if (chosen) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp)
+                    else (if (chosen) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown),
+                    null, Modifier.size(18.dp), tint = if (chosen) glass.glow else glass.inkDim,
+                )
+                if (count > 0) Text(" $count", style = MaterialTheme.typography.labelMedium, color = if (chosen) glass.glow else glass.inkDim)
             }
         }
     }

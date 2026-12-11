@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The debug build's copy of src/main/res/xml/shortcuts.xml, opening this build (app.tarane.debug)
+     rather than the release one. Change both. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="search" android:enabled="true" android:icon="@mipmap/tarane_icon"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.tarane.debug"
+            android:targetClass="org.ytm.app.MainActivity" android:data="ytm-app://search" />
+    </shortcut>
+    <shortcut android:shortcutId="library" android:enabled="true" android:icon="@mipmap/tarane_icon"
+        android:shortcutShortLabel="@string/shortcut_library">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.tarane.debug"
+            android:targetClass="org.ytm.app.MainActivity" android:data="ytm-app://library" />
+    </shortcut>
+</shortcuts>

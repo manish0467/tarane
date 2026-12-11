@@ -25,6 +25,7 @@ import org.ytm.app.core.PillSegmentedControl
 import org.ytm.app.core.LocalSongActions
 import org.ytm.app.core.SectionHeader
 import org.ytm.app.core.Shapes
+import org.ytm.app.core.glassFill
 import org.ytm.app.core.pressable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -42,8 +43,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallMade
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -106,6 +107,8 @@ private enum class Filter(val title: String) {
     ALL("All"),
     /** A show's or film's soundtracks: asked for separately, when chosen. Next to All, so the pill is in view. */
     SOUNDTRACKS("Soundtracks"),
+    /** Songs whose lyrics hold what was typed: asked for separately, when chosen. */
+    LYRICS("By lyrics"),
     SONGS("Songs"), VIDEOS("Videos"), ALBUMS("Albums"), ARTISTS("Artists"),
     PLAYLISTS("Playlists"), COMMUNITY("Community"), PODCASTS("Podcasts"), EPISODES("Episodes"),
 }
@@ -121,6 +124,8 @@ private data class SearchState(
     val scope: SearchScope = SearchScope.EVERYWHERE,
     /** Search › Soundtracks for this query, once asked for. */
     val soundtracks: LoadState<uniffi.ytm_ffi.Soundtracks>? = null,
+    /** Search › By lyrics for this query, once asked for. */
+    val lyrics: LoadState<List<uniffi.ytm_ffi.LyricsHit>>? = null,
 )
 
 private class SearchViewModel(private val music: MusicRepository, private val history: SearchHistory) : ViewModel() {
@@ -174,6 +179,18 @@ private class SearchViewModel(private val music: MusicRepository, private val hi
     fun filter(filter: Filter) {
         mutable.update { it.copy(filter = filter) }
         if (filter == Filter.SOUNDTRACKS && mutable.value.soundtracks.let { it == null || it is LoadState.Failed }) loadSoundtracks()
+        if (filter == Filter.LYRICS && mutable.value.lyrics.let { it == null || it is LoadState.Failed }) loadLyrics()
+    }
+
+    /** Songs with what was searched in their lyrics, the line each was found by when its lyrics were checked. */
+    fun loadLyrics() {
+        val query = mutable.value.query.trim()
+        if (query.isEmpty()) return
+        mutable.update { it.copy(lyrics = LoadState.Loading) }
+        viewModelScope.launch {
+            val found = load { music.client().searchLyrics(query) }
+            mutable.update { if (it.query.trim() == query) it.copy(lyrics = found) else it }
+        }
     }
 
     /** The soundtracks of what was searched: official albums (MusicBrainz, found on YouTube Music) and playlists. */
@@ -206,7 +223,8 @@ private class SearchViewModel(private val music: MusicRepository, private val hi
 fun SearchScreen(
     music: MusicRepository,
     onTarget: (Target) -> Unit,
-    recognize: () -> Unit,
+    aiSearchAction: (@Composable () -> Unit)? = null,
+    singAction: (@Composable () -> Unit)? = null,
     openBrowse: (BrowseDestination) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -248,18 +266,22 @@ fun SearchScreen(
                 placeholder = { Text("Songs, artists, albums", maxLines = 1) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
-                    Row {
-                        if (state.query.isNotEmpty()) IconButton(onClick = { model.edit(""); focus.requestFocus() }) {
+                    if (state.query.isNotEmpty()) {
+                        IconButton(onClick = { model.edit(""); focus.requestFocus() }) {
                             Icon(Icons.Filled.Close, contentDescription = "Clear search")
                         }
-                        // Speak the search; Android's own speech recognizer fills in the box and searches.
-                        IconButton(onClick = {
-                            val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search YouTube Music")
-                            runCatching { voice.launch(intent) }
-                        }) { Icon(Icons.Filled.Mic, contentDescription = "Search by voice") }
-                        IconButton(onClick = recognize) { Icon(Icons.Filled.GraphicEq, contentDescription = "Recognize a song playing nearby") }
+                    } else {
+                        Row {
+                            singAction?.invoke()
+                            aiSearchAction?.invoke()
+                            // Android's speech recognizer fills in the box and submits the search.
+                            IconButton(onClick = {
+                                val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search YouTube Music")
+                                runCatching { voice.launch(intent) }
+                            }) { Icon(Icons.Filled.Mic, contentDescription = "Search by voice") }
+                        }
                     }
                 },
                 singleLine = true,
@@ -297,7 +319,7 @@ fun SearchScreen(
                 // A weak connection: what's on the phone still plays.
                 if (localMatches.isNotEmpty()) onPhoneSongs(localMatches)
             }
-            is LoadState.Ready -> if (results.value.scope == SearchScope.EVERYWHERE) results(results.value, state.filter, model, onTarget, state.soundtracks)
+            is LoadState.Ready -> if (results.value.scope == SearchScope.EVERYWHERE) results(results.value, state.filter, model, onTarget, state.soundtracks, state.lyrics)
                 else scopedResults(results.value, onTarget)
             null -> when (val suggestions = state.suggestions) {
                 LoadState.Loading -> item { LoadingRow() }
@@ -393,6 +415,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
     model: SearchViewModel,
     onTarget: (Target) -> Unit,
     soundtracks: LoadState<uniffi.ytm_ffi.Soundtracks>?,
+    lyrics: LoadState<List<uniffi.ytm_ffi.LyricsHit>>?,
 ) {
     val tracks: Map<Filter, List<Track>> = mapOf(
         Filter.SONGS to found.tracks, Filter.VIDEOS to found.videos, Filter.EPISODES to found.episodes,
@@ -405,7 +428,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
         // Only kinds that have results get a pill; they stay under the search box while results scroll.
         val hideExplicit = LocalHideExplicit.current
         val available = Filter.entries.filter { kind ->
-            kind == Filter.ALL || kind == Filter.SOUNDTRACKS ||
+            kind == Filter.ALL || kind == Filter.SOUNDTRACKS || kind == Filter.LYRICS ||
                 tracks[kind]?.visibleSongIndices(hideExplicit)?.isNotEmpty() == true || cards[kind]?.isNotEmpty() == true
         }
         if (available.size > 2) LazyRow(
@@ -421,6 +444,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
     if (filter == Filter.SOUNDTRACKS) {
         soundtrackResults(found.query, soundtracks, model, onTarget)
         return
+    }
+    if (filter == Filter.LYRICS) {
+        lyricsResults(found.query, lyrics, model)
+        return
+    }
+    // A few words typed: maybe a line of a song stuck in your head.
+    if (filter == Filter.ALL && found.query.trim().split(Regex("\\s+")).size >= 4) item(key = "lyrics-hint") {
+        LyricsHint { model.filter(Filter.LYRICS) }
     }
     // Under All, the kinds come in order of how well their best result matches what was typed,
     // so a search for a podcast's name leads with podcasts; ties keep the usual order.
@@ -501,6 +532,61 @@ private fun androidx.compose.foundation.lazy.LazyListScope.soundtrackResults(
     }
 }
 
+/** Search › By lyrics: the songs, those found by their lyrics first, each with the line it was found by. */
+private fun androidx.compose.foundation.lazy.LazyListScope.lyricsResults(
+    query: String,
+    state: LoadState<List<uniffi.ytm_ffi.LyricsHit>>?,
+    model: SearchViewModel,
+) {
+    when (state) {
+        null, LoadState.Loading -> item { LoadingRow() }
+        is LoadState.Failed -> item { MessageRow(state.message) { model.loadLyrics() } }
+        is LoadState.Ready -> {
+            val hits = state.value
+            if (hits.isEmpty()) {
+                item { MessageRow("No songs found with “$query” in them. Try a few more words of the line.") }
+                return
+            }
+            val tracks = hits.map { it.track }
+            if (hits.none { it.line != null }) item {
+                Text("Couldn't find these words in any song's lyrics. These songs may still be it.",
+                    Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkDim)
+            }
+            item(key = "lyrics-hits") {
+                val hideExplicit = LocalHideExplicit.current
+                androidx.compose.foundation.layout.Column {
+                    tracks.visibleSongIndices(hideExplicit).forEach { index ->
+                        TrackRow(tracks, index)
+                        hits[index].line?.let { line ->
+                            Text("“$line”", Modifier.padding(start = Dimens.gutter + 64.dp, end = Dimens.gutter, bottom = 10.dp),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+                                color = LocalGlass.current.glow, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Under All, for a query of a few words: a way to look for it in songs' lyrics. */
+@Composable
+private fun LyricsHint(open: () -> Unit) {
+    val glass = LocalGlass.current
+    Row(
+        Modifier.padding(horizontal = Dimens.gutter, vertical = 6.dp).fillMaxWidth().glassFill(Shapes.small).clickable(onClick = open)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Filled.Lyrics, null, Modifier.size(20.dp), tint = glass.glow)
+        Column(Modifier.weight(1f)) {
+            Text("Stuck in your head?", style = MaterialTheme.typography.titleSmall, color = glass.ink)
+            Text("Find songs with these words in their lyrics", style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
+        }
+    }
+}
+
 /** A card in the filtered grid: the cover filling the column, the title under it. */
 @Composable
 private fun GridCard(card: Card, modifier: Modifier, open: () -> Unit) {
@@ -562,7 +648,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.topResult(
             else -> ""
         }
         val subtitle = if (shown != null) "$label · " + shown.artists.joinToString { it.name } else card?.subtitle.orEmpty()
-        val open = { if (shown != null) actions.play(listOf(shown), 0) else card?.let { onTarget(it.target) } }
+        val open = { if (shown != null) actions.tap(listOf(shown), 0) else card?.let { onTarget(it.target) } }
         Column(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp)) {
             SectionHeaderInline("Top result")
             Row(

@@ -60,11 +60,46 @@ object JamStats {
             .sortedWith(compareByDescending<JamCompanion> { it.togetherMs }.thenByDescending { it.songs })
     }
 
+    /** One Jam's recap, from its summary and the reactions and votes logged for it. */
+    fun recap(summary: JamSummary, reactions: List<JamReactionRow>, votes: List<JamVoteRow>): JamRecap {
+        val id = summary.jam.id
+        val sent = reactions.filter { it.jamId == id }
+        val upVotes = votes.filter { it.jamId == id }.associate { it.videoId to it.up }
+        val songs = summary.plays.sortedBy { it.playedAt }
+        val love = songs.distinctBy { it.videoId }.map { play ->
+            play to sent.count { it.videoId == play.videoId } + (upVotes[play.videoId] ?: 0)
+        }.filter { it.second > 0 }.maxByOrNull { it.second }
+        val picker = songs.mapNotNull { it.addedBy?.trim()?.takeIf(String::isNotEmpty) }
+            .groupingBy { it }.eachCount().maxByOrNull { it.value }?.toPair()
+        val you = summary.members.firstOrNull { it.you }?.name
+        return JamRecap(
+            summary, songs, love?.first, love?.second ?: 0, picker,
+            sent.groupingBy { it.emoji }.eachCount().toList().sortedByDescending { it.second },
+            (listOfNotNull(you) + summary.others).distinctBy { it.trim().lowercase() },
+        )
+    }
+
     /** The songs played most across Jams. */
     fun topSongs(summaries: List<JamSummary>): List<JamSong> =
         summaries.flatMap { it.plays }.groupBy { it.videoId }.map { (_, p) -> JamSong(p.first(), p.size) }
             .sortedByDescending { it.count }
 }
+
+/** What a Jam recap card shows: one Jam's numbers, its crowd favourite and who picked most. */
+data class JamRecap(
+    val summary: JamSummary,
+    /** Songs in the order they played. */
+    val songs: List<PlayRow>,
+    /** The song the room liked most (reactions during it and votes up), if any got either. */
+    val favourite: PlayRow?,
+    val favouriteLove: Int,
+    /** Who added the most songs, and how many. */
+    val topPicker: Pair<String, Int>?,
+    /** Each reaction and how often it was sent, most first. */
+    val reactions: List<Pair<String, Int>>,
+    /** Everyone who was in it, this phone first. */
+    val people: List<String>,
+)
 
 /** "1 h 05 min", "12 min" or "under a minute". */
 fun listenTime(ms: Long): String {

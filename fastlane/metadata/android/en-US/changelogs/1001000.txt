@@ -1,0 +1,6 @@
+• Opt-in AI chat with instant mixes, song search, singing and voice dictation.
+• Translate or romanize lyrics, read song meanings, and share lyric cards.
+• Jam chat, clearer voice notes, reactions, votes, recaps, and call controls.
+• Crossfade, karaoke, and a sleep timer with custom durations and song counts.
+• Save listening sessions, sync Replay and playlists with Drive, and edit playlists with gestures.
+• Easier Google sign-in, improved downloads, and more accurate listening stats.

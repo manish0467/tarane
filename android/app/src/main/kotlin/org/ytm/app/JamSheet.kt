@@ -20,6 +20,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Groups
@@ -59,6 +61,7 @@ import org.ytm.app.core.listenTime
 import org.ytm.app.core.pressable
 import org.ytm.app.playback.JamStatus
 import uniffi.ytm_ffi.JamMember
+import uniffi.ytm_ffi.aiJamText
 
 /** Jam: host or join a room, then the room itself (its code, who's in it, the host's switches). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,7 +90,10 @@ internal fun JamSheet(model: PlayerModel, invitation: String) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Header(room)
-            if (room.code == null) Lobby(model, invitation, online)
+            if (room.code == null) {
+                LastJam(model)
+                Lobby(model, invitation, online)
+            }
             else Room(model, room, invitation)
             room.message?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = glass.inkDim,
@@ -133,6 +139,25 @@ private fun LiveBadge(live: Boolean) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(8.dp).graphicsLayer { alpha = if (live) pulse else 1f }.background(color, CircleShape))
         Text(if (live) "LIVE" else "SYNCING", style = MaterialTheme.typography.labelSmall, color = glass.ink, letterSpacing = 0.1.em)
+    }
+}
+
+/** The Jam that ended in the last few hours, with its recap to share. */
+@Composable
+private fun LastJam(model: PlayerModel) {
+    val glass = LocalGlass.current
+    val jams by remember { model.plays.observeJams() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val plays by remember { model.plays.observeJamPlays() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val last = jams.maxByOrNull { it.startedAt } ?: return
+    val ended = last.endedAt ?: return
+    if (System.currentTimeMillis() - ended > 12 * 60 * 60_000L) return
+    val heard = plays.count { it.jamId == last.id }
+    if (heard == 0) return
+    Column(Modifier.fillMaxWidth().glassFill(Shapes.card, strong = true).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Your last Jam", style = MaterialTheme.typography.titleMedium, color = glass.ink)
+        Text("Room ${last.code} · $heard ${if (heard == 1) "song" else "songs"} · ${listenTime(ended - last.startedAt)} together",
+            style = MaterialTheme.typography.bodyMedium, color = glass.inkDim)
+        ShareRecapWideButton(model, last.id, Modifier.fillMaxWidth())
     }
 }
 
@@ -187,10 +212,11 @@ private fun Room(model: PlayerModel, room: JamStatus, invitation: String) {
                 context.startActivity(Intent.createChooser(share, "Share Jam"))
             }
         }
+        if (room.chat) JamChatPanel(room)
         SoFar(model, room)
         Text("Listening · ${room.members.size}", style = MaterialTheme.typography.titleMedium, color = glass.ink, modifier = Modifier.padding(top = 4.dp))
         Column(Modifier.fillMaxWidth().glassFill(Shapes.card), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            room.members.forEach { MemberRow(it, you = it.id == room.you, host = it.id == room.hostId) }
+            room.members.forEach { MemberRow(it, you = it.id == room.you, host = it.id == room.hostId, onCall = it.id in room.onCall) }
         }
         if (room.host) {
             Text("Guests can", style = MaterialTheme.typography.titleMedium, color = glass.ink, modifier = Modifier.padding(top = 4.dp))
@@ -202,6 +228,21 @@ private fun Room(model: PlayerModel, room: JamStatus, invitation: String) {
                 SwitchRow(Icons.AutoMirrored.Filled.QueueMusic, "Add songs", "Up to five each waiting in the queue", room.queue) {
                     model.permissions(room.control, it)
                 }
+            }
+            val pauses = model.settings.values.collectAsStateWithLifecycle().value?.jamPausesForCalls == true
+            Text("When someone gets a call", style = MaterialTheme.typography.titleMedium, color = glass.ink, modifier = Modifier.padding(top = 4.dp))
+            Column(Modifier.fillMaxWidth().glassFill(Shapes.card)) {
+                SwitchRow(Icons.Filled.Call, "Pause for everyone",
+                    if (pauses) "The music stops until the call ends, yours or a guest's"
+                    else "Off: the music plays on, and they come back in where it is", pauses) {
+                    model.jamPausesForCalls(it)
+                }
+            }
+            if (model.settings.values.collectAsStateWithLifecycle().value?.aiJam == true) {
+                val blending by model.blending.collectAsStateWithLifecycle()
+                GlowButton(if (blending) aiJamText("working") else aiJamText("blend"), Icons.Filled.AutoAwesome,
+                    Modifier.fillMaxWidth(), enabled = !blending) { model.blendJam() }
+                Text(aiJamText("disclosure"), style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
             }
         } else Row(
             Modifier.fillMaxWidth().glassFill(Shapes.small).padding(12.dp),
@@ -259,13 +300,17 @@ private fun Tile(value: String, label: String, modifier: Modifier) {
 }
 
 @Composable
-private fun MemberRow(member: JamMember, you: Boolean, host: Boolean) {
+private fun MemberRow(member: JamMember, you: Boolean, host: Boolean, onCall: Boolean) {
     val glass = LocalGlass.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Initials(member.name)
         Text(member.name + if (you) " (you)" else "", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
             color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (onCall) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(Icons.Filled.Call, null, Modifier.size(12.dp), tint = glass.inkDim)
+            Text("On a call", style = MaterialTheme.typography.labelSmall, color = glass.inkDim)
+        }
         if (host) Row(Modifier.background(glass.glow.copy(alpha = 0.25f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(Icons.Filled.Star, null, Modifier.size(12.dp), tint = glass.ink)

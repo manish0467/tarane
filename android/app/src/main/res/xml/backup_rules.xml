@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: what Android's backup to the phone's Google account takes. Only the
+     play log (Replay, History, Jam stats); never the sign-in, settings or downloads.
+     Keep in step with data_extraction_rules.xml. -->
+<full-backup-content>
+    <include domain="database" path="plays.db" />
+    <include domain="database" path="plays.db-wal" />
+    <include domain="database" path="plays.db-shm" />
+</full-backup-content>

@@ -12,6 +12,14 @@ pub struct JamMember {
     pub name: String,
 }
 
+/// A song's votes in a room, from those in it now.
+#[derive(uniffi::Record)]
+pub struct JamVotes {
+    pub video_id: String,
+    pub up: u32,
+    pub down: u32,
+}
+
 #[derive(uniffi::Record)]
 pub struct JamPlayback {
     pub video_id: String,
@@ -94,6 +102,41 @@ pub enum JamUpdate {
         control: bool,
         queue: bool,
         members: Vec<JamMember>,
+        /// Whether the relay passes on reactions and votes (an older one refuses them).
+        reactions: bool,
+        /// Whether it passes on chat and voice notes.
+        chat: bool,
+        /// Whether it passes on who's on a phone call.
+        calls: bool,
+        votes: Vec<JamVotes>,
+    },
+    /// Someone else reacted; `emoji` is one of [`jam_reactions`].
+    Reaction {
+        from: String,
+        name: String,
+        emoji: String,
+    },
+    Votes {
+        votes: JamVotes,
+    },
+    /// Someone else's chat message.
+    Chat {
+        from: String,
+        name: String,
+        text: String,
+    },
+    /// Someone else's voice note: AAC audio in an MP4 file, and how long it is.
+    Voice {
+        from: String,
+        name: String,
+        audio: Vec<u8>,
+        duration_ms: u64,
+    },
+    /// Someone else's phone got a call (`on`), or the call ended.
+    Call {
+        from: String,
+        name: String,
+        on: bool,
     },
     Members {
         host: String,
@@ -140,12 +183,32 @@ impl From<Event> for JamUpdate {
                 control,
                 queue,
                 members: m,
+                features,
+                votes,
             } => Self::Welcome {
                 you,
                 host,
                 control,
                 queue,
                 members: members(m),
+                reactions: ["react", "vote"].iter().all(|f| features.iter().any(|x| x == f)),
+                chat: ["chat", "voice"].iter().all(|f| features.iter().any(|x| x == f)),
+                calls: features.iter().any(|x| x == "call"),
+                votes: votes
+                    .into_iter()
+                    .map(|(video_id, (up, down))| JamVotes { video_id, up, down })
+                    .collect(),
+            },
+            Event::Reaction { from, name, emoji } => Self::Reaction { from, name, emoji },
+            Event::Chat { from, name, text } => Self::Chat { from, name, text },
+            Event::Voice { from, name, audio, ms } => Self::Voice { from, name, audio, duration_ms: ms },
+            Event::Call { from, name, on } => Self::Call { from, name, on },
+            Event::Votes { vid, up, down } => Self::Votes {
+                votes: JamVotes {
+                    video_id: vid,
+                    up,
+                    down,
+                },
             },
             Event::Members { host, members: m } => Self::Members {
                 host,
@@ -192,6 +255,11 @@ pub struct JamRoom {
     conn: Jam,
     // Dropping the foreign handle also releases the sleeping event pump.
     pump: Mutex<Option<crate::AbortOnDrop>>,
+}
+/// The reactions a room passes on, in the order to offer them.
+#[uniffi::export]
+pub fn jam_reactions() -> Vec<String> {
+    jam::REACTIONS.iter().map(|e| e.to_string()).collect()
 }
 #[uniffi::export]
 pub fn jam_code(input: String) -> Option<String> {
@@ -282,6 +350,26 @@ impl JamRoom {
     pub fn request(&self, action: JamAction) {
         self.conn.request(action.into())
     }
+    /// Only when the welcome said `reactions`.
+    pub fn react(&self, emoji: String) {
+        self.conn.react(&emoji)
+    }
+    /// Only when the welcome said `chat`.
+    pub fn chat(&self, text: String) {
+        self.conn.chat(&text)
+    }
+    /// A voice note (AAC in MP4, up to 150 KB and 30 s). Only when the welcome said `chat`.
+    pub fn voice(&self, audio: Vec<u8>, duration_ms: u64) {
+        self.conn.voice(&audio, duration_ms)
+    }
+    /// This phone is on a call, or no longer. Only when the welcome said `calls`.
+    pub fn call(&self, on: bool) {
+        self.conn.call(on)
+    }
+    /// 1 up, -1 down, 0 takes it back. Only when the welcome said `reactions`.
+    pub fn vote(&self, video_id: String, value: i8) {
+        self.conn.vote(&video_id, value)
+    }
     pub fn send_state(&self, queue: JamQueue, playback: JamPlayback) {
         self.conn.send_state(&RoomState {
             queue: queue.tracks.into_iter().map(Into::into).collect(),
@@ -317,12 +405,24 @@ mod tests {
         assert_eq!(jam_code("INVALID".into()), None);
         room.permissions(true, false);
         room.request(JamAction::Seek { ms: 920 });
+        room.react("🔥".into());
+        room.react("nope".into());
+        room.vote("dQw4w9WgXcQ".into(), -1);
+        room.chat("  hello  ".into());
+        room.voice(vec![0, 1, 2, 255], 1200);
+        room.voice(vec![0], 40_000);
+        room.call(true);
         room.leave(true);
         assert_eq!(
             messages(),
             vec![
                 json!({"t":"control","on":true,"queue":false}),
                 json!({"t":"req","cmd":{"k":"seek","pos":920}}),
+                json!({"t":"react","e":"🔥"}),
+                json!({"t":"vote","vid":"dQw4w9WgXcQ","v":-1}),
+                json!({"t":"chat","text":"hello"}),
+                json!({"t":"voice","data":"AAEC/w==","ms":1200}),
+                json!({"t":"call","on":true}),
                 json!({"t":"end"}),
                 json!({"t":"bye"})
             ]

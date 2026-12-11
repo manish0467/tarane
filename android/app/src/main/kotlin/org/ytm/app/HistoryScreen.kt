@@ -102,7 +102,7 @@ internal fun HistoryScreen(music: MusicRepository, model: PlayerModel, openAccou
                 }
                 item(key = play.id) {
                     HistoryRow(play, ago(play.playedAt, now), play.jamId?.let { codes[it] }, Modifier.animateItem()) {
-                        model.play(tracks, i)
+                        model.tap(tracks, i)
                     }
                 }
             }
@@ -126,11 +126,11 @@ internal fun HistoryScreen(music: MusicRepository, model: PlayerModel, openAccou
 /** Each Jam as a card (code, when, how long, who), its songs under it. Shared with Jam stats. */
 internal fun LazyListScope.jamSessions(summaries: List<JamSummary>, now: Long, liveId: String?, model: PlayerModel, songsEach: Int = Int.MAX_VALUE) {
     for (summary in summaries) {
-        item(key = "j-" + summary.jam.id) { JamCard(summary, now, live = summary.jam.id == liveId, Modifier.animateItem()) }
+        item(key = "j-" + summary.jam.id) { JamCard(summary, now, live = summary.jam.id == liveId, model, Modifier.animateItem()) }
         val tracks = summary.plays.map { it.track() }
         items(summary.plays.take(songsEach), key = { "jp-${it.id}" }) { play ->
             HistoryRow(play, clock(play.playedAt), null, Modifier.animateItem(), addedBy = play.addedBy) {
-                model.play(tracks, summary.plays.indexOf(play))
+                model.tap(tracks, summary.plays.indexOf(play))
             }
         }
         if (summary.plays.size > songsEach) item(key = "jm-" + summary.jam.id) {
@@ -141,7 +141,7 @@ internal fun LazyListScope.jamSessions(summaries: List<JamSummary>, now: Long, l
 }
 
 @Composable
-private fun JamCard(summary: JamSummary, now: Long, live: Boolean, modifier: Modifier) {
+private fun JamCard(summary: JamSummary, now: Long, live: Boolean, model: PlayerModel, modifier: Modifier) {
     val glass = LocalGlass.current
     val context = LocalContext.current
     Column(
@@ -154,6 +154,7 @@ private fun JamCard(summary: JamSummary, now: Long, live: Boolean, modifier: Mod
             Text("Jam · ${summary.jam.code}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = glass.ink)
             if (live) Text("NOW", style = MaterialTheme.typography.labelSmall, color = glass.page,
                 modifier = Modifier.background(glass.ink, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
+            if (summary.plays.isNotEmpty()) ShareRecapButton(model, summary.jam.id)
         }
         val date = DateUtils.formatDateTime(context, summary.jam.startedAt,
             DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH)

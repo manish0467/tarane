@@ -46,7 +46,7 @@ internal class AndroidWebChallenge(
 
     override fun begin(requestId: ULong, kind: ChallengeKind) {
         scope.launch {
-            // A retry right after an attempt waits for that attempt's cookies to be cleared.
+            // A sign-in right after signing out waits for the sign-out to clear the cookies.
             withTimeoutOrNull(3_000) { while (clearing) delay(50) }
             if (clearing || pending.isNotEmpty() || kind !in listOf(ChallengeKind.GOOGLE, ChallengeKind.SPOTIFY)) {
                 completeNative(requestId, ChallengeOutcome.Failed)
@@ -70,7 +70,6 @@ internal class AndroidWebChallenge(
         scope.launch {
             if (pending.remove(requestId)) {
                 activity?.takeIf { it.requestId == requestId }?.finish()
-                clearBrowserCookies()
             }
         }
     }
@@ -91,16 +90,14 @@ internal class AndroidWebChallenge(
         if (this.activity === activity) this.activity = null
     }
 
+    /**
+     * The sign-in page keeps its Google sign-in afterwards, so the next time (YouTube rejecting
+     * the saved one, say) is a tap on your account rather than typing it all again. Only signing
+     * out clears it ([forgetSignIn]).
+     */
     fun complete(requestId: ULong, outcome: ChallengeOutcome) {
         if (!pending.remove(requestId)) return
-        clearing = true
-        scope.launch {
-            try {
-                completeNative(requestId, outcome)
-            } finally {
-                clearBrowserCookies()
-            }
-        }
+        scope.launch { completeNative(requestId, outcome) }
     }
 
     private suspend fun completeNative(requestId: ULong, outcome: ChallengeOutcome) {
@@ -162,6 +159,8 @@ class GoogleSignInActivity : ComponentActivity() {
         }
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         val view = WebView(this).apply {
+            // Password managers fill and save Google's (and Spotify's) sign-in form.
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
             // The Google sign-in page needs JavaScript and its own DOM storage.
             @Suppress("SetJavaScriptEnabled")
             settings.javaScriptEnabled = true
@@ -244,6 +243,11 @@ class GoogleSignInActivity : ComponentActivity() {
     private fun finishWith(outcome: ChallengeOutcome) {
         if (completed) return
         completed = true
+        // Signed in: tell the password manager the sign-in form is done, so it offers to save
+        // what was typed (a page in an app closing on its own isn't enough), and fills it next time.
+        if (outcome is ChallengeOutcome.Cookie) {
+            runCatching { getSystemService(android.view.autofill.AutofillManager::class.java)?.commit() }
+        }
         browser.complete(requestId, outcome)
         finish()
     }

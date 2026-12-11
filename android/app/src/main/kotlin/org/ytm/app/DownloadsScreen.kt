@@ -74,6 +74,7 @@ import org.ytm.app.core.DownloadRow
 import org.ytm.app.core.DownloadStatus
 import org.ytm.app.core.GlassButton
 import org.ytm.app.core.GlowButton
+import org.ytm.app.core.PlayButton
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.LocalDownloadNotificationPermission
 import org.ytm.app.core.LocalGlass
@@ -251,7 +252,13 @@ private fun OfflinePlaylistCard(songs: List<uniffi.ytm_ffi.Track>, model: Player
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         org.ytm.app.core.GlassIconButton(Icons.Filled.Shuffle, "Shuffle $OFFLINE_PLAYLIST", size = 44.dp) { model.playShuffled(songs) }
-        org.ytm.app.core.GlassIconButton(Icons.Filled.PlayArrow, "Play $OFFLINE_PLAYLIST", size = 44.dp, tint = glass.glow) { model.play(songs, 0) }
+        // One song on the phone, playing, with "Tap the playing song to pause" on: this pauses and resumes it.
+        val toggles = org.ytm.app.core.playTogglesSong(songs, 0)
+        val pausing = toggles && org.ytm.app.core.LocalNowPlayingActive.current
+        org.ytm.app.core.GlassIconButton(if (pausing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            (if (pausing) "Pause " else "Play ") + OFFLINE_PLAYLIST, size = 44.dp, tint = glass.glow) {
+            if (toggles) model.tap(songs, 0) else model.play(songs, 0)
+        }
     }
 }
 
@@ -422,7 +429,7 @@ internal fun SmartOfflineScreen(music: MusicRepository, model: PlayerModel, clos
                 items(songs.size) { i ->
                     val song = songs[i]
                     Row(
-                        Modifier.fillMaxWidth().clickable { model.play(songs.map { it.track }, i) }
+                        Modifier.fillMaxWidth().clickable { model.tap(songs.map { it.track }, i) }
                             .padding(horizontal = Dimens.gutter, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
                     ) {
@@ -492,7 +499,7 @@ internal fun OnPhoneScreen(music: MusicRepository, model: PlayerModel, close: ()
                 item {
                     Row(Modifier.padding(start = Dimens.gutter, end = 8.dp, top = 12.dp, bottom = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        GlowButton("Play", Icons.Filled.PlayArrow) { model.play(shown, 0) }
+                        PlayButton(shown, 0)
                         GlassButton("Shuffle", Icons.Filled.Shuffle) { model.playShuffled(shown) }
                         Spacer(Modifier.weight(1f))
                         Box {

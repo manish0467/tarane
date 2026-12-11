@@ -30,8 +30,8 @@ The release workflow needs the same four as repository secrets, with the keystor
 3. The Release workflow checks the tag matches, builds the four signed APKs
    (`tarane-X.Y.Z-android-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk`) and publishes them, with
    `SHA256SUMS.txt`, as a GitHub release. The website's download buttons pick up the universal APK.
-   The release's notes are that version's changelog file, so write it for people: the app's update
-   dialog shows it (`- ` or `• ` bullets, `**bold**`, and a `**Heading**` line on its own). The
-   workflow stops before building if the file is missing.
+   The workflow requires a short changelog for F-Droid. To publish longer notes on GitHub, add
+   `docs/releases/<version>.md`. The app's update dialog reads the GitHub notes and supports
+   `- ` or `• ` bullets, `**bold**`, and a `**Heading**` line on its own.
 
 Running the workflow by hand builds the APKs without publishing; they're kept as a workflow artifact.

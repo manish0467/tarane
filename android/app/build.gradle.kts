@@ -39,6 +39,14 @@ if (hasReleaseKey) {
     require(releaseSigning.all { !it.isNullOrBlank() }) { "Set all four Android signing settings or omit them for local debug signing." }
 }
 
+/** The Google OAuth client for Drive sync (gradle.properties), and the scheme Google sends its answer back on. */
+fun driveClient(property: String): Map<String, String> {
+    val id = providers.gradleProperty(property).orNull.orEmpty().trim()
+    val scheme = if (id.isEmpty()) "app.tarane.drive-unset"
+        else "com.googleusercontent.apps." + id.removeSuffix(".apps.googleusercontent.com")
+    return mapOf("driveClientId" to id, "driveScheme" to scheme)
+}
+
 android {
     namespace = "org.ytm.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -50,6 +58,7 @@ android {
         versionCode = releaseCode.toInt()
         versionName = releaseVersion
         buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())
+        manifestPlaceholders += driveClient("tarane.driveClientId")
     }
     buildFeatures { buildConfig = true }
     signingConfigs {
@@ -65,6 +74,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            manifestPlaceholders += driveClient("tarane.driveClientIdDebug")
         }
         release {
             isMinifyEnabled = true

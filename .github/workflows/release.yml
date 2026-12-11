@@ -29,12 +29,16 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in Cargo.toml"
             exit 1
           fi
-          # The release's notes are the changelog F-Droid shows too; the app's update dialog shows them.
           code=$(sed -n 's/^version-code = \([0-9]*\)/\1/p' Cargo.toml | head -1)
           notes="fastlane/metadata/android/en-US/changelogs/$code.txt"
           if [ ! -s "$notes" ]; then
             echo "::error::$notes is missing: write what's new in $version there"
             exit 1
+          fi
+          # F-Droid uses the short changelog. Larger releases can provide full GitHub notes.
+          full_notes="docs/releases/$version.md"
+          if [ -s "$full_notes" ]; then
+            notes="$full_notes"
           fi
           echo "notes=$notes" >> "$GITHUB_OUTPUT"
 
