@@ -86,28 +86,3 @@ Sync with Google Drive** appears.
 - **Disconnect** stops syncing and revokes Tarane's access; **Disconnect and delete from Drive**
   also deletes both files. Users can also remove Tarane's data in Drive's settings, under
   **Manage apps**.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
