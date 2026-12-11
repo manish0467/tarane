@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
@@ -59,6 +60,8 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import org.ytm.app.core.LocalChromePadding
 import org.ytm.app.core.LocalOpenTarget
+import org.ytm.app.core.LocalAboutSong
+import uniffi.ytm_ffi.Track
 import org.ytm.app.core.LocalHazeState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
@@ -79,6 +82,7 @@ import org.ytm.app.core.LocalNowPlayingId
 import org.ytm.app.core.LocalNowPlayingActive
 import org.ytm.app.core.LocalSongActions
 import org.ytm.app.core.LocalHideExplicit
+import org.ytm.app.core.LocalHoldToLikeMillis
 import org.ytm.app.core.LocalTapToToggle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -185,6 +189,7 @@ private enum class Tab(val route: String, val title: String) {
     SEARCH("search", "Search"),
     LIBRARY("library", "Library"),
     DOWNLOADS("downloads", "Downloads"),
+    AI("ai-mix", "AI"),
 }
 
 @Composable
@@ -206,6 +211,7 @@ private fun App(
     LifecycleEventEffect(Lifecycle.Event.ON_START) { org.ytm.app.update.Updater.checkIfDue(appContext) }
     org.ytm.app.update.UpdateDialog()
     val nav = rememberNavController()
+    var aboutSong by remember { mutableStateOf<Track?>(null) }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     // The tab whose stack the page on screen belongs to: the last tab root under it, so a
@@ -248,11 +254,32 @@ private fun App(
         }
     }
 
+    // Only the destinations the app really has, checked again here.
+    fun openHelpDestination(id: String) {
+        when (id) {
+            "home" -> nav.navigate(Tab.HOME.route)
+            "search" -> nav.navigate(Tab.SEARCH.route)
+            "library", "saved-sessions" -> nav.navigate(Tab.LIBRARY.route)
+            "downloads" -> nav.navigate(Tab.DOWNLOADS.route)
+            "settings", "account" -> nav.navigate("settings")
+            "replay" -> nav.navigate("replay")
+            "history" -> nav.navigate("history")
+            "jam" -> model.showJam()
+            "smart-offline" -> nav.navigate("smart-offline")
+            "on-phone" -> nav.navigate("on-phone")
+            "offline-playlist" -> nav.navigate("offline-playlist")
+        }
+    }
+
     val edit by model.edit.collectAsStateWithLifecycle()
     val accountRevision by music.accountRevision.collectAsStateWithLifecycle()
     LaunchedEffect(accountRevision) { model.closePlaylistEdit() }
     edit?.let { SongPlaylistDialog(music, it, model::closePlaylistEdit) }
     val preferences by music.settings.values.collectAsStateWithLifecycle()
+    val aiRoute = route in setOf(Tab.AI.route, "ai-search", "sing-search", "about-song", "ask")
+    LaunchedEffect(route, preferences?.aiEnabled) {
+        if (aiRoute && preferences?.aiEnabled == false) nav.popBackStack()
+    }
     val downloads by music.downloads.rows.collectAsStateWithLifecycle(initialValue = emptyList())
     val downloaded = remember(downloads) {
         downloads.filter { it.status == DownloadStatus.DONE }.mapTo(mutableSetOf()) { it.videoId }
@@ -267,7 +294,12 @@ private fun App(
     CompositionLocalProvider(
         LocalSongActions provides model,
         LocalOpenTarget provides ::target,
+        LocalAboutSong provides if (preferences?.aiAbout == true) ({ track: Track ->
+            aboutSong = track
+            nav.navigate("about-song")
+        }) else null,
         LocalHideExplicit provides (preferences?.hideExplicit == true),
+        LocalHoldToLikeMillis provides preferences?.takeIf { it.holdToLike }?.let { it.holdToLikeSeconds * 1000L },
         LocalTapToToggle provides (preferences?.tapToToggle == true),
         LocalDownloadedSongs provides downloaded,
         LocalPlayableOffline provides playableOffline,
@@ -288,13 +320,15 @@ private fun App(
         val playerState by model.state.collectAsStateWithLifecycle()
         val playerDismissed by model.dismissed.collectAsStateWithLifecycle()
         val immersive = sheet.open
-        val tabs = remember {
-            listOf(
-                TabItem(Tab.HOME.route, Tab.HOME.title, Icons.Outlined.Home, Icons.Filled.Home),
-                TabItem(Tab.SEARCH.route, Tab.SEARCH.title, Icons.Outlined.Search, Icons.Filled.Search),
-                TabItem(Tab.LIBRARY.route, Tab.LIBRARY.title, Icons.Outlined.LibraryMusic, Icons.Filled.LibraryMusic),
-                TabItem(Tab.DOWNLOADS.route, Tab.DOWNLOADS.title, Icons.Outlined.DownloadForOffline, Icons.Filled.DownloadForOffline),
-            )
+        val aiEnabled = preferences?.aiEnabled == true
+        val tabs = remember(aiEnabled) {
+            buildList {
+                add(TabItem(Tab.HOME.route, Tab.HOME.title, Icons.Outlined.Home, Icons.Filled.Home))
+                add(TabItem(Tab.SEARCH.route, Tab.SEARCH.title, Icons.Outlined.Search, Icons.Filled.Search))
+                add(TabItem(Tab.LIBRARY.route, Tab.LIBRARY.title, Icons.Outlined.LibraryMusic, Icons.Filled.LibraryMusic))
+                add(TabItem(Tab.DOWNLOADS.route, Tab.DOWNLOADS.title, Icons.Outlined.DownloadForOffline, Icons.Filled.DownloadForOffline))
+                if (aiEnabled) add(TabItem(Tab.AI.route, Tab.AI.title, Icons.Filled.AutoAwesome, Icons.Filled.AutoAwesome))
+            }
         }
         Box(
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
@@ -318,6 +352,9 @@ private fun App(
                                 openOnPhone = { nav.navigate("on-phone") }, openOffline = { nav.navigate("offline-playlist") })
                         }
                         composable("offline-playlist") { OfflinePlaylistScreen(music, downloads, model) { nav.popBackStack() } }
+                        composable("session/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                            SavedSessionScreen(music, model, requireNotNull(entry.arguments?.getString("id"))) { nav.popBackStack() }
+                        }
                         composable("on-phone") { OnPhoneScreen(music, model) { nav.popBackStack() } }
                         composable("smart-offline") { SmartOfflineScreen(music, model) { nav.popBackStack() } }
                         composable("replay") { ReplayScreen(music, model) { nav.popBackStack() } }
@@ -336,13 +373,45 @@ private fun App(
                                 topCard = { SignInOffer(music) })
                         }
                         composable(Tab.SEARCH.route) {
-                            SearchScreen(music, ::target) { destination ->
+                            SearchScreen(music, ::target, aiSearchAction = {
+                                if (preferences?.aiSearch == true) AiSearchEntry(compact = true) { nav.navigate("ai-search") }
+                            }, singAction = {
+                                if (preferences?.aiSing == true) SingSearchEntry(compact = true) { nav.navigate("sing-search") }
+                            }) { destination ->
                                 nav.navigate(when (destination) {
                                     BrowseDestination.Charts -> "browse/charts"
                                     BrowseDestination.NewReleases -> "browse/new"
                                     is BrowseDestination.Category -> "browse/mood/${Uri.encode(destination.params)}/${Uri.encode(destination.title)}"
                                     is BrowseDestination.Curated -> "browse/curated/${destination.id}"
                                 })
+                            }
+                        }
+                        composable(Tab.AI.route) {
+                            if (aiEnabled) {
+                                AiChatScreen(music, model, settings = { nav.navigate("settings") },
+                                    openHelp = ::openHelpDestination, openSing = { nav.navigate("sing-search") })
+                            }
+                        }
+                        composable("ai-search") {
+                            if (preferences?.aiSearch == true) {
+                                AiChatScreen(music, model, settings = { nav.navigate("settings") },
+                                    openHelp = ::openHelpDestination, openSing = { nav.navigate("sing-search") },
+                                    initialMode = AiChatMode.SEARCH, close = { nav.popBackStack() })
+                            }
+                        }
+                        composable("sing-search") {
+                            if (preferences?.aiSing == true) SingSearchScreen(music, model, close = { nav.popBackStack() })
+                        }
+                        composable("about-song") {
+                            if (preferences?.aiAbout == true) {
+                                aboutSong?.let { AboutSongScreen(music, it, close = { nav.popBackStack() }) }
+                            }
+                        }
+                        composable("ask") {
+                            if (preferences?.aiHelp == true) {
+                                AiChatScreen(music, model, settings = { nav.navigate("settings") },
+                                    openHelp = ::openHelpDestination, openSing = { nav.navigate("sing-search") },
+                                    initialMode = AiChatMode.HELP, close = { nav.popBackStack() })
                             }
                         }
                         composable("tracks/{list}", arguments = listOf(navArgument("list") { type = NavType.StringType })) { entry ->
@@ -365,7 +434,8 @@ private fun App(
                         composable(Tab.LIBRARY.route) {
                             LibraryScreen(music, ::target, { nav.navigate("replay") }, { nav.navigate("spotify-transfer") },
                                 openHistory = { nav.navigate("history") }, openJamStats = { nav.navigate("jam-stats") },
-                                openOfflinePlaylist = { nav.navigate("offline-playlist") }) {
+                                openOfflinePlaylist = { nav.navigate("offline-playlist") },
+                                openSession = { nav.navigate("session/$it") }) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     HistoryButton { nav.navigate("history") }
                                     AccountButton(music) { nav.navigate("settings") }
@@ -373,7 +443,7 @@ private fun App(
                             }
                         }
                         composable("spotify-transfer") { Inset { SpotifyTransferScreen(music) { nav.popBackStack() } } }
-                        composable("settings") { Inset { SettingsScreen(music) { nav.popBackStack() } } }
+                        composable("settings") { Inset { SettingsScreen(music, { nav.popBackStack() }, openHelp = { nav.navigate("ask") }) } }
                         composable(
                             route = "collection/{kind}/{id}",
                             arguments = listOf(
@@ -383,7 +453,9 @@ private fun App(
                         ) { detail ->
                             val kind = CollectionKind.valueOf(requireNotNull(detail.arguments?.getString("kind")))
                             val id = requireNotNull(detail.arguments?.getString("id"))
-                            CollectionScreen(music, kind, id, ::target) { nav.popBackStack() }
+                            CollectionScreen(music, kind, id, ::target,
+                                addSimilar = (model::addSimilarToPlaylist).takeIf { preferences?.aiSteer == true && online },
+                            ) { nav.popBackStack() }
                         }
                     }
                 }
@@ -420,7 +492,7 @@ private fun App(
                             Text("Slow connection · streaming at standard quality", style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
-                        MiniPlayer(model, sheet, cover) { sheet.open() }
+                        MiniPlayer(model, sheet, cover, showJamShortcut = !aiRoute) { sheet.open() }
                         FloatingTabBar(tabs, selected) { tab ->
                             when {
                                 route == tab.route -> {}

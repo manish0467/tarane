@@ -87,6 +87,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Share
@@ -173,7 +174,7 @@ private fun rememberPosition(model: PlayerModel, state: Playing, mediaId: String
 }
 
 @Composable
-internal fun MiniPlayer(model: PlayerModel, sheet: PlayerSheet, layer: CoverLayer, open: () -> Unit) {
+internal fun MiniPlayer(model: PlayerModel, sheet: PlayerSheet, layer: CoverLayer, showJamShortcut: Boolean, open: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val jam by model.jam.collectAsStateWithLifecycle()
     val dismissed by model.dismissed.collectAsStateWithLifecycle()
@@ -181,6 +182,7 @@ internal fun MiniPlayer(model: PlayerModel, sheet: PlayerSheet, layer: CoverLaye
     val song = state.current
     val jamLine = jam.code?.let { "Jam · $it · " + if (jam.reconnecting) "Reconnecting" else "${jam.members.size} listening" }
     if (song == null || dismissed) {
+        if (!showJamShortcut) return
         // With nothing playing (or the mini player swiped away) there's no Now Playing to open, so Jam needs its own way in.
         Row(
             Modifier.height(44.dp).glassSurface(CircleShape).pressable { model.showJam() }.padding(horizontal = 16.dp),
@@ -315,9 +317,13 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
     var sleepPicker by remember { mutableStateOf(false) }
     var nerd by rememberSaveable { mutableStateOf(false) }
     val sleepUntil by model.sleepTimer.collectAsStateWithLifecycle()
+    val sleepMinutes by model.sleepMinutes.collectAsStateWithLifecycle()
+    val sleepSongs by model.sleepSongs.collectAsStateWithLifecycle()
+    val sleepFade by model.sleepFade.collectAsStateWithLifecycle()
     val jam by model.jam.collectAsStateWithLifecycle()
     var options by remember { mutableStateOf(false) }
     var snoozing by remember { mutableStateOf(false) }
+    var savingSession by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf<AudioControls?>(null) }
     val tick = rememberTick()
     val context = LocalContext.current
@@ -450,8 +456,9 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                 Text("PLAYING FROM", style = MaterialTheme.typography.labelSmall, color = glass.inkDim)
                 Text(song.mediaMetadata.albumTitle?.toString() ?: "Your queue", style = MaterialTheme.typography.labelLarge,
                     color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sleepFade by model.sleepFade.collectAsStateWithLifecycle()
-                sleepUntil?.let { until -> SleepChip(until, fading = sleepFade < 1f) { sleepPicker = true } }
+                sleepUntil?.let { until ->
+                    SleepChip(sleepTimerLabel(until, sleepSongs, sleepFade < 1f)) { sleepPicker = true }
+                }
             }
             Box {
                 GlassIconButton(Icons.Filled.MoreHoriz, "Playback options", size = 40.dp) { options = true }
@@ -601,6 +608,10 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                     if (panelKind == PlayerMode.LYRICS) GlassIconButton(Icons.Filled.OpenInFull, "Full-screen lyrics", size = 40.dp) {
                         fullLyrics = true
                     }
+                    // With the queue open: keep this listening session as a playlist.
+                    if (panelKind == PlayerMode.QUEUE) GlassIconButton(Icons.Filled.LibraryAdd, "Save this session as a playlist", size = 40.dp) {
+                        savingSession = true
+                    }
                     GlassIconButton(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                         if (liked) "Unlike" else "Like", size = 40.dp, enabled = !saving && !reading,
                         tint = if (liked) glass.glow else null, onClick = like)
@@ -619,6 +630,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
         BackHandler(enabled = controlsHidden) { controlsHidden = false }
         if (nerd) NerdStats(id) { nerd = false }
         if (snoozing) org.ytm.app.core.SnoozeDialog(song.toTrack()) { snoozing = false }
+        if (savingSession) SaveSessionDialog(model, song.toTrack()) { savingSession = false }
         cardLine?.let { line ->
             val ready = (response?.takeIf { it.first == id }?.second as? org.ytm.app.core.LoadState.Ready)?.value
             if (ready == null) cardLine = null
@@ -697,6 +709,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
             ToolbarItem(Icons.AutoMirrored.Filled.QueueMusic, "Queue", mode == PlayerMode.QUEUE) {
                 mode = if (mode == PlayerMode.QUEUE) PlayerMode.COVER else PlayerMode.QUEUE
             }
+            ToolbarItem(Icons.Filled.Bedtime, "Timer", sleepUntil != null) { sleepPicker = true }
             ToolbarItem(Icons.Filled.Groups, "Jam") { model.showJam() }
         }
         }
@@ -704,10 +717,11 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
         Spacer(Modifier.height(12.dp))
     }
     controls?.let { PlaybackControls(model, it) { controls = null } }
-    if (sleepPicker) SleepTimerDialog(sleepUntil != null, { sleepPicker = false }, { sleepPicker = false; model.sleepLonger(10) }) { minutes ->
-        sleepPicker = false
-        model.sleepIn(minutes)
-    }
+    if (sleepPicker) SleepTimerSheet(
+        sleepUntil, sleepMinutes, sleepSongs, sleepFade < 1f, preferences?.lastSleepMinutes,
+        close = { sleepPicker = false }, setMinutes = model::sleepIn,
+        setSongs = model::sleepAfterSongs, extend = { model.sleepLonger(10) },
+    )
     // The lyrics alone, over the cover's mesh, for reading along.
     AnimatedVisibility(fullLyrics, enter = fadeIn(tween(Motion.STANDARD)), exit = fadeOut(tween(Motion.QUICK))) {
         BackHandler { fullLyrics = false }
@@ -763,46 +777,14 @@ internal enum class PlayerMode { COVER, LYRICS, QUEUE }
 
 /** "Sleeps in 12 min" under the header while the sleep timer runs; tap to change it. */
 @Composable
-private fun SleepChip(until: Long, fading: Boolean, open: () -> Unit) {
+private fun SleepChip(label: String, open: () -> Unit) {
     val glass = LocalGlass.current
-    var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
-    LaunchedEffect(until) { while (true) { now = android.os.SystemClock.elapsedRealtime(); delay(15_000) } }
-    val label = if (fading) "Fading out… tap for more time" else if (until == SLEEP_END_OF_SONG) "Sleeps after this song"
-        else "Sleeps in ${((until - now) / 60_000L + 1).coerceAtLeast(1)} min"
     Row(Modifier.padding(top = 4.dp).clip(CircleShape).background(glass.fillStrong).clickable(onClick = open)
         .padding(horizontal = 10.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.Bedtime, null, Modifier.size(12.dp), tint = glass.glow)
         Spacer(Modifier.width(4.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = glass.ink)
     }
-}
-
-/** Pick when playback stops: in a number of minutes, after this song, or never. */
-@Composable
-private fun SleepTimerDialog(running: Boolean, dismiss: () -> Unit, longer: () -> Unit, pick: (Int?) -> Unit) {
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text("Sleep timer") },
-        text = {
-            Column {
-                Text("The music fades out gently over the last minute, or the last seconds of the song.",
-                    style = MaterialTheme.typography.bodySmall, color = LocalGlass.current.inkDim, modifier = Modifier.padding(bottom = 8.dp))
-                if (running) TextButton(onClick = longer, modifier = Modifier.fillMaxWidth()) {
-                    Text("10 more minutes", Modifier.fillMaxWidth())
-                }
-                listOf(15, 30, 45, 60, 90).forEach { minutes ->
-                    TextButton(onClick = { pick(minutes) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("$minutes minutes", Modifier.fillMaxWidth())
-                    }
-                }
-                TextButton(onClick = { pick(SLEEP_END_OF_SONG.toInt()) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("End of this song", Modifier.fillMaxWidth())
-                }
-            }
-        },
-        confirmButton = { if (running) TextButton(onClick = { pick(null) }) { Text("Turn off") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
-    )
 }
 
 /** A small glass pill that jumps within the song by the seconds on it. */

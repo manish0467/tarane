@@ -1,6 +1,7 @@
 package org.ytm.app.core
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +62,22 @@ suspend fun <T> load(block: suspend () -> T): LoadState<T> = try {
     throw cancelled
 } catch (error: Exception) {
     LoadState.Failed(error.readableMessage())
+}
+
+/** What to tell the listener about an AI provider's answer, in every screen that shows one. */
+fun uniffi.ytm_ffi.AiStatus.aiMessage(): String = when (this) {
+    uniffi.ytm_ffi.AiStatus.Ready -> "Ready"
+    uniffi.ytm_ffi.AiStatus.NoKey -> "Add an API key in AI settings."
+    uniffi.ytm_ffi.AiStatus.InvalidKey -> "Check the API key and its permissions."
+    uniffi.ytm_ffi.AiStatus.Storage -> "Couldn't save the API key."
+    uniffi.ytm_ffi.AiStatus.Offline -> "Couldn't reach the AI provider."
+    uniffi.ytm_ffi.AiStatus.Busy -> "The AI provider is busy. Try again shortly."
+    is uniffi.ytm_ffi.AiStatus.Limited -> retryAfterSeconds?.let { "Rate limit reached. Try again in $it seconds." }
+        ?: "Rate limit reached. Try again later."
+    uniffi.ytm_ffi.AiStatus.Refused -> "The AI provider declined this request."
+    uniffi.ytm_ffi.AiStatus.NoModel -> "No supported model was found in this provider’s catalog."
+    is uniffi.ytm_ffi.AiStatus.Http -> "The AI provider returned HTTP $status."
+    uniffi.ytm_ffi.AiStatus.InvalidResponse -> "The AI provider couldn't return a usable answer."
 }
 
 fun Throwable.readableMessage(): String = when (this) {
@@ -191,6 +208,7 @@ interface SongActions {
     fun download(tracks: List<Track>, playlist: String? = null)
     /** Takes a downloaded song off the phone. */
     fun removeDownload(track: Track) {}
+    fun likeSong(track: Track) {}
     fun addToPlaylist(track: Track)
     fun removeFromPlaylist(track: Track, playlistId: String, setId: String)
     /** Takes a song or an artist out of rotation for a while (see [Snooze]). */
@@ -242,6 +260,9 @@ private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = 
             }
             track.album?.id?.let { album ->
                 DropdownMenuItem(text = { Text("Go to album") }, onClick = { open = false; openTarget(Target.Album(album)) })
+            }
+            LocalAboutSong.current?.let { about ->
+                DropdownMenuItem(text = { Text(uniffi.ytm_ffi.aiAboutText("menu")) }, onClick = { open = false; about(track) })
             }
             DropdownMenuItem(text = { Text("Share") }, onClick = { open = false; share(context, track.title, Links.song(track.id)) })
             DropdownMenuItem(text = { Text("Snooze…") }, onClick = { open = false; snoozing = true })
@@ -301,6 +322,9 @@ fun SnoozeDialog(track: Track, close: () -> Unit) {
 
 /** Opens an album, playlist or artist page, or plays a song; provided by the app's navigation. */
 val LocalOpenTarget = staticCompositionLocalOf<(Target) -> Unit> { {} }
+
+/** Opens the AI song information view, or null when the feature is off; provided by the app. */
+val LocalAboutSong = staticCompositionLocalOf<((Track) -> Unit)?> { null }
 
 /** Whether the playing song is actually playing (not paused), for the row's equalizer. */
 val LocalNowPlayingActive = staticCompositionLocalOf { false }
@@ -366,6 +390,10 @@ fun TrackRow(
     setId: String? = null,
     number: Int? = null,
     modifier: Modifier = Modifier,
+    selected: Boolean? = null,
+    toggleSelection: (() -> Unit)? = null,
+    swipeToLike: Boolean = false,
+    swipeToRemove: (() -> Unit)? = null,
 ) {
     val track = songs[index]
     val actions = LocalSongActions.current
@@ -373,31 +401,45 @@ fun TrackRow(
     // Offline, a song that isn't on the phone is greyed out, like a streaming app's.
     val unavailable = LocalPlayableOffline.current?.let { track.id !in it } == true
     val context = androidx.compose.ui.platform.LocalContext.current
-    Row(
-        modifier.fillMaxWidth()
-            .alpha(if (unavailable) 0.38f else 1f)
-            .clickable {
-                if (unavailable) android.widget.Toast.makeText(context, "Not on this phone. It plays once you're back online.",
-                    android.widget.Toast.LENGTH_SHORT).show()
-                else actions.tap(songs, index, playlist)
-            }
-            .padding(start = Dimens.gutter, end = 4.dp, top = Dimens.gapSmall, bottom = Dimens.gapSmall),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RowArt(track, if (number != null) 28.dp else Dimens.rowArt, number)
-        Column(Modifier.weight(1f)) {
-            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
-                color = if (playing) MaterialTheme.colorScheme.primary else LocalGlass.current.ink)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                DownloadedBadge(track.id)
-                if (track.explicit) ExplicitBadge()
-                val artists = track.artists.joinToString { it.name }
-                Text(artists, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkDim)
-            }
+    val holdMillis = LocalHoldToLikeMillis.current.takeIf { selected == null }
+    fun tap() {
+        when {
+            selected != null -> toggleSelection?.invoke()
+            unavailable -> android.widget.Toast.makeText(context, "Not on this phone. It plays once you're back online.",
+                android.widget.Toast.LENGTH_SHORT).show()
+            else -> actions.tap(songs, index, playlist)
         }
-        SongMenu(track, editablePlaylist, setId)
+    }
+    SongSwipeRow(
+        like = if (selected == null && swipeToLike) ({ actions.likeSong(track) }) else null,
+        remove = swipeToRemove.takeIf { selected == null },
+    ) {
+        Row(
+            modifier.fillMaxWidth()
+                .alpha(if (unavailable) 0.38f else 1f)
+                .then(if (holdMillis == null) {
+                    Modifier.combinedClickable(onLongClick = toggleSelection,
+                        onLongClickLabel = toggleSelection?.let { "Select song" }, onClick = ::tap)
+                } else Modifier.songHold(track.id, holdMillis, ::tap, toggleSelection) { actions.likeSong(track) })
+                .padding(start = Dimens.gutter, end = 4.dp, top = Dimens.gapSmall, bottom = Dimens.gapSmall),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RowArt(track, if (number != null) 28.dp else Dimens.rowArt, number)
+            Column(Modifier.weight(1f)) {
+                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
+                    color = if (playing) MaterialTheme.colorScheme.primary else LocalGlass.current.ink)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DownloadedBadge(track.id)
+                    if (track.explicit) ExplicitBadge()
+                    val artists = track.artists.joinToString { it.name }
+                    Text(artists, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkDim)
+                }
+            }
+            if (selected != null) androidx.compose.material3.Checkbox(selected, onCheckedChange = null)
+            else SongMenu(track, editablePlaylist, setId)
+        }
     }
 }
 

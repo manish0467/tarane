@@ -223,6 +223,8 @@ private class SearchViewModel(private val music: MusicRepository, private val hi
 fun SearchScreen(
     music: MusicRepository,
     onTarget: (Target) -> Unit,
+    aiSearchAction: (@Composable () -> Unit)? = null,
+    singAction: (@Composable () -> Unit)? = null,
     openBrowse: (BrowseDestination) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -264,17 +266,22 @@ fun SearchScreen(
                 placeholder = { Text("Songs, artists, albums", maxLines = 1) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
-                    Row {
-                        if (state.query.isNotEmpty()) IconButton(onClick = { model.edit(""); focus.requestFocus() }) {
+                    if (state.query.isNotEmpty()) {
+                        IconButton(onClick = { model.edit(""); focus.requestFocus() }) {
                             Icon(Icons.Filled.Close, contentDescription = "Clear search")
                         }
-                        // Speak the search; Android's own speech recognizer fills in the box and searches.
-                        IconButton(onClick = {
-                            val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search YouTube Music")
-                            runCatching { voice.launch(intent) }
-                        }) { Icon(Icons.Filled.Mic, contentDescription = "Search by voice") }
+                    } else {
+                        Row {
+                            singAction?.invoke()
+                            aiSearchAction?.invoke()
+                            // Android's speech recognizer fills in the box and submits the search.
+                            IconButton(onClick = {
+                                val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search YouTube Music")
+                                runCatching { voice.launch(intent) }
+                            }) { Icon(Icons.Filled.Mic, contentDescription = "Search by voice") }
+                        }
                     }
                 },
                 singleLine = true,

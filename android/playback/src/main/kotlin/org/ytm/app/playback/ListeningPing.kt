@@ -43,8 +43,8 @@ internal class ListeningPing(
 
     private fun tick() {
         val now = SystemClock.elapsedRealtime()
-        val enabled = music.settings.current.listeningCount
-        when (ListeningCount.next(player.isPlaying, enabled, counted, lastSaidAt, now)) {
+        // Always on: every phone playing counts in the website's "listening now".
+        when (ListeningCount.next(player.isPlaying, true, counted, lastSaidAt, now)) {
             Say.PLAYING -> { counted = true; lastSaidAt = now; send(stop = false) }
             Say.STOPPED -> { counted = false; lastSaidAt = null; send(stop = true) }
             Say.NOTHING -> {}

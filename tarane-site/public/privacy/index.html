@@ -42,6 +42,10 @@
         lyrics: that one word, to show its meaning. Nothing else about you or the song is sent.</li>
       <li><strong>SponsorBlock</strong> (<code>sponsor.ajay.app</code>): the first four characters of a hash of the
         video's ID, to find non-music parts of music videos to skip. It never learns which video is playing.</li>
+      <li><strong>Listening now</strong> (<code>jam.gettarane.workers.dev</code>, on Cloudflare), while music plays:
+        about every two minutes, a random ID made up each time playback starts, and a word when it stops. Nothing
+        else is sent. The relay forgets an ID five minutes after it last heard it and keeps only the count, which
+        this website shows.</li>
     </ul>
 
     <h2>Only when you use them</h2>
@@ -50,8 +54,8 @@
         (<code>api.listenbrainz.org</code>), after you connect an account: the songs you play (title, artist, album,
         length and when you played them).</li>
       <li><strong>Google Drive</strong> (<code>googleapis.com</code>), after you connect it in Settings › Sync:
-        your play history and Jams (what Replay, History and Jam stats are made from), in Tarane's hidden folder in
-        your own Drive, so your other phones have them too. Tarane can't see anything else in your Drive. Disconnect
+        your play history and Jams (what Replay, History and Jam stats are made from) and the listening sessions you
+        save as playlists, in Tarane's hidden folder in your own Drive, so your other phones have them too. Tarane can't see anything else in your Drive. Disconnect
         in Settings to stop, and choose there to delete it from Drive as well.</li>
       <li><strong>Spotify</strong> (<code>spotify.com</code>), when you bring playlists over, to read the ones you
         pick. The transfer also downloads a public file it needs from <code>code.thetadev.de</code>.</li>
@@ -64,16 +68,51 @@
 
     <h2>On by default, with a switch</h2>
     <ul>
-      <li><strong>Listening now</strong> (Settings › About): while music plays, the app tells the same relay about
-        every two minutes, under a random ID made up each time playback starts, and says when it stops. Nothing
-        else is sent. The relay forgets an ID five minutes after it last heard it and keeps only the count, which
-        this website shows.</li>
       <li><strong>Updates</strong> (Settings › About): once a day, the app asks GitHub (<code>api.github.com</code>)
         for Tarane's latest release, and downloads it from <code>github.com</code> when you choose to update.</li>
       <li><strong>Android's backup</strong> (your phone's settings, backup by Google): your play history (what
         Replay, History and Jam stats are made from) goes into your phone's backup in your Google account, about
         once a day, so it comes back when you install Tarane on a new or reset phone. Tarane never sees the
         backup. Your sign-in, settings and downloads are left out.</li>
+    </ul>
+
+    <h2>AI features, with your own keys</h2>
+    <p>AI features are off by default and use API keys you supply. Keys are kept in your phone's
+      secret store and each key goes only to its provider: Gemini
+      (<code>generativelanguage.googleapis.com</code>), Groq (<code>api.groq.com</code>) or OpenRouter
+      (<code>openrouter.ai</code>). OpenRouter is asked for routes with data collection off and zero
+      data retention; provider terms still apply. Each feature has its own switch and makes at most
+      one request per action, and answers are cached on the phone where that helps.</p>
+    <ul>
+      <li><strong>Make a Mix</strong>: the description you type, plus up to 15 artist names from the
+        last 90 days only if you agree for that mix. Suggested songs are checked in YouTube Music.</li>
+      <li><strong>Steer the Radio / Add 10 like these</strong>: your text and the IDs, titles, artists
+        and albums of real radio candidates. The queue and playlist stay on the phone.</li>
+      <li><strong>Explain Lyrics</strong>: the song title and artist and a lyric excerpt (a line with
+        nearby lines, or at most 4,000 characters).</li>
+      <li><strong>Search in plain words</strong>: the words you type, then each suggested song is
+        checked in YouTube Music.</li>
+      <li><strong>Sing to search</strong>: about eight seconds of audio to Groq Whisper to write out
+        the words; the words then go to ordinary lyric search. The clip is held in memory and
+        discarded afterwards, and is never logged.</li>
+      <li><strong>Replay writing and playlist ideas</strong>: after you agree, a month's totals
+        (minutes, plays, song and artist counts, top artist names) for Replay; a playlist's text and
+        up to 30 song titles for name ideas. Never the play log, your email or your account.</li>
+      <li><strong>Jam blend</strong>: radio candidate metadata and, per member, an anonymous label
+        with the songs they added. Member names stay on the phone.</li>
+      <li><strong>About this song</strong>: title, artist, album, year, MusicBrainz credits and
+        release, and a lyric excerpt. Cached on the phone.</li>
+      <li><strong>Ask Tarane</strong> sends your question, app language, bundled help text, and a
+        brief excerpt from the previous exchange for shorter follow-ups. The device speech recognizer
+        handles optional dictation. You can edit the transcript before sending it.</li>
+      <li><strong>Additional AI chat skills</strong> can send your prompt and candidate song metadata
+        for queue refinements or playlist reordering, your current song title and artist for version
+        search, and guest song titles without member names for Jam DJ. Offline trip mix sends
+        download metadata after you confirm. With no connection it filters downloads on the device.</li>
+      <li><strong>AI DJ</strong> (off by default): titles and artists of the next songs, to write
+        short introductions spoken by your phone's own text-to-speech.</li>
+      <li><strong>Android Auto spoken requests</strong>: the same Make a Mix path when it is on, or
+        ordinary search. Listening history is never used in the car.</li>
     </ul>
 
     <h2>This website</h2>

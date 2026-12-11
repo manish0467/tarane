@@ -1,5 +1,6 @@
 package org.ytm.app
 
+import org.ytm.app.core.aiMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,14 +19,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
+import org.ytm.app.core.LoadState
+import org.ytm.app.core.load
+import uniffi.ytm_ffi.AiReplayKind
+import uniffi.ytm_ffi.AiReplayTotals
+import uniffi.ytm_ffi.AiTextResult
+import uniffi.ytm_ffi.aiReplayText
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +77,45 @@ internal fun ReplayScreen(music: MusicRepository, model: PlayerModel, close: () 
     val window = Period.entries[period]
     val since = remember(window) { System.currentTimeMillis() - window.days * 86_400_000L }
     val plays by remember(since) { music.plays.observeSince(since) }.collectAsStateWithLifecycle(initialValue = null)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settings by music.settings.values.collectAsStateWithLifecycle()
+    var consent by remember { mutableStateOf<AiReplayKind?>(null) }
+    var written by remember { mutableStateOf<String?>(null) }
+    var writing by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun write(kind: AiReplayKind) {
+        if (writing) return
+        val rows = plays.orEmpty()
+        val byArtist = rows.groupBy { it.artist.ifBlank { "Unknown" } }
+        val totals = AiReplayTotals(
+            month = java.time.YearMonth.now().toString(),
+            minutes = (rows.sumOf { it.listenedMs } / 60_000L).toULong(),
+            plays = rows.size.toUInt(),
+            songs = rows.map { it.videoId }.toSet().size.toUInt(),
+            artists = byArtist.size.toUInt(),
+            topArtists = byArtist.entries.sortedByDescending { entry -> entry.value.sumOf { it.listenedMs } }
+                .take(15).map { it.key },
+        )
+        writing = true
+        message = null
+        scope.launch {
+            try {
+                when (val result = load { music.client().aiReplayWrite(totals, kind) }) {
+                    is LoadState.Ready -> when (val answer = result.value) {
+                        is AiTextResult.Text -> written = answer.text
+                        is AiTextResult.Failed -> message = answer.status.aiMessage()
+                    }
+                    is LoadState.Failed -> message = result.message
+                    LoadState.Loading -> Unit
+                }
+            } finally {
+                writing = false
+            }
+        }
+    }
+
     LazyColumn(contentPadding = chromePadding()) {
         item { GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = close) }
         item { ScreenHeading("Replay", "Your listening on this phone") }
@@ -90,6 +142,24 @@ internal fun ReplayScreen(music: MusicRepository, model: PlayerModel, close: () 
             }
         }
         if (window == Period.WEEK || window == Period.MONTH) item { DayBars(list) }
+        if (settings?.aiReplay == true) item {
+            Row(Modifier.padding(horizontal = Dimens.gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = !writing, onClick = { consent = AiReplayKind.MONTH }) { Text(aiReplayText("write")) }
+                TextButton(enabled = !writing, onClick = { consent = AiReplayKind.CAPTION }) { Text(aiReplayText("caption")) }
+            }
+        }
+        written?.let { text -> item {
+            Column(Modifier.padding(horizontal = Dimens.gutter).fillMaxWidth().glassFill(Shapes.card).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text, style = MaterialTheme.typography.bodyMedium, color = glass.ink)
+                TextButton(onClick = {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    context.startActivity(android.content.Intent.createChooser(send, aiReplayText("share")))
+                }) { Text(aiReplayText("share")) }
+            }
+        } }
+        message?.let { item { MessageRow(it) } }
         item {
             Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp)) {
                 GlowButton("Play your top songs", Icons.Filled.PlayArrow) { model.play(songs.take(50).map { it.play.track() }, 0) }
@@ -126,6 +196,18 @@ internal fun ReplayScreen(music: MusicRepository, model: PlayerModel, close: () 
                 }
             }
         }
+    }
+
+    consent?.let { kind ->
+        AlertDialog(
+            onDismissRequest = { consent = null },
+            title = { Text(aiReplayText(if (kind == AiReplayKind.MONTH) "write" else "caption")) },
+            text = { Text(aiReplayText("consent") + "\n\n" + aiReplayText("disclosure")) },
+            confirmButton = {
+                TextButton(onClick = { consent = null; write(kind) }) { Text(aiReplayText("accept")) }
+            },
+            dismissButton = { TextButton(onClick = { consent = null }) { Text(aiReplayText("decline")) } },
+        )
     }
 }
 

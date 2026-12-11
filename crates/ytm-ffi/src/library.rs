@@ -218,6 +218,28 @@ impl YtmClient {
         .await
     }
 
+    /// Renames a playlist and sets its description in one edit.
+    pub async fn edit_playlist(
+        self: Arc<Self>,
+        id: String,
+        title: String,
+        description: String,
+    ) -> Result<(), YtmError> {
+        run(async move {
+            require_text(&id)?;
+            require_playlist_title(&title)?;
+            if description.chars().count() > 5_000 {
+                return Err(YtmError::InvalidArgument);
+            }
+            let _change = self.account_changes.write().await;
+            self.require_account()?;
+            self.finish(
+                ytm::edit_playlist(&self.api, &id, title.trim(), &description, None).await,
+            )
+        })
+        .await
+    }
+
     pub async fn delete_playlist(self: Arc<Self>, id: String) -> Result<(), YtmError> {
         run(async move {
             require_text(&id)?;

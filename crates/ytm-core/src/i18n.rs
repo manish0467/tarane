@@ -232,7 +232,7 @@ mod tests {
                     walk(&p, out);
                 } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("i18n.rs") {
                     let src = std::fs::read_to_string(&p).unwrap();
-                    for prefix in ["tr!(\"", "translation::text(\"", "translation::format(\""] {
+                    for prefix in ["tr!(\"", "translation::text(\"", "translation::format(\"", "i18n::text(\""] {
                         for (i, _) in src.match_indices(prefix) {
                             if src[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
                                 continue;

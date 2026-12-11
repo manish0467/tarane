@@ -86,7 +86,7 @@ private class LibraryViewModel(private val music: MusicRepository) : ViewModel()
 }
 
 /** The liked songs playlist, as the desktop opens it. */
-private const val LIKED_MUSIC = "LM"
+internal const val LIKED_MUSIC = "LM"
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -98,6 +98,7 @@ fun LibraryScreen(
     openHistory: () -> Unit = {},
     openJamStats: () -> Unit = {},
     openOfflinePlaylist: () -> Unit = {},
+    openSession: (String) -> Unit = {},
     headerAction: (@Composable () -> Unit)? = null,
 ) {
     val model = viewModel { LibraryViewModel(music) }
@@ -111,6 +112,9 @@ fun LibraryScreen(
     val offline = remember(downloads) {
         downloads.filter { it.status == org.ytm.app.core.DownloadStatus.DONE }.sortedByDescending { it.queuedAt }.map { it.track() }
     }
+    val sessions by music.sessions.sessions.collectAsStateWithLifecycle(initialValue = emptyList())
+    // Saved sessions from other phones: one small request to Drive, a download only if something changed.
+    androidx.compose.runtime.LaunchedEffect(Unit) { music.drive.refreshSessions() }
     if (creating) PlaylistManagementDialog(music, null) { creating = false }
     selected?.let { card -> PlaylistManagementDialog(music, card) { selected = null } }
     val pull = rememberPullToRefreshState()
@@ -149,7 +153,7 @@ fun LibraryScreen(
                 val library = result.value
                 val groups = listOf("Playlists" to library.playlists, "Albums" to library.albums,
                     "Artists" to library.artists, "Shows" to library.podcasts)
-                    .filter { it.second.isNotEmpty() || (it.first == "Playlists" && offline.isNotEmpty()) }
+                    .filter { it.second.isNotEmpty() || (it.first == "Playlists" && (offline.isNotEmpty() || sessions.isNotEmpty())) }
                 val failures = listOf("playlists" to library.playlistsFailed, "albums" to library.albumsFailed,
                     "artists" to library.artistsFailed).filter { it.second }.map { it.first }
                 if (groups.isNotEmpty()) {
@@ -159,13 +163,17 @@ fun LibraryScreen(
                             Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 18.dp)) { tab = it }
                     }
                     val (title, cards) = groups[current]
-                    // The Offline playlist (every downloaded song) comes first among the playlists; null stands for it.
-                    val shown: List<Card?> = if (title == "Playlists" && offline.isNotEmpty()) listOf(null) + cards else cards
+                    // The Offline playlist (every downloaded song) comes first among the playlists (null stands for
+                    // it), then saved listening sessions, newest first.
+                    val shown: List<Any?> = if (title == "Playlists") (if (offline.isNotEmpty()) listOf(null) else emptyList<Any?>()) + sessions + cards
+                        else cards
                     items(shown.chunked(2)) { pair ->
                         Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             pair.forEach { card ->
                                 if (card == null) org.ytm.app.core.OfflinePlaylistTile(offline, Modifier.weight(1f), openOfflinePlaylist)
-                                else LibraryCard(card, Modifier.weight(1f),
+                                else if (card is org.ytm.app.core.SavedSession) {
+                                    org.ytm.app.core.SavedSessionTile(card, Modifier.weight(1f)) { openSession(card.id) }
+                                } else if (card is Card) LibraryCard(card, Modifier.weight(1f),
                                     manage = if (title == "Playlists" && (card.target as? Target.Playlist)?.id?.startsWith("PL") == true) {
                                         { selected = card }
                                     } else null) { onTarget(card.target) }

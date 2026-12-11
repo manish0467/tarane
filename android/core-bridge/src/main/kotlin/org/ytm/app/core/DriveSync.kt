@@ -66,7 +66,10 @@ data class DriveState(
  * URI schemes on; no Google Play services, so the F-Droid build has it too. The refresh token is
  * kept encrypted with the other credentials ([AndroidSecrets]).
  */
-class DriveSync internal constructor(private val app: Application, private val plays: PlayLog) {
+class DriveSync internal constructor(
+    private val app: Application, private val plays: PlayLog, private val sessions: SavedSessions,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+) {
     private val clientId = app.packageManager.getApplicationInfo(app.packageName, PackageManager.GET_META_DATA)
         .metaData?.getString(CLIENT_ID_KEY).orEmpty()
     private val redirect = "com.googleusercontent.apps.${clientId.removeSuffix(".apps.googleusercontent.com")}:/oauth2redirect"
@@ -74,6 +77,19 @@ class DriveSync internal constructor(private val app: Application, private val p
     private val secrets = AndroidSecrets(app)
     private val mutex = Mutex()
     private var access: Pair<String, Long>? = null
+    private var sessionsChecked = 0L
+    private var pendingWrite: kotlinx.coroutines.Job? = null
+
+    init {
+        // A session saved, renamed or deleted goes to Drive a moment later (changes in a row go together).
+        sessions.changed = {
+            pendingWrite?.cancel()
+            pendingWrite = scope.launch {
+                kotlinx.coroutines.delay(3_000)
+                refreshSessions(force = true)
+            }
+        }
+    }
 
     private val mutable = MutableStateFlow(DriveState(
         available = clientId.isNotEmpty(),
@@ -161,7 +177,8 @@ class DriveSync internal constructor(private val app: Application, private val p
                 val changes = changesFor(local, merged)
                 if (!changes.isEmpty) plays.apply(changes)
                 // Only what Drive didn't have is worth sending.
-                if (file == null || merged != mergeSnapshots(drive, drive)) upload(token, file, encode(merged))
+                if (file == null || merged != mergeSnapshots(drive, drive)) upload(token, file, FILE_NAME, encode(merged))
+                sessionsRound(token)
             }
             val now = System.currentTimeMillis()
             prefs.edit().putLong(LAST_SYNC, now).apply()
@@ -183,18 +200,60 @@ class DriveSync internal constructor(private val app: Application, private val p
         }
     }
 
-    /** Stops syncing; with [deleteFromDrive], also deletes Tarane's file from the user's Drive. */
+    /**
+     * Brings saved sessions up to date with Drive, when connected: when they're shown, at most
+     * every couple of minutes, or after a change here ([force]). Returns whether it could.
+     */
+    suspend fun refreshSessions(force: Boolean = false): Boolean = mutex.withLock {
+        if (state.value.account == null) return false
+        if (!force && !sessions.dirty && System.currentTimeMillis() - sessionsChecked < 120_000) return true
+        try {
+            withContext(Dispatchers.IO) { sessionsRound(accessToken()) }
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Log.w(TAG, "Saved sessions: Drive sync failed", e)
+            false
+        }
+    }
+
+    /**
+     * One look at Drive's copy of the saved sessions: just its version, which is all it costs
+     * when nothing changed. Downloaded only when another phone changed it, written only when
+     * this phone has something Drive doesn't.
+     */
+    private suspend fun sessionsRound(token: String) {
+        val at = sessions.changes
+        val (file, version) = findFile(token, SESSIONS_FILE) ?: (null to 0L)
+        sessionsChecked = System.currentTimeMillis()
+        if (file != null && version == sessions.driveVersion && !sessions.dirty) return
+        val drive = if (file != null && version != sessions.driveVersion) decodeSessions(download(token, file)) else null
+        val merged = if (drive != null) sessions.takeIn(drive) else sessions.all()
+        val behind = when {
+            file == null -> merged.isNotEmpty()
+            drive != null -> merged != mergeSessions(drive, emptyList())
+            else -> sessions.dirty
+        }
+        val written = if (behind) upload(token, file, SESSIONS_FILE, encodeSessions(merged)) else version
+        sessions.synced(at, written)
+    }
+
+    /** Stops syncing; with [deleteFromDrive], also deletes Tarane's files from the user's Drive. */
     suspend fun disconnect(deleteFromDrive: Boolean) = mutex.withLock {
         withContext(Dispatchers.IO) {
             runCatching {
                 val token = accessToken()
-                if (deleteFromDrive) findFile(token)?.let { request("DELETE", "$FILES/$it", token) }
+                if (deleteFromDrive) for (name in listOf(FILE_NAME, SESSIONS_FILE)) {
+                    findFile(token, name)?.let { (id, _) -> request("DELETE", "$FILES/$id", token) }
+                }
                 val refresh = secrets.get(REFRESH)?.decodeToString()
                 if (refresh != null) post(REVOKE, mapOf("token" to refresh))
             }.onFailure { Log.w(TAG, "Drive disconnect: couldn't reach Google", it) }
             secrets.delete(REFRESH)
             access = null
             prefs.edit().clear().apply()
+            sessions.forgetDrive()
         }
         WorkManager.getInstance(app).cancelUniqueWork(PERIODIC)
         mutable.value = DriveState(available = clientId.isNotEmpty())
@@ -225,28 +284,39 @@ class DriveSync internal constructor(private val app: Application, private val p
         return token
     }
 
-    private fun findFile(token: String): String? {
-        val query = URLEncoder.encode("name = '$FILE_NAME' and trashed = false", "UTF-8")
-        val list = JSONObject(request("GET", "$FILES?spaces=appDataFolder&fields=files(id)&q=$query", token).decodeToString())
-        return list.optJSONArray("files")?.optJSONObject(0)?.optString("id")?.takeIf { it.isNotEmpty() }
+    /** The file called [name] in Tarane's Drive folder, and its version (which every change raises). */
+    private fun findFile(token: String, name: String): Pair<String, Long>? {
+        val query = URLEncoder.encode("name = '$name' and trashed = false", "UTF-8")
+        val list = JSONObject(request("GET", "$FILES?spaces=appDataFolder&fields=files(id,version)&q=$query", token).decodeToString())
+        val file = list.optJSONArray("files")?.optJSONObject(0) ?: return null
+        val id = file.optString("id").takeIf { it.isNotEmpty() } ?: return null
+        return id to (file.optString("version").toLongOrNull() ?: 0L)
     }
+
+    private fun findFile(token: String): String? = findFile(token, FILE_NAME)?.first
 
     private fun download(token: String, id: String) = request("GET", "$FILES/$id?alt=media", token)
 
-    private fun upload(token: String, id: String?, body: ByteArray) {
-        if (id != null) {
-            request("PATCH", "$UPLOAD/$id?uploadType=media", token, body, "application/gzip")
-            return
+    /** Writes [body] to file [id], or a new file called [name]; returns the file's new version. */
+    private fun upload(token: String, id: String?, name: String, body: ByteArray): Long {
+        val answer = if (id != null) {
+            request("PATCH", "$UPLOAD/$id?uploadType=media&fields=version", token, body, "application/gzip")
+        } else {
+            create(token, name, body)
         }
+        return JSONObject(answer.decodeToString()).optString("version").toLongOrNull() ?: 0L
+    }
+
+    private fun create(token: String, name: String, body: ByteArray): ByteArray {
         val boundary = "tarane-" + random(16)
-        val metadata = JSONObject().put("name", FILE_NAME).put("parents", JSONArray().put("appDataFolder")).toString()
+        val metadata = JSONObject().put("name", name).put("parents", JSONArray().put("appDataFolder")).toString()
         val multipart = ByteArrayOutputStream().apply {
             write("--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n".toByteArray())
             write("--$boundary\r\nContent-Type: application/gzip\r\n\r\n".toByteArray())
             write(body)
             write("\r\n--$boundary--\r\n".toByteArray())
         }.toByteArray()
-        request("POST", "$UPLOAD?uploadType=multipart", token, multipart, "multipart/related; boundary=$boundary")
+        return request("POST", "$UPLOAD?uploadType=multipart&fields=id,version", token, multipart, "multipart/related; boundary=$boundary")
     }
 
     private fun request(method: String, url: String, token: String, body: ByteArray? = null, type: String? = null): ByteArray {
@@ -306,6 +376,7 @@ class DriveSync internal constructor(private val app: Application, private val p
         /** Tarane's own hidden folder in Drive, and the account's email to show which one. */
         private const val SCOPES = "https://www.googleapis.com/auth/drive.appdata openid email"
         private const val FILE_NAME = "plays.json.gz"
+        private const val SESSIONS_FILE = "sessions.json.gz"
         private const val REFRESH = "drive_refresh_token"
         private const val ACCOUNT = "account"
         private const val LAST_SYNC = "last_sync"

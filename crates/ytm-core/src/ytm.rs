@@ -943,11 +943,12 @@ fn parse_playlist(v: &Value, id: &str) -> Option<(Collection, Option<String>, Op
     let count = count.or(Some(tracks.len() as u64));
     let thumb = &h["thumbnail"];
     let thumb = if thumb["musicThumbnailRenderer"].is_null() { &thumb["croppedSquareThumbnailRenderer"] } else { &thumb["musicThumbnailRenderer"] };
+    let owned = owned(two);
     Some((
         Collection {
             id: id.to_owned(),
             is_album: false,
-            save_id: None,
+            save_id: (id.starts_with("PL") && !owned).then(|| id.to_owned()),
             title: text(&h["title"])?,
             subtitle: sub.join(" • "),
             count,
@@ -956,7 +957,7 @@ fn parse_playlist(v: &Value, id: &str) -> Option<(Collection, Option<String>, Op
             thumbs: thumbs(thumb),
             tracks,
             set_ids,
-            owned: owned(two),
+            owned,
             sorts: sorts(shelf),
         },
         token,
@@ -3595,6 +3596,8 @@ mod tests {
             ]}}]}}
         }}});
         let (p, token, count) = parse_playlist(&v, "PLx").unwrap();
+        assert_eq!(p.save_id.as_deref(), Some("PLx"));
+        assert!(parse_playlist(&v, "LM").unwrap().0.save_id.is_none());
         assert_eq!(count, Some(1046));
         assert_eq!(p.byline(), "The Weeknd • 1046 songs");
         assert_eq!(p.artists[0].id.as_deref(), Some("UC0"));

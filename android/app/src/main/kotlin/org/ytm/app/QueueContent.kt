@@ -31,12 +31,17 @@ import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -82,6 +87,33 @@ internal fun InlineQueue(model: PlayerModel, state: Playing, modifier: Modifier 
     val list = rememberLazyListState()
     val current = state.current
     val upcoming = state.queue.withIndex().drop(state.index + 1)
+    val preferences by model.settings.values.collectAsStateWithLifecycle()
+    val jam by model.jam.collectAsStateWithLifecycle()
+    val steering by model.steering.collectAsStateWithLifecycle()
+    val online by model.online.collectAsStateWithLifecycle()
+    var steer by remember { mutableStateOf(false) }
+    val canSteer = preferences?.aiSteer == true && current != null && jam.code == null
+    if (steer && canSteer) {
+        var request by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { steer = false },
+            title = { Text("Steer the radio") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(request, { request = it.take(500) }, label = { Text("What should play next?") },
+                        placeholder = { Text("More upbeat, only Punjabi, no remixes") }, modifier = Modifier.fillMaxWidth())
+                    Text("Your request and radio candidates are sent to your configured AI providers. Picks go next in the queue.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = online && !steering && request.isNotBlank(), onClick = {
+                    steer = false
+                    model.steerRadio(request.trim())
+                }) { Text("Pick songs") }
+            },
+            dismissButton = { TextButton(onClick = { steer = false }) { Text("Cancel") } },
+        )
+    }
     LazyColumn(modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 12.dp)) {
         if (current != null) {
             item(key = "now-heading") { QueueHeading("Now playing") }
@@ -99,6 +131,11 @@ internal fun InlineQueue(model: PlayerModel, state: Playing, modifier: Modifier 
                     for (i in state.queue.lastIndex downTo state.index + 1) model.remove(i)
                 }, modifier = Modifier.padding(end = 8.dp, top = 8.dp)) { Text("Clear") }
             }
+        }
+        if (canSteer) item(key = "steer-radio") {
+            FilterChip(selected = false, enabled = online && !steering, onClick = { steer = true },
+                label = { Text(if (steering) "Picking songs…" else "Steer the radio") },
+                modifier = Modifier.padding(horizontal = Dimens.gutter))
         }
         items(upcoming, key = { it.value.mediaId }) { (index, item) ->
             QueueRow(model, state, index, item, playing = false, playingNow = false)

@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
@@ -60,6 +61,7 @@ import org.ytm.app.core.listenTime
 import org.ytm.app.core.pressable
 import org.ytm.app.playback.JamStatus
 import uniffi.ytm_ffi.JamMember
+import uniffi.ytm_ffi.aiJamText
 
 /** Jam: host or join a room, then the room itself (its code, who's in it, the host's switches). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -235,6 +237,12 @@ private fun Room(model: PlayerModel, room: JamStatus, invitation: String) {
                     else "Off: the music plays on, and they come back in where it is", pauses) {
                     model.jamPausesForCalls(it)
                 }
+            }
+            if (model.settings.values.collectAsStateWithLifecycle().value?.aiJam == true) {
+                val blending by model.blending.collectAsStateWithLifecycle()
+                GlowButton(if (blending) aiJamText("working") else aiJamText("blend"), Icons.Filled.AutoAwesome,
+                    Modifier.fillMaxWidth(), enabled = !blending) { model.blendJam() }
+                Text(aiJamText("disclosure"), style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
             }
         } else Row(
             Modifier.fillMaxWidth().glassFill(Shapes.small).padding(12.dp),
