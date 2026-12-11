@@ -43,7 +43,7 @@ impl Client {
 fn wav(pcm: &[u8], sample_rate: u32) -> Option<Vec<u8>> {
     if pcm.is_empty()
         || pcm.len() > MAX_BYTES
-        || pcm.len() % 2 != 0
+        || !pcm.len().is_multiple_of(2)
         || !(8_000..=48_000).contains(&sample_rate)
     {
         return None;

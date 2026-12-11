@@ -11,6 +11,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,24 +50,38 @@ internal suspend fun MusicRepository.aiProviders(): Set<AiProvider> {
 @Composable
 internal fun AiSettings(music: MusicRepository, settings: PlaybackPreferences) {
     val scope = rememberCoroutineScope()
+    SettingsGroup("AI") {
+        SettingSwitch("Enable AI", settings.aiEnabled) {
+            scope.launch { music.settings.aiEnabled(it) }
+        }
+        if (settings.aiEnabled) AiOptions(music, settings)
+    }
+}
+
+@Composable
+private fun AiOptions(music: MusicRepository, settings: PlaybackPreferences) {
+    val scope = rememberCoroutineScope()
     var configured by remember { mutableStateOf(emptySet<AiProvider>()) }
     var editing by remember { mutableStateOf<AiProvider?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    val messages = remember { mutableStateMapOf<AiProvider, String>() }
+    var activeProvider by remember { mutableStateOf<AiProvider?>(null) }
+    val busy = activeProvider != null
 
     LaunchedEffect(music) {
         (load { music.aiProviders() } as? LoadState.Ready)?.let { configured = it.value }
     }
 
-    fun submit(provider: AiProvider, action: suspend () -> AiStatus) {
+    fun submit(provider: AiProvider, success: String? = null, action: suspend () -> AiStatus) {
         if (busy) return
-        busy = true
+        activeProvider = provider
+        messages.remove(provider)
         scope.launch {
             try {
                 when (val result = load { action() to music.aiProviders() }) {
                     is LoadState.Ready -> {
                         configured = result.value.second
-                        message = "${provider.label} · ${result.value.first.aiMessage()}"
+                        val status = result.value.first
+                        messages[provider] = if (status == AiStatus.Ready && success != null) success else status.aiMessage()
                         if (configured.isEmpty()) {
                             music.settings.aiMix(false)
                             music.settings.aiSteer(false)
@@ -81,68 +96,67 @@ internal fun AiSettings(music: MusicRepository, settings: PlaybackPreferences) {
                             music.settings.aiDj(false)
                         }
                     }
-                    is LoadState.Failed -> message = result.message
+                    is LoadState.Failed -> messages[provider] = result.message
                     LoadState.Loading -> Unit
                 }
             } finally {
-                busy = false
+                activeProvider = null
             }
         }
     }
 
     var choosingVoice by remember { mutableStateOf(false) }
-    SettingsGroup("AI") {
-        AiProvider.entries.forEach { provider ->
-            SettingAction(provider.label, if (provider in configured) "Key saved" else "Add your own API key") {
-                if (!busy) editing = provider
-            }
+    AiProvider.entries.forEach { provider ->
+        val keyStatus = if (provider in configured) "Key saved" else "Add your own API key"
+        val detail = if (activeProvider == provider) "Working…" else messages[provider]
+        SettingAction(provider.label, if (detail == null || detail == keyStatus) keyStatus else "$keyStatus · $detail") {
+            if (!busy) editing = provider
         }
-        SettingSwitch("Make a mix", settings.aiMix && configured.isNotEmpty(), configured.isNotEmpty() && !busy) {
-            scope.launch { music.settings.aiMix(it) }
-        }
-        SettingSwitch("Steer the radio", settings.aiSteer && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
-            subtitle = "Ranks YouTube Music radio candidates for the queue and editable playlists") {
-            scope.launch { music.settings.aiSteer(it) }
-        }
-        SettingSwitch(aiLyricsText("setting"), settings.aiLyrics && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
-            subtitle = aiLyricsText("disclosure")) {
-            scope.launch { music.settings.aiLyrics(it) }
-        }
-        SettingSwitch(aiSearchText("setting"), settings.aiSearch && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
-            subtitle = aiSearchText("disclosure")) {
-            scope.launch { music.settings.aiSearch(it) }
-        }
-        SettingSwitch(aiSingText("setting"), settings.aiSing && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
-            subtitle = aiSingText("disclosure")) {
-            scope.launch { music.settings.aiSing(it) }
-        }
-        SettingSwitch(aiReplayText("write"), settings.aiReplay && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
-            subtitle = aiReplayText("disclosure")) {
-            scope.launch { music.settings.aiReplay(it) }
-        }
-        SettingSwitch(aiPlaylistText("suggest"), settings.aiPlaylist && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
-            subtitle = aiPlaylistText("disclosure")) {
-            scope.launch { music.settings.aiPlaylist(it) }
-        }
-        SettingSwitch(aiJamText("blend"), settings.aiJam && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
-            subtitle = aiJamText("disclosure")) {
-            scope.launch { music.settings.aiJam(it) }
-        }
-        SettingSwitch(aiAboutText("menu"), settings.aiAbout && configured.isNotEmpty(), configured.isNotEmpty() && !busy) {
-            scope.launch { music.settings.aiAbout(it) }
-        }
-        SettingSwitch(aiHelpText("title"), settings.aiHelp && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
-            subtitle = aiHelpText("disclaimer")) {
-            scope.launch { music.settings.aiHelp(it) }
-        }
-        SettingSwitch(aiDjText("setting"), settings.aiDj && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
-            subtitle = aiDjText("disclosure")) {
-            scope.launch { music.settings.aiDj(it) }
-        }
-        if (settings.aiDj) {
-            SettingAction("DJ voice", settings.djVoice.ifEmpty { "System default" }) { choosingVoice = true }
-        }
-        message?.let { Text(it) }
+    }
+    SettingSwitch("Make a mix", settings.aiMix && configured.isNotEmpty(), configured.isNotEmpty() && !busy) {
+        scope.launch { music.settings.aiMix(it) }
+    }
+    SettingSwitch("Steer the radio", settings.aiSteer && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        subtitle = "Ranks YouTube Music radio candidates for the queue and editable playlists") {
+        scope.launch { music.settings.aiSteer(it) }
+    }
+    SettingSwitch(aiLyricsText("setting"), settings.aiLyrics && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        subtitle = aiLyricsText("disclosure")) {
+        scope.launch { music.settings.aiLyrics(it) }
+    }
+    SettingSwitch(aiSearchText("setting"), settings.aiSearch && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        subtitle = aiSearchText("disclosure")) {
+        scope.launch { music.settings.aiSearch(it) }
+    }
+    SettingSwitch(aiSingText("setting"), settings.aiSing && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        subtitle = aiSingText("disclosure")) {
+        scope.launch { music.settings.aiSing(it) }
+    }
+    SettingSwitch(aiReplayText("write"), settings.aiReplay && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        subtitle = aiReplayText("disclosure")) {
+        scope.launch { music.settings.aiReplay(it) }
+    }
+    SettingSwitch(aiPlaylistText("suggest"), settings.aiPlaylist && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        subtitle = aiPlaylistText("disclosure")) {
+        scope.launch { music.settings.aiPlaylist(it) }
+    }
+    SettingSwitch(aiJamText("blend"), settings.aiJam && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        subtitle = aiJamText("disclosure")) {
+        scope.launch { music.settings.aiJam(it) }
+    }
+    SettingSwitch(aiAboutText("menu"), settings.aiAbout && configured.isNotEmpty(), configured.isNotEmpty() && !busy) {
+        scope.launch { music.settings.aiAbout(it) }
+    }
+    SettingSwitch(aiHelpText("title"), settings.aiHelp && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        subtitle = aiHelpText("disclaimer")) {
+        scope.launch { music.settings.aiHelp(it) }
+    }
+    SettingSwitch(aiDjText("setting"), settings.aiDj && configured.isNotEmpty(), configured.isNotEmpty() && !busy,
+        subtitle = aiDjText("disclosure")) {
+        scope.launch { music.settings.aiDj(it) }
+    }
+    if (settings.aiDj) {
+        SettingAction("DJ voice", settings.djVoice.ifEmpty { "System default" }) { choosingVoice = true }
     }
 
     if (choosingVoice) DjVoiceDialog(settings.djVoice, close = { choosingVoice = false }) { name ->
@@ -159,24 +173,25 @@ internal fun AiSettings(music: MusicRepository, settings: PlaybackPreferences) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(key, { key = it }, label = { Text("API key") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation())
-                    Text("Testing sends a short request to ${provider.label} and may use quota.")
+                    Text("Save a new key before testing. Testing sends a short request and may use quota.")
+                    if (activeProvider == provider) Text("Testing key…")
+                    else messages[provider]?.let { Text(it) }
                     if (provider in configured) Row {
-                        TextButton(onClick = {
+                        TextButton(enabled = !busy && key.isBlank(), onClick = {
+                            submit(provider, success = "Test passed") { music.client().aiTest(provider) }
+                        }) { Text("Test key") }
+                        TextButton(enabled = !busy, onClick = {
                             editing = null
-                            submit(provider) { music.client().aiTest(provider) }
-                        }) { Text("Test") }
-                        TextButton(onClick = {
-                            editing = null
-                            submit(provider) { music.client().aiRemoveKey(provider); AiStatus.Ready }
+                            submit(provider, success = "Key removed") { music.client().aiRemoveKey(provider); AiStatus.Ready }
                         }) { Text("Remove key") }
                     }
                 }
             },
             confirmButton = {
-                TextButton(enabled = key.isNotBlank(), onClick = {
+                TextButton(enabled = !busy && key.isNotBlank(), onClick = {
                     val entered = key
                     editing = null
-                    submit(provider) { music.client().aiSaveKey(provider, entered) }
+                    submit(provider, success = "Key saved") { music.client().aiSaveKey(provider, entered) }
                 }) { Text("Save key") }
             },
             dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },

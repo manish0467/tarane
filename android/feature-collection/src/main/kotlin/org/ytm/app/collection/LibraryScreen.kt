@@ -86,7 +86,7 @@ private class LibraryViewModel(private val music: MusicRepository) : ViewModel()
 }
 
 /** The liked songs playlist, as the desktop opens it. */
-private const val LIKED_MUSIC = "LM"
+internal const val LIKED_MUSIC = "LM"
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable

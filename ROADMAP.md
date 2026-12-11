@@ -105,7 +105,7 @@ crates/ytm-ffi/src/ai.rs   the exported calls and an AiError Kotlin can show (no
 | # | Stage | What the listener gets | AI use |
 |---|---|---|---|
 | 0 | Foundation | Settings › AI: Gemini, Groq and OpenRouter keys, a Test button each, a switch per feature; the `PRIVACY.md` entries | none |
-| 1 | Make a mix | A prompt on Home ("rainy evening Hindi indie, nothing sad") gives 25 matched songs, played as a queue; Save to YouTube Music when signed in (`create_playlist_with`), otherwise "Sign in to save" | 1 call per mix |
+| 1 | Make a mix | A prompt in the AI tab ("rainy evening Hindi indie, nothing sad") gives 25 matched songs, played as a queue; Save to YouTube Music when signed in (`create_playlist_with`), otherwise "Sign in to save" | 1 call per mix |
 | 2 | Steer the radio | A chip in the queue ("more upbeat", "only Punjabi", "no remixes"): the AI picks 15 of 50 real radio songs by ID. Also "Add 10 like these" on a playlist | about 1 per 15 songs |
 | 3 | Lyrics | Hold a line for "Explain this line", beside the word meaning box; "What is this song about?". Good for Hindi and Urdu poetry, idioms and slang; answers in the app's language, cached per song and line | 1, cached |
 | 4 | Search in plain words | ✨ in Search ("that slow Arijit rain song from 2019"): 5 matched songs, each with a reason. Typed lyrics keep the current lyric search | 1 |

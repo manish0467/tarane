@@ -57,8 +57,8 @@ pub async fn search(
 
 /// Whether any sample rises above the noise floor.
 fn audible(pcm: &[u8]) -> bool {
-    pcm.chunks_exact(2)
-        .any(|sample| i16::from_le_bytes([sample[0], sample[1]]).unsigned_abs() >= AUDIBLE as u16)
+    pcm.as_chunks::<2>().0.iter()
+        .any(|sample| i16::from_le_bytes(*sample).unsigned_abs() >= AUDIBLE as u16)
 }
 
 #[cfg(test)]

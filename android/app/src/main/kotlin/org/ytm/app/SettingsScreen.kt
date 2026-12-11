@@ -36,6 +36,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.ui.graphics.Color
 import org.ytm.app.core.GlassIconButton
 import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.HOLD_TO_LIKE_SECONDS
 import org.ytm.app.core.PillSegmentedControl
 import org.ytm.app.core.Shapes
 import org.ytm.app.core.glassFill
@@ -122,6 +123,19 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit, openHelp:
                 SettingSwitch("Tap the playing song to pause", settings.tapToToggle,
                     subtitle = "Tapping the song that's playing (in a list, on its cover, or Play on a one-song album or playlist) pauses or resumes it instead of starting it over") {
                     change { music.settings.tapToToggle(it) }
+                }
+                SettingSwitch("Hold to like songs", settings.holdToLike,
+                    subtitle = "Hold a song row to add it to Liked songs. Release sooner to start playlist selection.") {
+                    change { music.settings.holdToLike(it) }
+                }
+                if (settings.holdToLike) {
+                    Text("Hold duration", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp),
+                        style = MaterialTheme.typography.titleSmall, color = LocalGlass.current.ink)
+                    PillSegmentedControl(HOLD_TO_LIKE_SECONDS.map { "${it}s" },
+                        HOLD_TO_LIKE_SECONDS.indexOf(settings.holdToLikeSeconds),
+                        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                        change { music.settings.holdToLikeSeconds(HOLD_TO_LIKE_SECONDS[it]) }
+                    }
                 }
                 // What's snoozed (from a song's menu, Snooze…), each with when it ends and a way to end it now.
                 val snoozes = settings.snoozed.active()

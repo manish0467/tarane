@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -345,10 +346,33 @@ private class CollectionViewModel(
 
     val messages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
 
+    private var saveJob: Job? = null
+    private val removing = mutableSetOf<String>()
+
+    fun removeSong(track: Track, setId: String) {
+        val details = (state.value.content as? LoadState.Ready)?.value ?: return
+        if (kind != CollectionKind.PLAYLIST || !details.editable || setId !in details.setIds || !removing.add(setId)) return
+        viewModelScope.launch {
+            try {
+                when (val result = load { music.client().removeFromPlaylist(id, listOf(PlaylistRemoval(track.id, setId))) }) {
+                    is LoadState.Ready -> {
+                        music.playlistsChanged()
+                        messages.tryEmit("Removed from playlist")
+                    }
+                    is LoadState.Failed -> messages.tryEmit(result.message)
+                    LoadState.Loading -> Unit
+                }
+            } finally {
+                removing.remove(setId)
+            }
+        }
+    }
+
     /** Adds the album or playlist to the library, or takes it out. */
     fun save(saved: Boolean) {
         val saveId = ((state.value.content as? LoadState.Ready)?.value)?.saveId ?: return
-        viewModelScope.launch {
+        if (saveJob?.isActive == true) return
+        saveJob = viewModelScope.launch {
             when (val result = load { music.client().saveCollection(saveId, saved) }) {
                 is LoadState.Ready -> {
                     music.playlistsChanged()
@@ -518,12 +542,18 @@ fun CollectionScreen(
                     if (needle.isNotEmpty() && visible.isEmpty()) item { MessageRow("No songs match “$needle”.") }
                     if (visible.isNotEmpty()) {
                         if (kind == CollectionKind.ARTIST) item { SectionHeader(loaded.tracksTitle) }
-                        items(visible) { index ->
+                        items(visible, key = { index -> loaded.setIds.getOrNull(index) ?: "track-$index" }) { index ->
+                            val setId = loaded.setIds.getOrNull(index)
+                            val canSwipeRemove = kind == CollectionKind.PLAYLIST && loaded.editable && id != LIKED_MUSIC
                             TrackRow(
                                 loaded.tracks, index,
                                 playlist = playlist,
                                 editablePlaylist = id.takeIf { kind == CollectionKind.PLAYLIST && loaded.editable },
-                                setId = loaded.setIds.getOrNull(index),
+                                setId = setId,
+                                swipeToLike = kind == CollectionKind.PLAYLIST && id != LIKED_MUSIC,
+                                swipeToRemove = setId?.takeIf { canSwipeRemove }?.let { rowId ->
+                                    { model.removeSong(loaded.tracks[index], rowId) }
+                                },
                                 number = if (kind == CollectionKind.ALBUM) index + 1 else null,
                                 selected = if (selected.isEmpty()) null else index in selected,
                                 toggleSelection = if (kind == CollectionKind.PLAYLIST) {
@@ -608,19 +638,24 @@ private fun ReleaseHeader(
                     color = glass.inkDim, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 18.dp))
                 GlowButton("Done", Icons.Filled.Check, Modifier.padding(top = 12.dp), onClick = edit.finish)
             } else if (details.tracks.isNotEmpty() || hasMore) {
-                // Play, then round buttons: four labelled buttons don't fit a phone, and pushed ⋯ (Share) off the edge.
-                Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     PlayButton(details.tracks, details.tracks.visibleSongIndices(hideExplicit).firstOrNull() ?: 0, playlist,
                         enabled = playable.isNotEmpty(), single = !hasMore && playable.size == 1)
                     GlassIconButton(Icons.Filled.Shuffle, "Shuffle", size = 48.dp, enabled = playable.isNotEmpty()) { actions.playShuffled(playable, playlist) }
                     val downloaded = LocalDownloadedSongs.current
                     val all = !hasMore && details.tracks.isNotEmpty() && details.tracks.all { it.id in downloaded }
                     val what = if (kind == CollectionKind.ALBUM) "album" else "playlist"
-                    GlassIconButton(if (all) Icons.Filled.DownloadDone else Icons.Filled.Download,
-                        if (all) "Every song of this $what is downloaded" else "Download $what", size = 48.dp,
-                        tint = if (all) glass.glow else null) {
-                        requestNotifications()
-                        actions.download(details.tracks, playlist)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GlassIconButton(if (all) Icons.Filled.DownloadDone else Icons.Filled.Download,
+                            if (all) "Every song of this $what is downloaded" else "Download $what", size = 48.dp,
+                            tint = if (all) glass.glow else null) {
+                            requestNotifications()
+                            actions.download(details.tracks, playlist)
+                        }
+                        if (kind == CollectionKind.PLAYLIST && details.saveId != null) {
+                            GlassIconButton(Icons.Filled.LibraryAdd, "Save playlist to library", size = 48.dp) { save(true) }
+                        }
                     }
                     var more by remember { mutableStateOf(false) }
                     Box {
@@ -657,6 +692,10 @@ private fun ReleaseHeader(
                         }
                     }
                 }
+            }
+            if (!edit.editing && details.tracks.isEmpty() && !hasMore && kind == CollectionKind.PLAYLIST && details.saveId != null) {
+                GlassIconButton(Icons.Filled.LibraryAdd, "Save playlist to library", Modifier.padding(top = 12.dp),
+                    size = 48.dp) { save(true) }
             }
             details.description?.takeIf(String::isNotBlank)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis,

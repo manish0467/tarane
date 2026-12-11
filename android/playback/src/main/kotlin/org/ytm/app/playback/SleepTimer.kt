@@ -9,7 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -19,11 +21,11 @@ import kotlinx.coroutines.launch
  * counting when the app's screens are gone and only the service is playing.
  *
  * It's gentle: the music fades out over the last minute (less for a short timer), or over
- * the last seconds of the song with "end of this song", rather than stopping mid-note. Once
+ * the last seconds of the final song in song-count mode, rather than stopping mid-note. Once
  * it has paused, the volume is back where it was for the next time you press play.
  */
 object SleepTimer {
-    /** [until] value for "when this song ends". */
+    /** [until] value for stopping at the end of a song. */
     const val END_OF_SONG = -1L
     /** How long a timer fades out at most, and how long the end of a song does. */
     private const val FADE_MS = 60_000L
@@ -33,6 +35,12 @@ object SleepTimer {
     private val state = MutableStateFlow<Long?>(null)
     /** Elapsed-realtime deadline, [END_OF_SONG], or null when off. */
     val until = state.asStateFlow()
+    private val chosenMinutes = MutableStateFlow<Int?>(null)
+    val durationMinutes = chosenMinutes.asStateFlow()
+    private val remaining = MutableStateFlow(0)
+    val remainingSongs = remaining.asStateFlow()
+    private val completed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val ended = completed.asSharedFlow()
     private val level = MutableStateFlow(1f)
     /** How loud the music plays for the timer: 1, falling to 0 as it fades out. */
     val volume = level.asStateFlow()
@@ -41,26 +49,31 @@ object SleepTimer {
     /** Sets the player's volume again (the service's, which reads [volume]). */
     internal var applyVolume: () -> Unit = {}
 
-    /** Pause after [minutes], at the end of this song ([END_OF_SONG]), or never (null). */
+    /** Pause after [minutes], or cancel the timer with null. */
     fun set(minutes: Int?) {
-        val deadline = when {
-            minutes == null -> null
-            minutes.toLong() == END_OF_SONG -> END_OF_SONG
-            else -> SystemClock.elapsedRealtime() + minutes * 60_000L
-        }
-        start(deadline)
+        require(minutes == null || minutes > 0)
+        chosenMinutes.value = minutes
+        start(minutes?.let { SystemClock.elapsedRealtime() + it * 60_000L })
+    }
+
+    fun afterSongs(count: Int) {
+        require(count > 0)
+        chosenMinutes.value = null
+        start(END_OF_SONG, count)
     }
 
     /** Gives a running timer [minutes] more (from now, if it was set to the end of the song). */
     fun extend(minutes: Int) {
         val current = state.value ?: return
         val base = if (current == END_OF_SONG) SystemClock.elapsedRealtime() else current
+        chosenMinutes.value = null
         start(base.coerceAtLeast(SystemClock.elapsedRealtime()) + minutes * 60_000L)
     }
 
-    private fun start(deadline: Long?) {
+    private fun start(deadline: Long?, songs: Int = 0) {
         job?.cancel()
         setLevel(1f)
+        remaining.value = songs
         state.value = deadline
         job = when (deadline) {
             null -> null
@@ -88,9 +101,12 @@ object SleepTimer {
         while (scope.isActive) {
             val p = player ?: return
             val duration = p.duration
-            if (duration != C.TIME_UNSET && duration > SONG_FADE_MS * 2) {
+            if (remaining.value == 1 && p.isPlaying && duration != C.TIME_UNSET && duration > 0) {
+                val fade = minOf(SONG_FADE_MS, duration / 2).coerceAtLeast(1)
                 val left = duration - p.currentPosition
-                setLevel(if (left < SONG_FADE_MS) curve(left.toFloat() / SONG_FADE_MS) else 1f)
+                setLevel(curve(left.toFloat() / fade))
+            } else {
+                setLevel(1f)
             }
             delay(if (level.value < 1f) 100 else 500)
         }
@@ -99,9 +115,13 @@ object SleepTimer {
     /** Pauses, ends the timer, and brings the volume back for next time. */
     private fun finish() {
         state.value = null
+        chosenMinutes.value = null
+        remaining.value = 0
+        job?.cancel()
         job = null
         player?.pause()
         setLevel(1f)
+        completed.tryEmit(Unit)
     }
 
     /** Falls slowly at first and gently at the end, which sounds even to the ear. */
@@ -113,13 +133,22 @@ object SleepTimer {
         applyVolume()
     }
 
-    /** Listens for the song ending while "end of this song" is set, and for a pause mid-fade. */
+    /** Counts natural completions and restores volume if playback is paused during a fade. */
     internal val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            if (state.value == END_OF_SONG && reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
-                job?.cancel()
-                finish()
+            if (state.value != END_OF_SONG) return
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                if (remaining.value == 1) {
+                    finish()
+                    return
+                }
+                remaining.value--
             }
+            setLevel(1f)
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED && state.value == END_OF_SONG) finish()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

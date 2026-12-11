@@ -60,12 +60,15 @@ data class PlaybackPreferences(
     /** Where the line being sung shows while the app is in the background. */
     val liveLyrics: LiveLyricsMode = LiveLyricsMode.OFF,
     /** Tapping the song that's playing (in a list or on Now Playing's cover) pauses or resumes it instead of starting it over. */
+    val holdToLike: Boolean = false,
+    val holdToLikeSeconds: Int = 2,
     val tapToToggle: Boolean = false,
     /** Under each lyric line: its translation into the phone's language… */
     val lyricsTranslate: Boolean = false,
     /** …and lyrics in other scripts (Hindi, Korean, Japanese…) in English letters. */
     val lyricsRomanize: Boolean = false,
     /** Seconds songs blend into each other (DJ-style crossfade); 0 is off. */
+    val lastSleepMinutes: Int? = null,
     val crossfadeSeconds: Int = 0,
     /** Songs and artists taken out of rotation for a while (expired ones included until cleared). */
     val snoozed: List<Snooze> = emptyList(),
@@ -73,6 +76,7 @@ data class PlaybackPreferences(
     val signInOffered: Boolean = false,
     /** Hosting a Jam: the music stops for everyone while anyone in it is on a call. Off, it plays on. */
     val jamPausesForCalls: Boolean = false,
+    val aiEnabled: Boolean = false,
     val aiMix: Boolean = false,
     val aiSteer: Boolean = false,
     val aiLyrics: Boolean = false,
@@ -124,13 +128,18 @@ private val songCache = intPreferencesKey("song_cache_mb")
 private val autoplay = booleanPreferencesKey("autoplay")
 private val country = stringPreferencesKey("content_country")
 private val liveLyrics = stringPreferencesKey("live_lyrics")
+private val holdToLike = booleanPreferencesKey("hold_to_like")
+private val holdToLikeSeconds = intPreferencesKey("hold_to_like_seconds")
+val HOLD_TO_LIKE_SECONDS = listOf(1, 2, 3, 4)
 private val tapToToggle = booleanPreferencesKey("tap_to_toggle")
 private val lyricsTranslate = booleanPreferencesKey("lyrics_translate")
 private val lyricsRomanize = booleanPreferencesKey("lyrics_romanize")
+private val lastSleepMinutes = intPreferencesKey("last_sleep_minutes")
 private val crossfade = intPreferencesKey("crossfade_seconds")
 private val snoozed = stringSetPreferencesKey("snoozed")
 private val signInOffered = booleanPreferencesKey("sign_in_offered")
 private val jamPausesForCalls = booleanPreferencesKey("jam_pauses_for_calls")
+private val aiEnabled = booleanPreferencesKey("ai_enabled")
 private val aiMix = booleanPreferencesKey("ai_mix")
 private val aiSteer = booleanPreferencesKey("ai_steer")
 private val aiLyrics = booleanPreferencesKey("ai_lyrics")
@@ -159,6 +168,7 @@ private const val BAND_PREFIX = "equalizer_hz_"
 class PlaybackSettings internal constructor(context: Context, scope: CoroutineScope) {
     private val store = context.playbackStore
     val values = store.data.map { prefs ->
+        val enabled = prefs[aiEnabled] == true
         PlaybackPreferences(
             wifiDownloads = prefs[wifiDownloads] ?: false,
             sharedDownloads = prefs[sharedDownloads] ?: false,
@@ -191,25 +201,29 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             autoplay = prefs[autoplay] ?: true,
             country = prefs[country]?.takeIf { it.isNotBlank() },
             liveLyrics = LiveLyricsMode.entries.firstOrNull { it.name == prefs[liveLyrics] } ?: LiveLyricsMode.OFF,
+            holdToLike = prefs[holdToLike] ?: false,
+            holdToLikeSeconds = prefs[holdToLikeSeconds]?.takeIf { it in HOLD_TO_LIKE_SECONDS } ?: 2,
             tapToToggle = prefs[tapToToggle] ?: false,
             lyricsTranslate = prefs[lyricsTranslate] ?: false,
             lyricsRomanize = prefs[lyricsRomanize] ?: false,
+            lastSleepMinutes = prefs[lastSleepMinutes],
             crossfadeSeconds = prefs[crossfade]?.takeIf { it in CROSSFADE_CHOICES } ?: 0,
             snoozed = prefs[snoozed].orEmpty().mapNotNull(Snooze::decode).sortedBy { it.until },
             signInOffered = prefs[signInOffered] ?: false,
             jamPausesForCalls = prefs[jamPausesForCalls] ?: false,
-            aiMix = prefs[aiMix] ?: false,
-            aiSteer = prefs[aiSteer] ?: false,
-            aiLyrics = prefs[aiLyrics] ?: false,
-            aiSearch = prefs[aiSearch] ?: false,
-            aiSing = prefs[aiSing] ?: false,
+            aiEnabled = enabled,
+            aiMix = enabled && prefs[aiMix] == true,
+            aiSteer = enabled && prefs[aiSteer] == true,
+            aiLyrics = enabled && prefs[aiLyrics] == true,
+            aiSearch = enabled && prefs[aiSearch] == true,
+            aiSing = enabled && prefs[aiSing] == true,
             aiSingNotice = prefs[aiSingNotice] ?: false,
-            aiReplay = prefs[aiReplay] ?: false,
-            aiPlaylist = prefs[aiPlaylist] ?: false,
-            aiJam = prefs[aiJam] ?: false,
-            aiAbout = prefs[aiAbout] ?: false,
-            aiHelp = prefs[aiHelp] ?: false,
-            aiDj = prefs[aiDj] ?: false,
+            aiReplay = enabled && prefs[aiReplay] == true,
+            aiPlaylist = enabled && prefs[aiPlaylist] == true,
+            aiJam = enabled && prefs[aiJam] == true,
+            aiAbout = enabled && prefs[aiAbout] == true,
+            aiHelp = enabled && prefs[aiHelp] == true,
+            aiDj = enabled && prefs[aiDj] == true,
             djVoice = prefs[djVoiceName].orEmpty(),
         )
     }.catch { error ->
@@ -250,12 +264,16 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun smartMode(mode: SmartMode) { store.edit { it[smartMode] = mode.name } }
     suspend fun autoplay(enabled: Boolean) { store.edit { it[autoplay] = enabled } }
     suspend fun liveLyrics(mode: LiveLyricsMode) { store.edit { it[liveLyrics] = mode.name } }
+    suspend fun holdToLike(enabled: Boolean) { store.edit { it[holdToLike] = enabled } }
+    suspend fun holdToLikeSeconds(seconds: Int) { store.edit { it[holdToLikeSeconds] = seconds } }
     suspend fun tapToToggle(enabled: Boolean) { store.edit { it[tapToToggle] = enabled } }
     suspend fun lyricsTranslate(enabled: Boolean) { store.edit { it[lyricsTranslate] = enabled } }
     suspend fun lyricsRomanize(enabled: Boolean) { store.edit { it[lyricsRomanize] = enabled } }
+    suspend fun lastSleepMinutes(minutes: Int) { store.edit { it[lastSleepMinutes] = minutes } }
     suspend fun crossfade(seconds: Int) { store.edit { it[crossfade] = seconds } }
     suspend fun signInOffered() { store.edit { it[signInOffered] = true } }
     suspend fun jamPausesForCalls(enabled: Boolean) { store.edit { it[jamPausesForCalls] = enabled } }
+    suspend fun aiEnabled(enabled: Boolean) { store.edit { it[aiEnabled] = enabled } }
     suspend fun aiMix(enabled: Boolean) { store.edit { it[aiMix] = enabled } }
     suspend fun aiSteer(enabled: Boolean) { store.edit { it[aiSteer] = enabled } }
     suspend fun aiLyrics(enabled: Boolean) { store.edit { it[aiLyrics] = enabled } }

@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.sp
 import org.ytm.app.core.Dimens
+import org.ytm.app.core.GlassChip
 import org.ytm.app.core.share
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -42,11 +43,6 @@ import uniffi.ytm_ffi.Lyrics
 import uniffi.ytm_ffi.LyricsExtras
 import uniffi.ytm_ffi.AiExplanation
 import uniffi.ytm_ffi.aiLyricsText
-import androidx.compose.material3.TextButton
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontStyle
 
@@ -110,27 +106,26 @@ private fun lineExtras(lyrics: Lyrics, texts: List<String>, addOns: LyricsAddOns
     }
 }
 
-/** "Translate" and "Romanized", shown only when they'd change something, and how the fetch is going. */
 @Composable
-private fun LyricsSwitches(lyrics: Lyrics, texts: List<String>, addOns: LyricsAddOns, videoId: String) {
+private fun LyricsActions(lyrics: Lyrics, texts: List<String>, addOns: LyricsAddOns, videoId: String, meaning: (() -> Unit)?) {
     val glass = LocalGlass.current
     val canTranslate = !sameLanguage(lyrics.language, translationLanguage()) || texts.any(::nonLatin)
     val canRomanize = remember(texts) { texts.any(::nonLatin) }
-    if (!canTranslate && !canRomanize) return
-    val colors = FilterChipDefaults.filterChipColors(
-        labelColor = glass.inkDim, selectedLabelColor = glass.page, selectedContainerColor = glass.ink,
-    )
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = Dimens.gap),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (canTranslate) FilterChip(addOns.translate, { addOns.setTranslate(!addOns.translate) }, { Text("Translate") }, colors = colors)
-        if (canRomanize) FilterChip(addOns.romanize, { addOns.setRomanize(!addOns.romanize) }, { Text("Romanized") }, colors = colors)
-        if (addOns.translate || addOns.romanize) {
-            when (addOns.extras?.takeIf { it.first == videoId }?.second) {
-                LoadState.Loading -> Text("Translating…", style = MaterialTheme.typography.labelMedium, color = glass.inkDim)
-                is LoadState.Failed -> Text("Couldn't translate right now", style = MaterialTheme.typography.labelMedium, color = glass.inkDim)
-                else -> {}
-            }
+    if (!canTranslate && !canRomanize && meaning == null) return
+    FlowRow(Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (canTranslate) GlassChip("Translate", addOns.translate) { addOns.setTranslate(!addOns.translate) }
+        if (canRomanize) GlassChip("Romanized", addOns.romanize) { addOns.setRomanize(!addOns.romanize) }
+        if (meaning != null) GlassChip("Song meaning", selected = false, onClick = meaning)
+    }
+    if ((canTranslate && addOns.translate) || (canRomanize && addOns.romanize)) {
+        val status = when (addOns.extras?.takeIf { it.first == videoId }?.second) {
+            LoadState.Loading -> "Translating…"
+            is LoadState.Failed -> "Couldn't translate right now"
+            else -> null
         }
+        status?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = glass.inkDim,
+            modifier = Modifier.padding(bottom = 8.dp)) }
     }
 }
 
@@ -194,6 +189,11 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
     var question by remember(lyrics) { androidx.compose.runtime.mutableStateOf<LyricQuestion?>(null) }
     val explain = addOns?.explain
     val showOverview = explain != null && texts.any(String::isNotBlank)
+    var meaningOpen by remember(lyrics) { androidx.compose.runtime.mutableStateOf(false) }
+    if (meaningOpen && explain != null) {
+        SongMeaningPanel(request = { explain(videoId, song, texts, null) }, close = { meaningOpen = false })
+        return
+    }
     var resumeOnClose by remember { androidx.compose.runtime.mutableStateOf(false) }
     val nowPlaying by androidx.compose.runtime.rememberUpdatedState(playing)
     fun shareLine(text: String) = share(context, song.ifBlank { "Lyrics" }, "“$text”" + if (song.isNotBlank()) " — $song" else "")
@@ -217,7 +217,7 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
             AiLyricDialog(selected, request = { explain(videoId, song, texts, selected.line) }) { question = null }
         }
     }
-    LaunchedEffect(explain != null) { if (explain == null) question = null }
+    LaunchedEffect(explain != null) { if (explain == null) { question = null; meaningOpen = false } }
     val linePad = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
     // Between the player's position updates (a few a second), time runs on by the frame, so a
     // word fills smoothly; each update sets it right again.
@@ -233,11 +233,11 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
         it >= 0 && lines[it].endMs?.let { end -> position < end.toLong() } != false
     }
     // The sung line is held a little above the middle, with what's next in view (BitChord's LyricFocus).
-    LaunchedEffect(active, showOverview) {
+    LaunchedEffect(active) {
         if (active != null) {
             val above = (list.layoutInfo.viewportSize.height * 0.38f).toInt()
             // Count the header rows before the timed lyrics.
-            val first = 1 + (if (lyrics.plainText != null) 1 else 0) + (if (showOverview) 1 else 0)
+            val first = 1 + (if (lyrics.plainText != null) 1 else 0)
             list.animateScrollToItem(active + first, -above)
         }
     }
@@ -245,16 +245,12 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: Long, song: S
     LazyColumn(state = list, modifier = Modifier.fillMaxSize(),
         // The player already pads its sides; only room at the ends here.
         contentPadding = PaddingValues(vertical = Dimens.gap)) {
-        item {
-            Column {
+        stickyHeader(key = "lyrics-actions") {
+            Column(Modifier.fillMaxWidth().background(glass.page).padding(top = 4.dp)) {
                 Text("Lyrics · ${lyrics.source}", style = MaterialTheme.typography.labelMedium,
                     color = glass.inkDim, modifier = Modifier.padding(bottom = Dimens.gap))
-                if (addOns != null) LyricsSwitches(lyrics, texts, addOns, videoId)
-            }
-        }
-        if (showOverview) stickyHeader(key = "ai-song-overview") {
-            Row(Modifier.fillMaxWidth().background(glass.page)) {
-                TextButton(onClick = { question = LyricQuestion(null) }) { Text(aiLyricsText("song")) }
+                if (addOns != null) LyricsActions(lyrics, texts, addOns, videoId,
+                    if (showOverview) ({ meaningOpen = true }) else null)
             }
         }
         lyrics.plainText?.let { words ->

@@ -5,10 +5,7 @@ below, and only for the features that need them.
 
 - **YouTube Music and Google** (`music.youtube.com`, `youtube.com`, `youtubei.googleapis.com`,
   `googlevideo.com`, `googleusercontent.com`, `accounts.google.com`): browsing, search, playback,
-  downloads, and your library, likes and playlists. While signed in, the songs you play are also
-  reported to your account, the way music.youtube.com does, so they appear in your YouTube Music
-  history and feed Recap and recommendations. Settings › Playback, "Save plays to YouTube
-  history" turns that off. Your sign-in itself stays on your phone.
+  downloads, and your library, likes and playlists. Your sign-in itself stays on your phone.
 - **Tarane's sign-up list** (on Neon, `neon.tech`), each time you sign in with Google: the
   account's email address, name and YouTube handle, and the app's version, so Tarane's developer
   knows who uses it. Nothing about what you play or search is sent. To have your entry deleted,
@@ -110,9 +107,17 @@ About this song sends the AI providers the song's title, artist, album and year,
 credits and release MusicBrainz returned, and a lyrics excerpt. It caches the answer on
 the phone. With no documented metadata and no lyrics it makes no request.
 
-Ask Tarane sends the question you type and the app language. The help text it answers
-from is bundled in the app, not uploaded. Its suggested buttons are destination ids from
-a fixed list, checked again by the app before anything opens.
+Ask Tarane sends your question, the app language, the bundled help text, and for shorter
+follow-ups a brief excerpt from the previous Ask Tarane exchange. The chat is kept in memory
+on your phone. If you tap the microphone in AI chat, your device's speech recognizer handles
+dictation. You can edit the resulting text before sending it to an AI provider. Suggested
+buttons can open destinations from a fixed list checked by the app.
+
+AI chat's Refine my mix and Playlist cleanup reorder requests send your prompt and
+candidate song metadata. Find this version can include the current track's title and artist.
+Jam DJ also uses song titles from guest contributions without their names.
+Offline trip mix sends the prompt and candidate download metadata after you confirm.
+With no connection, it filters downloads on the device.
 
 AI DJ (off by default) sends the configured AI providers the titles and artists of the
 next songs in the queue, up to five at a time, to write short introductions. Introductions

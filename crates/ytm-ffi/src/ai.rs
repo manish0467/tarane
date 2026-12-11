@@ -79,7 +79,11 @@ impl YtmClient {
     }
 
     pub async fn ai_remove_key(self: Arc<Self>, provider: AiProvider) -> Result<(), YtmError> {
-        run(async move { Ok(self.ai.remove_key(provider.into()).await) }).await
+        run(async move {
+            self.ai.remove_key(provider.into()).await;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn ai_test(self: Arc<Self>, provider: AiProvider) -> Result<AiStatus, YtmError> {
@@ -150,7 +154,7 @@ pub fn ai_mix_text(key: String) -> String {
         "saved" => ytm_core::i18n::text("ai-mix-saved").to_owned(),
         "name" => ytm_core::i18n::text("ai-mix-name").to_owned(),
         "play" => ytm_core::i18n::text("ai-mix-play").to_owned(),
-        _ => return key,
+        _ => key,
     }
 }
 
@@ -268,7 +272,7 @@ pub fn ai_search_text(key: String) -> String {
         "play" => ytm_core::i18n::text("ai-search-play").to_owned(),
         "setting" => ytm_core::i18n::text("ai-search-setting").to_owned(),
         "disclosure" => ytm_core::i18n::text("ai-search-disclosure").to_owned(),
-        _ => return key,
+        _ => key,
     }
 }
 
@@ -341,7 +345,7 @@ pub fn ai_sing_text(key: String) -> String {
         "heard" => ytm_core::i18n::text("ai-sing-heard").to_owned(),
         "setting" => ytm_core::i18n::text("ai-sing-setting").to_owned(),
         "disclosure" => ytm_core::i18n::text("ai-sing-disclosure").to_owned(),
-        _ => return key,
+        _ => key,
     }
 }
 
@@ -425,7 +429,7 @@ pub fn ai_replay_text(key: String) -> String {
         "decline" => ytm_core::i18n::text("ai-replay-consent-decline").to_owned(),
         "disclosure" => ytm_core::i18n::text("ai-replay-disclosure").to_owned(),
         "share" => ytm_core::i18n::text("ai-replay-share").to_owned(),
-        _ => return key,
+        _ => key,
     }
 }
 
@@ -476,7 +480,7 @@ pub fn ai_playlist_text(key: String) -> String {
         "preview" => ytm_core::i18n::text("ai-playlist-preview").to_owned(),
         "accept" => ytm_core::i18n::text("ai-playlist-accept").to_owned(),
         "disclosure" => ytm_core::i18n::text("ai-playlist-disclosure").to_owned(),
-        _ => return key,
+        _ => key,
     }
 }
 
@@ -537,7 +541,7 @@ pub fn ai_jam_text(key: String) -> String {
         "empty" => ytm_core::i18n::text("ai-jam-empty").to_owned(),
         "not-host" => ytm_core::i18n::text("ai-jam-not-host").to_owned(),
         "disclosure" => ytm_core::i18n::text("ai-jam-disclosure").to_owned(),
-        _ => return key,
+        _ => key,
     }
 }
 
@@ -609,7 +613,7 @@ pub fn ai_about_text(key: String) -> String {
         "not-enough" => ytm_core::i18n::text("ai-about-not-enough").to_owned(),
         "close" => ytm_core::i18n::text("ai-about-close").to_owned(),
         "menu" => ytm_core::i18n::text("ai-about-menu").to_owned(),
-        _ => return key,
+        _ => key,
     }
 }
 
@@ -676,7 +680,7 @@ pub fn ai_dj_text(key: String) -> String {
     match key.as_str() {
         "setting" => ytm_core::i18n::text("ai-dj-setting").to_owned(),
         "disclosure" => ytm_core::i18n::text("ai-dj-disclosure").to_owned(),
-        _ => return key,
+        _ => key,
     }
 }
 
@@ -729,7 +733,7 @@ pub fn ai_help_text(key: String) -> String {
         "disclaimer" => ytm_core::i18n::text("ai-help-disclaimer").to_owned(),
         "open" => ytm_core::i18n::text("ai-help-open").to_owned(),
         "settings" => ytm_core::i18n::text("ai-help-settings").to_owned(),
-        _ => return key,
+        _ => key,
     }
 }
 
@@ -785,6 +789,6 @@ pub fn ai_lyrics_text(key: String) -> String {
         "loading" => ytm_core::i18n::text("ai-lyrics-loading").to_owned(),
         "label" => ytm_core::i18n::text("ai-lyrics-label").to_owned(),
         "close" => ytm_core::i18n::text("ai-lyrics-close").to_owned(),
-        _ => return key,
+        _ => key,
     }
 }

@@ -152,7 +152,8 @@ internal fun SavedSessionScreen(music: MusicRepository, model: PlayerModel, id: 
             // The same song can come twice in a session: rows go by place, not by song.
             items(tracks.size, key = { "s-$it" }) { index ->
                 TrackRow(tracks, index, selected = if (selected.isEmpty()) null else index in selected,
-                    toggleSelection = { selected = selected.toggleSelection(index) })
+                    toggleSelection = { selected = selected.toggleSelection(index) },
+                    swipeToLike = true, swipeToRemove = { model.removeSessionSong(session, index) })
             }
         }
         TrackSelectionBar(selection.size, selectedDownloads, music, { selected = emptySet() },

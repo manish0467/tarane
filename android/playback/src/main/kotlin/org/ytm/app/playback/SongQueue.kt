@@ -350,14 +350,24 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
 
     /** Compare and insert on the playback thread in one operation. */
     fun insertSteered(args: Bundle): Int {
-        if (!music.settings.current.aiSteer || JamControls.status.value.code != null
-            || engine.currentMediaItem == null || !SteeredQueue.matches(engine, args)) return -1
-        val seen = items().map { it.videoId }.toMutableSet()
+        val room = JamControls.status.value
+        val preferences = music.settings.current
+        val targetRoom = args.getString("roomCode")
+        val allowed = if (targetRoom == null) preferences.aiSteer && room.code == null
+            else preferences.aiJam && room.host && room.code == targetRoom && room.logId == args.getString("roomLog")
+        if (!allowed || engine.currentMediaItem == null || !SteeredQueue.matches(engine, args)) return -1
+        val replace = args.containsKey("keepUpcoming")
+        if (replace && engine.shuffleModeEnabled) return -1
+        val next = engine.currentMediaItemIndex + 1
+        val keepEnd = if (replace) next + args.getInt("keepUpcoming").coerceIn(0, engine.mediaItemCount - next)
+            else engine.mediaItemCount
+        val seen = List(keepEnd) { engine.getMediaItemAt(it).videoId }.toMutableSet()
         val songs = SteeredQueue.songs(args).filter { !left(it) && seen.add(it.videoId) }
         if (songs.isNotEmpty()) {
             val waiting = engine.playWhenReady && engine.playbackState == Player.STATE_ENDED
-            val next = engine.currentMediaItemIndex + 1
-            engine.addMediaItems(next, songs)
+            val insertAt = if (replace || targetRoom != null) keepEnd else next
+            if (replace) engine.replaceMediaItems(keepEnd, engine.mediaItemCount, songs)
+            else engine.addMediaItems(insertAt, songs)
             if (waiting) engine.seekToDefaultPosition(next)
         }
         return songs.size

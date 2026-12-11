@@ -15,6 +15,7 @@ object SteeredQueue {
     fun snapshot(player: Player): String {
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(player.currentMediaItemIndex.toString().encodeToByteArray())
+        digest.update(if (player.shuffleModeEnabled) 1.toByte() else 0.toByte())
         for (index in 0 until player.mediaItemCount) {
             digest.update(0.toByte())
             digest.update(player.getMediaItemAt(index).mediaId.encodeToByteArray())
@@ -22,7 +23,10 @@ object SteeredQueue {
         return android.util.Base64.encodeToString(digest.digest(), android.util.Base64.NO_WRAP)
     }
 
-    fun request(snapshot: String, songs: List<MediaItem>) = Bundle().apply {
+    fun request(snapshot: String, songs: List<MediaItem>, keepUpcoming: Int? = null, roomCode: String? = null, roomLog: String? = null) = Bundle().apply {
+        keepUpcoming?.let { putInt("keepUpcoming", it) }
+        putString("roomCode", roomCode)
+        putString("roomLog", roomLog)
         putString("snapshot", snapshot)
         putInt("count", songs.size)
         songs.forEachIndexed { index, item -> putBundle(index.toString(), item.toBundle()) }

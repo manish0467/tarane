@@ -80,10 +80,8 @@ pub async fn candidates(
             Err(error) => last_error = Some(error),
         }
     }
-    if stations.is_empty() {
-        if let Some(error) = last_error {
-            return Err(error);
-        }
+    if stations.is_empty() && let Some(error) = last_error {
+        return Err(error);
     }
     Ok(radio_candidates(stations, excluded))
 }

@@ -106,9 +106,9 @@ mod tests {
     #[test]
     fn a_misremembered_line_still_matches_mostly() {
         let (score, line) = find_line(SONG, "caught in the landslide").unwrap();
-        assert!(score >= MATCH && score < 1.0, "{score}");
+        assert!((MATCH..1.0).contains(&score), "{score}");
         assert_eq!(line, "Caught in a landslide");
-        assert!(find_line(SONG, "hello darkness my old friend").map_or(true, |(s, _)| s < MATCH));
+        assert!(find_line(SONG, "hello darkness my old friend").is_none_or(|(s, _)| s < MATCH));
         assert!(find_line(SONG, "?!").is_none());
     }
 

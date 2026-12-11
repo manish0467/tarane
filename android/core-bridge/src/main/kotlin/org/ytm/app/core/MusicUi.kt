@@ -208,6 +208,7 @@ interface SongActions {
     fun download(tracks: List<Track>, playlist: String? = null)
     /** Takes a downloaded song off the phone. */
     fun removeDownload(track: Track) {}
+    fun likeSong(track: Track) {}
     fun addToPlaylist(track: Track)
     fun removeFromPlaylist(track: Track, playlistId: String, setId: String)
     /** Takes a song or an artist out of rotation for a while (see [Snooze]). */
@@ -391,6 +392,8 @@ fun TrackRow(
     modifier: Modifier = Modifier,
     selected: Boolean? = null,
     toggleSelection: (() -> Unit)? = null,
+    swipeToLike: Boolean = false,
+    swipeToRemove: (() -> Unit)? = null,
 ) {
     val track = songs[index]
     val actions = LocalSongActions.current
@@ -398,33 +401,45 @@ fun TrackRow(
     // Offline, a song that isn't on the phone is greyed out, like a streaming app's.
     val unavailable = LocalPlayableOffline.current?.let { track.id !in it } == true
     val context = androidx.compose.ui.platform.LocalContext.current
-    Row(
-        modifier.fillMaxWidth()
-            .alpha(if (unavailable) 0.38f else 1f)
-            .combinedClickable(onLongClick = toggleSelection, onLongClickLabel = toggleSelection?.let { "Select song" }, onClick = {
-                if (selected != null) toggleSelection?.invoke()
-                else if (unavailable) android.widget.Toast.makeText(context, "Not on this phone. It plays once you're back online.",
-                    android.widget.Toast.LENGTH_SHORT).show()
-                else actions.tap(songs, index, playlist)
-            })
-            .padding(start = Dimens.gutter, end = 4.dp, top = Dimens.gapSmall, bottom = Dimens.gapSmall),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RowArt(track, if (number != null) 28.dp else Dimens.rowArt, number)
-        Column(Modifier.weight(1f)) {
-            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
-                color = if (playing) MaterialTheme.colorScheme.primary else LocalGlass.current.ink)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                DownloadedBadge(track.id)
-                if (track.explicit) ExplicitBadge()
-                val artists = track.artists.joinToString { it.name }
-                Text(artists, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkDim)
-            }
+    val holdMillis = LocalHoldToLikeMillis.current.takeIf { selected == null }
+    fun tap() {
+        when {
+            selected != null -> toggleSelection?.invoke()
+            unavailable -> android.widget.Toast.makeText(context, "Not on this phone. It plays once you're back online.",
+                android.widget.Toast.LENGTH_SHORT).show()
+            else -> actions.tap(songs, index, playlist)
         }
-        if (selected != null) androidx.compose.material3.Checkbox(selected, onCheckedChange = null)
-        else SongMenu(track, editablePlaylist, setId)
+    }
+    SongSwipeRow(
+        like = if (selected == null && swipeToLike) ({ actions.likeSong(track) }) else null,
+        remove = swipeToRemove.takeIf { selected == null },
+    ) {
+        Row(
+            modifier.fillMaxWidth()
+                .alpha(if (unavailable) 0.38f else 1f)
+                .then(if (holdMillis == null) {
+                    Modifier.combinedClickable(onLongClick = toggleSelection,
+                        onLongClickLabel = toggleSelection?.let { "Select song" }, onClick = ::tap)
+                } else Modifier.songHold(track.id, holdMillis, ::tap, toggleSelection) { actions.likeSong(track) })
+                .padding(start = Dimens.gutter, end = 4.dp, top = Dimens.gapSmall, bottom = Dimens.gapSmall),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RowArt(track, if (number != null) 28.dp else Dimens.rowArt, number)
+            Column(Modifier.weight(1f)) {
+                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
+                    color = if (playing) MaterialTheme.colorScheme.primary else LocalGlass.current.ink)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DownloadedBadge(track.id)
+                    if (track.explicit) ExplicitBadge()
+                    val artists = track.artists.joinToString { it.name }
+                    Text(artists, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, color = LocalGlass.current.inkDim)
+                }
+            }
+            if (selected != null) androidx.compose.material3.Checkbox(selected, onCheckedChange = null)
+            else SongMenu(track, editablePlaylist, setId)
+        }
     }
 }
 
