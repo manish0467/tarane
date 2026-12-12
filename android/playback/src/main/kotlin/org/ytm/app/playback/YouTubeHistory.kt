@@ -1,13 +1,18 @@
 package org.ytm.app.playback
 
 import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
@@ -17,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.ytm.app.core.MusicRepository
 import uniffi.ytm_ffi.PlayReportHandle
+import uniffi.ytm_ffi.YtmException
 
 /**
  * Pure schedule and stretch tracker for YouTube watchtime pings (`10s, 20s, 30s`, then
@@ -134,74 +140,125 @@ internal class PlayDeduplicator {
     }
 }
 
+internal data class SongRef(
+    val mediaId: String,
+    val videoId: String,
+)
+
+internal data class StartedPlay<H>(
+    val handle: H,
+    val flushAtSeconds: List<Long>,
+    val flushEverySeconds: Long,
+)
+
+internal interface HistoryReporter<H> {
+    suspend fun reportPlay(videoId: String): StartedPlay<H>?
+    suspend fun reportWatchtime(
+        handle: H,
+        fromSec: Double,
+        toSec: Double,
+        elapsedSec: Double,
+        isFinal: Boolean,
+    )
+}
+
 /**
- * Reports signed-in playback to YouTube (`report_play` + periodic `report_watchtime`) so
- * songs played in Tarane show up in YouTube Music history, Recap and recommendations.
+ * Pure coroutine/state coordinator for YouTube playback and watch-time reporting.
+ * Kept independent of Android framework stubs so opt-out cancellation, in-flight guards,
+ * Jam deduplication, and bounded retries are directly unit-testable on the JVM.
  */
-internal class YouTubeHistory(
-    private val player: Player,
-    private val music: MusicRepository,
+internal class YouTubeHistorySession<H>(
     private val scope: CoroutineScope,
-) : Player.Listener {
-    private class Play(val item: MediaItem, val accountRevision: Long) {
-        var started = false
+    private val reporter: HistoryReporter<H>,
+    private val isPlaying: () -> Boolean,
+    private val currentPositionMs: () -> Long,
+    private val currentSong: () -> SongRef?,
+    private val historyEnabled: () -> Boolean,
+    historyEnabledFlow: Flow<Boolean>,
+    private val isOnline: () -> Boolean,
+    isOnlineFlow: Flow<Boolean>,
+    private val accountRevision: () -> Long,
+    accountRevisionFlow: Flow<Long>,
+    private val jamGuestRoom: () -> String?,
+    jamGuestRoomFlow: Flow<String?>,
+    private val clockMs: () -> Long = SystemClock::elapsedRealtime,
+    private val retryBackoffMs: Long = 2_000L,
+    private val maxReportAttempts: Int = MAX_REPORT_ATTEMPTS,
+    private val shutdownScopeFactory: () -> CoroutineScope = { CoroutineScope(SupervisorJob() + Dispatchers.IO) },
+    private val onError: (String, Exception) -> Unit = { op, e -> Log.w("YtmApp", "$op failed: ${e.javaClass.simpleName}") },
+) {
+    private class Play<H>(val item: SongRef, val accountRevision: Long) {
+        var inFlight = false
+        var reported = false
+        var attempts = 0
+        var nextRetryAtElapsedMs = 0L
+        var timingInitialized = false
         var startedAtElapsedMs = 0L
+        var initialPositionSec = 0.0
         var startJob: Job? = null
-        var handle: PlayReportHandle? = null
+        var handle: H? = null
         var tracker: WatchtimeTracker? = null
     }
 
     private val dedup = PlayDeduplicator()
-    private var play: Play? = null
+    private val watchtimeJobs = mutableSetOf<Job>()
+    private var play: Play<H>? = null
     private var tickJob: Job? = null
 
     init {
         scope.launch {
-            music.accountRevision.drop(1).collect {
+            accountRevisionFlow.drop(1).collect {
                 dedup.clear()
                 abandon()
             }
         }
         scope.launch {
-            JamControls.status.map { if (it.guest) it.code else null }.distinctUntilChanged()
+            jamGuestRoomFlow.distinctUntilChanged()
                 .collect { guestRoom -> if (guestRoom == null) dedup.onJamLeft() }
         }
         scope.launch {
-            music.settings.values.filterNotNull().map { it.youtubeHistory }.distinctUntilChanged()
+            historyEnabledFlow.distinctUntilChanged()
                 .collect { enabled ->
                     if (!enabled) abandon()
-                    else if (player.isPlaying) {
-                        if (play == null) play = player.currentMediaItem?.let { Play(it, music.accountRevision.value) }
+                    else if (isPlaying()) {
+                        if (play == null) play = currentSong()?.let { Play(it, accountRevision()) }
+                        ensureStarted()
+                    }
+                }
+        }
+        scope.launch {
+            isOnlineFlow.distinctUntilChanged()
+                .collect { online ->
+                    if (online && isPlaying()) {
+                        if (play == null) play = currentSong()?.let { Play(it, accountRevision()) }
                         ensureStarted()
                     }
                 }
         }
     }
 
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        val jamGuestRoom = JamControls.status.value.let { if (it.guest) it.code else null }
-        val isRepeat = reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
-        when (dedup.onTransition(mediaItem?.mediaId, mediaItem?.videoId, isRepeat, jamGuestRoom)) {
+    fun onTransition(song: SongRef?, isRepeat: Boolean) {
+        when (dedup.onTransition(song?.mediaId, song?.videoId, isRepeat, jamGuestRoom())) {
             PlayDeduplicator.Transition.KEEP -> return
             PlayDeduplicator.Transition.SKIP_DUPLICATE -> {
-                val item = mediaItem ?: return
+                val item = song ?: return
                 if (play?.item?.videoId == item.videoId) return
                 finalizePlay(play, shuttingDown = false)
-                play = Play(item, music.accountRevision.value).apply { started = true }
+                play = Play<H>(item, accountRevision()).apply { reported = true }
             }
             PlayDeduplicator.Transition.START_NEW -> {
                 finalizePlay(play, shuttingDown = false)
-                play = mediaItem?.let { Play(it, music.accountRevision.value) }
-                if (player.isPlaying) ensureStarted()
+                play = song?.let { Play(it, accountRevision()) }
+                if (isPlaying()) ensureStarted()
             }
         }
     }
 
-    override fun onIsPlayingChanged(isPlaying: Boolean) {
+    fun onIsPlayingChanged(playing: Boolean) {
         tickJob?.cancel()
         tickJob = null
-        if (isPlaying) {
-            if (play == null) play = player.currentMediaItem?.let { Play(it, music.accountRevision.value) }
+        if (playing) {
+            if (play == null) play = currentSong()?.let { Play(it, accountRevision()) }
             ensureStarted()
             tickJob = scope.launch {
                 while (isActive) {
@@ -212,10 +269,290 @@ internal class YouTubeHistory(
         } else {
             val current = play
             if (current != null) {
-                val elapsedSec = (SystemClock.elapsedRealtime() - current.startedAtElapsedMs).coerceAtLeast(0L) / 1000.0
-                current.tracker?.updatePosition(player.currentPosition.coerceAtLeast(0L) / 1000.0, elapsedSec)
+                val elapsedSec = (clockMs() - current.startedAtElapsedMs).coerceAtLeast(0L) / 1000.0
+                current.tracker?.updatePosition(currentPositionMs().coerceAtLeast(0L) / 1000.0, elapsedSec)
             }
         }
+    }
+
+    fun onSeek(newPositionMs: Long) {
+        val current = play ?: return
+        val posSec = newPositionMs.coerceAtLeast(0L) / 1000.0
+        val tracker = current.tracker
+        if (tracker != null) {
+            val elapsedSec = (clockMs() - current.startedAtElapsedMs).coerceAtLeast(0L) / 1000.0
+            tracker.onSeek(posSec, elapsedSec)
+        } else if (current.timingInitialized) {
+            current.initialPositionSec = posSec
+            current.startedAtElapsedMs = clockMs()
+        }
+    }
+
+    fun close() {
+        tickJob?.cancel()
+        tickJob = null
+        val current = play
+        if (current != null) {
+            val elapsedSec = (clockMs() - current.startedAtElapsedMs).coerceAtLeast(0L) / 1000.0
+            current.tracker?.updatePosition(currentPositionMs().coerceAtLeast(0L) / 1000.0, elapsedSec)
+        }
+        if (!historyEnabled()) {
+            cancelWatchtimeJobs()
+        }
+        finalizePlay(current, shuttingDown = true)
+        dedup.clear()
+        play = null
+    }
+
+    private fun cancelWatchtimeJobs() {
+        val jobs = synchronized(watchtimeJobs) {
+            watchtimeJobs.toList().also { watchtimeJobs.clear() }
+        }
+        for (job in jobs) {
+            job.cancel()
+        }
+    }
+
+    private fun abandon() {
+        val current = play
+        current?.startJob?.cancel()
+        current?.startJob = null
+        current?.inFlight = false
+        current?.attempts = 0
+        current?.nextRetryAtElapsedMs = 0L
+        if (current != null && !current.reported) {
+            current.timingInitialized = false
+        }
+        current?.handle = null
+        current?.tracker = null
+        cancelWatchtimeJobs()
+    }
+
+    private fun ensureStarted() {
+        val current = play ?: return
+        if (current.reported || current.inFlight) return
+        if (current.attempts >= maxReportAttempts) return
+        if (!historyEnabled() || !isOnline() || !isPlaying()) return
+        val nowMs = clockMs()
+        if (current.attempts > 0 && nowMs < current.nextRetryAtElapsedMs) return
+
+        current.inFlight = true
+        if (!current.timingInitialized) {
+            current.timingInitialized = true
+            current.startedAtElapsedMs = nowMs
+            current.initialPositionSec = currentPositionMs().coerceAtLeast(0L) / 1000.0
+        }
+
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                ensureActive()
+                if (play !== current || !historyEnabled() || accountRevision() != current.accountRevision) {
+                    return@launch
+                }
+                val report = reporter.reportPlay(current.item.videoId)
+                if (play !== current || !historyEnabled() || accountRevision() != current.accountRevision) {
+                    return@launch
+                }
+                if (report == null) {
+                    current.attempts = maxReportAttempts
+                    return@launch
+                }
+                current.reported = true
+                dedup.markReported(current.item.mediaId, current.item.videoId, jamGuestRoom())
+                current.handle = report.handle
+                current.tracker = WatchtimeTracker(
+                    flushAtSeconds = report.flushAtSeconds,
+                    flushEverySeconds = report.flushEverySeconds,
+                    initialPositionSec = current.initialPositionSec,
+                )
+                if (isPlaying()) {
+                    val elapsedSec = (clockMs() - current.startedAtElapsedMs).coerceAtLeast(0L) / 1000.0
+                    current.tracker?.updatePosition(currentPositionMs().coerceAtLeast(0L) / 1000.0, elapsedSec)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError("YouTube history", e)
+                if (play === current) {
+                    if (isTransientFailure(e)) {
+                        current.attempts += 1
+                        if (current.attempts < maxReportAttempts) {
+                            current.nextRetryAtElapsedMs = clockMs() + retryDelayMs(e, current.attempts)
+                        }
+                    } else {
+                        current.attempts = maxReportAttempts
+                    }
+                }
+            } finally {
+                current.inFlight = false
+            }
+        }
+        current.startJob = job
+        job.invokeOnCompletion {
+            if (current.startJob === job) {
+                current.startJob = null
+            }
+        }
+        job.start()
+    }
+
+    internal fun tick() {
+        val current = play ?: return
+        if (!historyEnabled() || accountRevision() != current.accountRevision) {
+            abandon()
+            return
+        }
+        if (!current.reported) {
+            ensureStarted()
+            return
+        }
+        val handle = current.handle ?: return
+        val tracker = current.tracker ?: return
+        val posSec = currentPositionMs().coerceAtLeast(0L) / 1000.0
+        val elapsedSec = (clockMs() - current.startedAtElapsedMs).coerceAtLeast(0L) / 1000.0
+        val flush = tracker.onTick(posSec, elapsedSec) ?: return
+        launchWatchtime(
+            dispatchScope = scope,
+            targetAccountRevision = current.accountRevision,
+            handle = handle,
+            flush = flush,
+        )
+    }
+
+    private fun finalizePlay(old: Play<H>?, shuttingDown: Boolean) {
+        if (old == null) return
+        old.startJob?.cancel()
+        old.startJob = null
+        old.inFlight = false
+        val handle = old.handle ?: return
+        val tracker = old.tracker ?: return
+        old.handle = null
+        old.tracker = null
+        if (!historyEnabled() ||
+            accountRevision() != old.accountRevision ||
+            !isOnline()
+        ) return
+        val elapsedSec = (clockMs() - old.startedAtElapsedMs).coerceAtLeast(0L) / 1000.0
+        val flush = tracker.finish(elapsedSec)
+        val dispatchScope = if (shuttingDown) shutdownScopeFactory() else scope
+        launchWatchtime(
+            dispatchScope = dispatchScope,
+            targetAccountRevision = old.accountRevision,
+            handle = handle,
+            flush = flush,
+            timeoutMs = 5_000L,
+        )
+    }
+
+    private fun launchWatchtime(
+        dispatchScope: CoroutineScope,
+        targetAccountRevision: Long,
+        handle: H,
+        flush: WatchtimeTracker.Flush,
+        timeoutMs: Long? = null,
+    ) {
+        val job = dispatchScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                ensureActive()
+                if (!historyEnabled() || accountRevision() != targetAccountRevision) return@launch
+                if (timeoutMs != null) {
+                    withTimeout(timeoutMs) {
+                        ensureActive()
+                        if (!historyEnabled() || accountRevision() != targetAccountRevision) return@withTimeout
+                        reporter.reportWatchtime(handle, flush.fromSec, flush.toSec, flush.elapsedSec, flush.isFinal)
+                    }
+                } else {
+                    reporter.reportWatchtime(handle, flush.fromSec, flush.toSec, flush.elapsedSec, flush.isFinal)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError("YouTube watchtime", e)
+            }
+        }
+        synchronized(watchtimeJobs) { watchtimeJobs.add(job) }
+        job.invokeOnCompletion { synchronized(watchtimeJobs) { watchtimeJobs.remove(job) } }
+        job.start()
+    }
+
+    private fun retryDelayMs(e: Exception, attempt: Int): Long {
+        if (e is YtmException.RateLimited) {
+            val retryAfter = e.retryAfterMs?.toLong()
+            if (retryAfter != null) {
+                return retryAfter.coerceIn(retryBackoffMs, 30_000L)
+            }
+        }
+        return retryBackoffMs * attempt
+    }
+
+    private fun isTransientFailure(e: Exception): Boolean = when (e) {
+        is YtmException.InvalidArgument,
+        is YtmException.SignInRequired,
+        is YtmException.Unavailable,
+        is YtmException.AccountChanged,
+        is YtmException.ChallengeFailed,
+        -> false
+        else -> true
+    }
+
+    companion object {
+        const val MAX_REPORT_ATTEMPTS = 3
+    }
+}
+
+/**
+ * Reports signed-in playback to YouTube (`report_play` + periodic `report_watchtime`) so
+ * songs played in Tarane show up in YouTube Music history, Recap and recommendations.
+ */
+internal class YouTubeHistory(
+    private val player: Player,
+    music: MusicRepository,
+    scope: CoroutineScope,
+) : Player.Listener {
+    private val session = YouTubeHistorySession(
+        scope = scope,
+        reporter = object : HistoryReporter<PlayReportHandle> {
+            override suspend fun reportPlay(videoId: String): StartedPlay<PlayReportHandle>? {
+                val report = music.client().reportPlay(videoId) ?: return null
+                return StartedPlay(
+                    handle = report.handle,
+                    flushAtSeconds = report.flushAtSeconds.map { it.toLong() },
+                    flushEverySeconds = report.flushEverySeconds.toLong(),
+                )
+            }
+
+            override suspend fun reportWatchtime(
+                handle: PlayReportHandle,
+                fromSec: Double,
+                toSec: Double,
+                elapsedSec: Double,
+                isFinal: Boolean,
+            ) {
+                music.client().reportWatchtime(handle, fromSec, toSec, elapsedSec, isFinal)
+            }
+        },
+        isPlaying = { player.isPlaying },
+        currentPositionMs = { player.currentPosition },
+        currentSong = { player.currentMediaItem?.toSongRef() },
+        historyEnabled = { music.settings.current.youtubeHistory },
+        historyEnabledFlow = music.settings.values.filterNotNull().map { it.youtubeHistory },
+        isOnline = { music.isOnline.value },
+        isOnlineFlow = music.isOnline,
+        accountRevision = { music.accountRevision.value },
+        accountRevisionFlow = music.accountRevision,
+        jamGuestRoom = { JamControls.status.value.let { if (it.guest) it.code else null } },
+        jamGuestRoomFlow = JamControls.status.map { if (it.guest) it.code else null },
+    )
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        session.onTransition(
+            song = mediaItem?.toSongRef(),
+            isRepeat = reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT,
+        )
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        session.onIsPlayingChanged(isPlaying)
     }
 
     override fun onPositionDiscontinuity(
@@ -224,95 +561,12 @@ internal class YouTubeHistory(
         reason: Int,
     ) {
         if (reason != Player.DISCONTINUITY_REASON_SEEK) return
-        val current = play ?: return
-        val elapsedSec = (SystemClock.elapsedRealtime() - current.startedAtElapsedMs).coerceAtLeast(0L) / 1000.0
-        current.tracker?.onSeek(newPosition.positionMs.coerceAtLeast(0L) / 1000.0, elapsedSec)
+        session.onSeek(newPosition.positionMs)
     }
 
     fun close() {
-        tickJob?.cancel()
-        tickJob = null
-        val current = play
-        if (current != null) {
-            val elapsedSec = (SystemClock.elapsedRealtime() - current.startedAtElapsedMs).coerceAtLeast(0L) / 1000.0
-            current.tracker?.updatePosition(player.currentPosition.coerceAtLeast(0L) / 1000.0, elapsedSec)
-        }
-        finalizePlay(current, shuttingDown = true)
-        dedup.clear()
-        play = null
-    }
-
-    private fun abandon() {
-        play?.startJob?.cancel()
-        play?.startJob = null
-        play?.handle = null
-        play?.tracker = null
-    }
-
-    private fun ensureStarted() {
-        val current = play ?: return
-        if (current.started) return
-        if (!music.settings.current.youtubeHistory || !music.isOnline.value || !player.isPlaying) return
-        current.started = true
-        dedup.markReported(
-            current.item.mediaId,
-            current.item.videoId,
-            JamControls.status.value.let { if (it.guest) it.code else null },
-        )
-        current.startedAtElapsedMs = SystemClock.elapsedRealtime()
-        val initialPosSec = player.currentPosition.coerceAtLeast(0L) / 1000.0
-        current.startJob = scope.launch {
-            quietly("YouTube history") {
-                val report = music.client().reportPlay(current.item.videoId) ?: return@quietly
-                if (play !== current || !music.settings.current.youtubeHistory ||
-                    music.accountRevision.value != current.accountRevision
-                ) return@quietly
-                current.handle = report.handle
-                current.tracker = WatchtimeTracker(
-                    flushAtSeconds = report.flushAtSeconds.map { it.toLong() },
-                    flushEverySeconds = report.flushEverySeconds.toLong(),
-                    initialPositionSec = initialPosSec,
-                )
-            }
-        }
-    }
-
-    private fun tick() {
-        val current = play ?: return
-        if (!music.settings.current.youtubeHistory || music.accountRevision.value != current.accountRevision) {
-            abandon()
-            return
-        }
-        val handle = current.handle ?: return
-        val tracker = current.tracker ?: return
-        val posSec = player.currentPosition.coerceAtLeast(0L) / 1000.0
-        val elapsedSec = (SystemClock.elapsedRealtime() - current.startedAtElapsedMs).coerceAtLeast(0L) / 1000.0
-        val flush = tracker.onTick(posSec, elapsedSec) ?: return
-        scope.launch {
-            quietly("YouTube watchtime") {
-                music.client().reportWatchtime(handle, flush.fromSec, flush.toSec, flush.elapsedSec, isFinal = false)
-            }
-        }
-    }
-
-    private fun finalizePlay(old: Play?, shuttingDown: Boolean) {
-        if (old == null) return
-        old.startJob?.cancel()
-        val handle = old.handle ?: return
-        val tracker = old.tracker ?: return
-        if (!music.settings.current.youtubeHistory ||
-            music.accountRevision.value != old.accountRevision ||
-            !music.isOnline.value
-        ) return
-        val elapsedSec = (SystemClock.elapsedRealtime() - old.startedAtElapsedMs).coerceAtLeast(0L) / 1000.0
-        val flush = tracker.finish(elapsedSec)
-        val dispatchScope = if (shuttingDown) CoroutineScope(SupervisorJob() + Dispatchers.IO) else scope
-        dispatchScope.launch {
-            quietly("YouTube watchtime") {
-                withTimeout(5_000) {
-                    music.client().reportWatchtime(handle, flush.fromSec, flush.toSec, flush.elapsedSec, isFinal = true)
-                }
-            }
-        }
+        session.close()
     }
 }
+
+private fun MediaItem.toSongRef() = SongRef(mediaId = mediaId, videoId = videoId)

@@ -14,6 +14,14 @@ use crate::locale::Locale;
 use crate::webmusic::{self, Session};
 
 const ORIGIN: &str = "https://music.youtube.com";
+/// Supported hosts for signed-in GET tracking pings (`videostatsPlaybackUrl` / `videostatsWatchtimeUrl`).
+const SIGNED_IN_GET_HOSTS: &[&str] = &[
+    "music.youtube.com",
+    "s.youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "youtube.com",
+];
 /// Used until the live version is read from music.youtube.com.
 const FALLBACK_VERSION: &str = "1.20261006.10.00";
 /// How long a scraped client version (and visitor ID) is trusted before re-reading it.
@@ -37,6 +45,7 @@ pub struct Api {
     #[cfg(feature = "test-support")]
     recorded_response: std::sync::OnceLock<Box<RecordedResponse>>,
     proxy: Arc<dyn crate::platform::ProxyConfig>,
+    no_redirect_http: std::sync::OnceLock<reqwest::Client>,
     secrets: Arc<dyn crate::platform::SecretStore>,
     file: PathBuf,
     web: tokio::sync::Mutex<Option<Web>>,
@@ -96,6 +105,7 @@ impl Api {
             account: RwLock::new(Session::load(data_dir, secrets.as_ref()).map(Arc::new)),
             secrets,
             proxy,
+            no_redirect_http: Default::default(),
             epoch: Default::default(),
             tz: local_tz(),
             checked: Default::default(),
@@ -560,14 +570,36 @@ impl Api {
         Ok(v)
     }
 
+    fn signed_in_get_http(&self) -> anyhow::Result<reqwest::Client> {
+        let build = || {
+            Ok(self
+                .proxy
+                .apply(reqwest::Client::builder())
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(15))
+                .build()?)
+        };
+        if self.proxy.can_switch_exit() {
+            return build();
+        }
+        if let Some(http) = self.no_redirect_http.get() {
+            return Ok(http.clone());
+        }
+        let http = build()?;
+        let _ = self.no_redirect_http.set(http.clone());
+        Ok(http)
+    }
+
     /// GET `url` as the signed-in account, the way the web player sends its stats pings.
     pub async fn get_signed_in(&self, url: &str, query: &[(&str, &str)]) -> anyhow::Result<()> {
+        let parsed = validate_signed_in_get_url(url)?;
         let account = self.account().ok_or_else(|| anyhow::anyhow!("sign in first"))?;
         #[cfg(feature = "test-support")]
         if let Some(response) = self.recorded(
             "get_signed_in",
             &json!({
-                "url": url,
+                "url": parsed.as_str(),
                 "query": query
                     .iter()
                     .map(|(k, v)| ((*k).to_owned(), Value::String((*v).to_owned())))
@@ -579,15 +611,8 @@ impl Api {
             }
             return Ok(());
         }
-        let req = self.http()
-            .get(url)
-            .query(query)
-            .header("User-Agent", webmusic::UA)
-            .header("Origin", ORIGIN)
-            .header("X-Origin", ORIGIN)
-            .header("Referer", ORIGIN)
-            .timeout(Duration::from_secs(15));
-        let resp = account.sign(req, ORIGIN)?.send().await?;
+        let http = self.signed_in_get_http()?;
+        let resp = send_signed_in_get(&http, &account, parsed, query).await?;
         self.keep(&account, resp.headers().get_all("set-cookie").iter().filter_map(|c| c.to_str().ok()));
         resp.error_for_status()?;
         Ok(())
@@ -782,6 +807,50 @@ fn utc_offset_minutes() -> i32 {
     }
 }
 
+fn validate_signed_in_get_url(raw: &str) -> anyhow::Result<url::Url> {
+    let parsed = url::Url::parse(raw).map_err(|_| anyhow::anyhow!("invalid signed-in GET URL"))?;
+    anyhow::ensure!(
+        parsed.scheme() == "https",
+        "signed-in GET requires HTTPS (got {})",
+        parsed.scheme()
+    );
+    anyhow::ensure!(
+        parsed.username().is_empty() && parsed.password().is_none() && parsed.port().is_none(),
+        "signed-in GET rejects credentials or non-default port in URL"
+    );
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| anyhow::anyhow!("signed-in GET URL missing host"))?;
+    anyhow::ensure!(
+        SIGNED_IN_GET_HOSTS
+            .iter()
+            .any(|&allowed| host.eq_ignore_ascii_case(allowed)),
+        "unsupported signed-in GET host: {host}"
+    );
+    Ok(parsed)
+}
+
+async fn send_signed_in_get(
+    http: &reqwest::Client,
+    account: &Session,
+    url: url::Url,
+    query: &[(&str, &str)],
+) -> anyhow::Result<reqwest::Response> {
+    let req = http
+        .get(url)
+        .query(query)
+        .header("User-Agent", webmusic::UA)
+        .header("Origin", ORIGIN)
+        .header("X-Origin", ORIGIN)
+        .header("Referer", ORIGIN)
+        .timeout(Duration::from_secs(15));
+    let resp = account.sign(req, ORIGIN)?.send().await?;
+    if resp.status().is_redirection() {
+        anyhow::bail!("signed-in GET redirect blocked ({})", resp.status());
+    }
+    Ok(resp)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -824,5 +893,82 @@ mod tests {
         assert_eq!(between(html, "\"INNERTUBE_CLIENT_VERSION\":\"", "\""), Some("1.20261006.10.00"));
         assert_eq!(between(html, "\"VISITOR_DATA\":\"", "\""), Some("Cgt4eXo%3D"));
         assert_eq!(between(html, "\"MISSING\":\"", "\""), None);
+    }
+
+    #[test]
+    fn signed_in_get_url_validation() {
+        for allowed in [
+            "https://music.youtube.com/api/stats/playback",
+            "https://s.youtube.com/api/stats/watchtime?ns=yt",
+            "https://www.youtube.com/api/stats/playback",
+            "https://m.youtube.com/api/stats/playback",
+            "https://youtube.com/api/stats/playback",
+            "https://MUSIC.YOUTUBE.COM/api/stats/playback",
+        ] {
+            assert!(validate_signed_in_get_url(allowed).is_ok(), "expected allowed: {allowed}");
+        }
+        for rejected in [
+            "http://music.youtube.com/api/stats/playback",
+            "http://s.youtube.com/api/stats/watchtime",
+            "https://evil.example/api/stats/playback",
+            "https://music.youtube.com.evil.example/api/stats/playback",
+            "https://untrusted.youtube.com/api/stats/playback",
+            "https://user:pass@music.youtube.com/api/stats/playback",
+            "https://music.youtube.com:8443/api/stats/playback",
+            "ftp://music.youtube.com/api/stats/playback",
+            "/api/stats/playback",
+        ] {
+            assert!(validate_signed_in_get_url(rejected).is_err(), "expected rejected: {rejected}");
+        }
+    }
+
+    #[tokio::test]
+    async fn signed_in_get_blocks_redirects() {
+        use std::sync::atomic::AtomicBool;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+
+        let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_addr = target.local_addr().unwrap();
+        let target_hit = Arc::new(AtomicBool::new(false));
+        let hit_flag = target_hit.clone();
+        let target_task = tokio::spawn(async move {
+            if let Ok((mut sock, _)) = target.accept().await {
+                hit_flag.store(true, Relaxed);
+                let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await;
+            }
+        });
+
+        let primary = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let primary_addr = primary.local_addr().unwrap();
+        let primary_task = tokio::spawn(async move {
+            let (mut sock, _) = primary.accept().await.unwrap();
+            let mut lines = BufReader::new(&mut sock).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.is_empty() {
+                    break;
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://{target_addr}/leak\r\nContent-Length: 0\r\n\r\n"
+            );
+            sock.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        let profile = crate::test_platform::Profile::new();
+        let api = crate::test_api(&profile.0);
+        let http = api.signed_in_get_http().unwrap();
+        let session = Session::new("SID=a; SAPISID=k".into(), 0, None);
+        let url = url::Url::parse(&format!("http://{primary_addr}/api/stats/playback")).unwrap();
+
+        let err = send_signed_in_get(&http, &session, url, &[("ver", "2")])
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("redirect blocked"), "unexpected error: {err:#}");
+
+        primary_task.await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        target_task.abort();
+        assert!(!target_hit.load(Relaxed), "redirect target must not be contacted");
     }
 }

@@ -765,3 +765,89 @@ async fn report_watchtime_rejects_after_sign_out() {
         Err(YtmError::AccountChanged)
     ));
 }
+
+#[tokio::test]
+async fn report_play_and_watchtime_validate_destinations() {
+    for bad_playback in [
+        "http://music.youtube.com/api/stats/playback",
+        "https://evil.example/api/stats/playback",
+    ] {
+        let calls = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = calls.clone();
+        let bad_url = bad_playback.to_owned();
+        let (_profile, client) = signed(move |endpoint, _| {
+            seen.lock().unwrap().push(endpoint.to_owned());
+            match endpoint {
+                "jsc/sts" => json!(20767),
+                "player" => json!({
+                    "playbackTracking": {
+                        "videostatsPlaybackUrl": {"baseUrl": bad_url},
+                        "videostatsWatchtimeUrl": {"baseUrl": "https://s.youtube.com/api/stats/watchtime"}
+                    }
+                }),
+                "get_signed_in" => Value::Null,
+                _ => panic!("unexpected endpoint {endpoint}"),
+            }
+        })
+        .await;
+
+        assert!(
+            client.report_play("gIhejm0k3dU".into()).await.is_err(),
+            "expected invalid playback URL to fail: {bad_playback}"
+        );
+        assert!(
+            !calls.lock().unwrap().iter().any(|e| e == "get_signed_in"),
+            "invalid playback URL must fail before get_signed_in dispatch"
+        );
+    }
+
+    for bad_watchtime in [
+        "http://s.youtube.com/api/stats/watchtime",
+        "https://evil.example/api/stats/watchtime",
+    ] {
+        let calls = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
+        let seen = calls.clone();
+        let bad_url = bad_watchtime.to_owned();
+        let (_profile, client) = signed(move |endpoint, body| {
+            seen.lock().unwrap().push((endpoint.to_owned(), body.clone()));
+            match endpoint {
+                "jsc/sts" => json!(20767),
+                "player" => json!({
+                    "playbackTracking": {
+                        "videostatsPlaybackUrl": {"baseUrl": "https://s.youtube.com/api/stats/playback"},
+                        "videostatsWatchtimeUrl": {"baseUrl": bad_url}
+                    }
+                }),
+                "get_signed_in" => Value::Null,
+                _ => panic!("unexpected endpoint {endpoint}"),
+            }
+        })
+        .await;
+
+        let report = client
+            .clone()
+            .report_play("gIhejm0k3dU".into())
+            .await
+            .unwrap()
+            .expect("https://s.youtube.com playback URL should be accepted");
+        assert!(
+            client
+                .report_watchtime(report.handle, 0.0, 10.0, 10.0, false)
+                .await
+                .is_err(),
+            "expected invalid watchtime URL to fail: {bad_watchtime}"
+        );
+        let get_calls: Vec<_> = calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(e, _)| e == "get_signed_in")
+            .cloned()
+            .collect();
+        assert_eq!(get_calls.len(), 1);
+        assert_eq!(
+            get_calls[0].1["url"],
+            "https://s.youtube.com/api/stats/playback"
+        );
+    }
+}
