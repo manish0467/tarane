@@ -1,0 +1,3 @@
+• Restored Save to Library beside Download on curated playlists such as Pakistani Pop.
+• Kept playlist controls compact on narrow screens.
+• Added space between the Home mood filters and the listening-history card.

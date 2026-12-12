@@ -944,11 +944,18 @@ fn parse_playlist(v: &Value, id: &str) -> Option<(Collection, Option<String>, Op
     let thumb = &h["thumbnail"];
     let thumb = if thumb["musicThumbnailRenderer"].is_null() { &thumb["croppedSquareThumbnailRenderer"] } else { &thumb["musicThumbnailRenderer"] };
     let owned = owned(two);
+    // Curated playlists can offer Save to library even when their ID doesn't start with PL.
+    let offers_save = arr(&h["buttons"]).iter().any(|button| {
+        let toggle = &button["toggleButtonRenderer"];
+        toggle["defaultIcon"]["iconType"].as_str() == Some("BOOKMARK_BORDER")
+            && toggle["toggledIcon"]["iconType"].as_str() == Some("BOOKMARK")
+            && toggle["isDisabled"].as_bool() != Some(true)
+    });
     Some((
         Collection {
             id: id.to_owned(),
             is_album: false,
-            save_id: (id.starts_with("PL") && !owned).then(|| id.to_owned()),
+            save_id: (!owned && id != "LM" && (id.starts_with("PL") || offers_save)).then(|| id.to_owned()),
             title: text(&h["title"])?,
             subtitle: sub.join(" • "),
             count,
@@ -3603,6 +3610,20 @@ mod tests {
         assert_eq!(p.artists[0].id.as_deref(), Some("UC0"));
         assert_eq!(p.tracks.len(), 1);
         assert_eq!(token.as_deref(), Some("NEXT"));
+
+        let curated_id = "RDCLAK5uy_lybO8CB10PBFfpr2ibdU5avSY0ZyUgRDw";
+        assert!(parse_playlist(&v, curated_id).unwrap().0.save_id.is_none());
+        let mut curated = v;
+        curated["contents"]["twoColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]
+            ["sectionListRenderer"]["contents"][0]["musicResponsiveHeaderRenderer"]["buttons"] = json!([
+                {"toggleButtonRenderer": {
+                    "defaultIcon": {"iconType": "BOOKMARK_BORDER"},
+                    "toggledIcon": {"iconType": "BOOKMARK"},
+                    "isDisabled": false
+                }}
+            ]);
+        assert_eq!(parse_playlist(&curated, curated_id).unwrap().0.save_id.as_deref(), Some(curated_id));
+        assert!(parse_playlist(&curated, "LM").unwrap().0.save_id.is_none());
     }
 
     #[test]

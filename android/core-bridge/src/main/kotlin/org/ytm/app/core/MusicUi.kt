@@ -352,12 +352,21 @@ fun PlayButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     single: Boolean = songs.visibleSongIndices(LocalHideExplicit.current).size == 1,
+    compact: Boolean = false,
 ) {
     val actions = LocalSongActions.current
     val toggles = playTogglesSong(songs, index, single)
     val pausing = toggles && LocalNowPlayingActive.current
-    GlowButton(if (pausing) "Pause" else "Play", if (pausing) Icons.Filled.Pause else Icons.Filled.PlayArrow, modifier, enabled) {
+    val label = if (pausing) "Pause" else "Play"
+    val icon = if (pausing) Icons.Filled.Pause else Icons.Filled.PlayArrow
+    val press = {
         if (toggles) actions.tap(songs, index, playlist) else actions.play(songs, index, playlist)
+    }
+    if (compact) {
+        GlassIconButton(icon, label, modifier, size = 48.dp, enabled = enabled,
+            tint = LocalGlass.current.glow.takeIf { enabled }, onClick = press)
+    } else {
+        GlowButton(label, icon, modifier, enabled, onClick = press)
     }
 }
 

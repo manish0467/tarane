@@ -198,6 +198,17 @@ fun HomeScreen(
         LazyColumn(state = list, contentPadding = chromePadding()) {
             item { ScreenHeading(greeting(), action = headerAction) }
             topCard?.let { card -> item(key = "top-card") { card() } }
+            val chips = loaded?.chips.orEmpty()
+            if (chips.isNotEmpty()) item(key = "mood-filters") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = Dimens.gutter, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(chips) { chip ->
+                        GlassChip(chip.title, chip.selected) { model.refresh(chip.params) }
+                    }
+                }
+            }
             if (memories.isNotEmpty()) item(key = "on-this-day") { OnThisDayCard(memories) }
             if (offline && onPhone.isNotEmpty()) {
                 item { OfflineMixCard(onPhone, online, openOfflineMix) }
@@ -212,16 +223,6 @@ fun HomeScreen(
                 }
                 is LoadState.Ready -> {
                     val page = result.value
-                    if (page.chips.isNotEmpty()) item {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = Dimens.gutter),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(page.chips) { chip ->
-                                GlassChip(chip.title, chip.selected) { model.refresh(chip.params) }
-                            }
-                        }
-                    }
                     if (recent.size >= 4) item { QuickPicksGrid("Jump back in", recent, rows = 2) }
                     if (page.shelves.isEmpty()) item { MessageRow("No music to show here yet.") }
                     page.shelves.forEach { shelf ->
