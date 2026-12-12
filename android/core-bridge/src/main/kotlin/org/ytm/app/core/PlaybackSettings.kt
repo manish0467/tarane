@@ -59,6 +59,8 @@ data class PlaybackPreferences(
     val country: String? = null,
     /** Where the line being sung shows while the app is in the background. */
     val liveLyrics: LiveLyricsMode = LiveLyricsMode.OFF,
+    /** Save songs you play to your signed-in YouTube watch history, Recap and recommendations. */
+    val youtubeHistory: Boolean = false,
     /** Tapping the song that's playing (in a list or on Now Playing's cover) pauses or resumes it instead of starting it over. */
     val holdToLike: Boolean = false,
     val holdToLikeSeconds: Int = 2,
@@ -128,6 +130,7 @@ private val songCache = intPreferencesKey("song_cache_mb")
 private val autoplay = booleanPreferencesKey("autoplay")
 private val country = stringPreferencesKey("content_country")
 private val liveLyrics = stringPreferencesKey("live_lyrics")
+private val youtubeHistory = booleanPreferencesKey("youtube_history")
 private val holdToLike = booleanPreferencesKey("hold_to_like")
 private val holdToLikeSeconds = intPreferencesKey("hold_to_like_seconds")
 val HOLD_TO_LIKE_SECONDS = listOf(1, 2, 3, 4)
@@ -201,6 +204,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
             autoplay = prefs[autoplay] ?: true,
             country = prefs[country]?.takeIf { it.isNotBlank() },
             liveLyrics = LiveLyricsMode.entries.firstOrNull { it.name == prefs[liveLyrics] } ?: LiveLyricsMode.OFF,
+            youtubeHistory = prefs[youtubeHistory] ?: false,
             holdToLike = prefs[holdToLike] ?: false,
             holdToLikeSeconds = prefs[holdToLikeSeconds]?.takeIf { it in HOLD_TO_LIKE_SECONDS } ?: 2,
             tapToToggle = prefs[tapToToggle] ?: false,
@@ -264,6 +268,7 @@ class PlaybackSettings internal constructor(context: Context, scope: CoroutineSc
     suspend fun smartMode(mode: SmartMode) { store.edit { it[smartMode] = mode.name } }
     suspend fun autoplay(enabled: Boolean) { store.edit { it[autoplay] = enabled } }
     suspend fun liveLyrics(mode: LiveLyricsMode) { store.edit { it[liveLyrics] = mode.name } }
+    suspend fun youtubeHistory(enabled: Boolean) { store.edit { it[youtubeHistory] = enabled } }
     suspend fun holdToLike(enabled: Boolean) { store.edit { it[holdToLike] = enabled } }
     suspend fun holdToLikeSeconds(seconds: Int) { store.edit { it[holdToLikeSeconds] = seconds } }
     suspend fun tapToToggle(enabled: Boolean) { store.edit { it[tapToToggle] = enabled } }

@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use ytm_core::{model, ytm};
 
-use crate::{Card, PlaylistSort, Track, YtmClient, YtmError, convert, require_text, run};
+use crate::{
+    Card, PlaylistSort, Track, YtmClient, YtmError, convert, require_text, require_video_id, run,
+};
 
 #[derive(Debug, uniffi::Record)]
 pub struct LibrarySnapshot {
@@ -69,6 +71,21 @@ pub struct PlaylistSortToken {
     epoch: u64,
     playlist_id: String,
     actions: serde_json::Value,
+}
+
+/// An active play's watchtime handle, bound to the client and account epoch that started it.
+#[derive(uniffi::Object)]
+pub struct PlayReportHandle {
+    owner: Arc<()>,
+    epoch: u64,
+    watchtime: ytm::Watchtime,
+}
+
+#[derive(uniffi::Record)]
+pub struct PlayReport {
+    pub handle: Arc<PlayReportHandle>,
+    pub flush_at_seconds: Vec<u64>,
+    pub flush_every_seconds: u64,
 }
 
 #[uniffi::export]
@@ -358,9 +375,82 @@ impl YtmClient {
         })
         .await
     }
+
+    pub async fn report_play(
+        self: Arc<Self>,
+        video_id: String,
+    ) -> Result<Option<PlayReport>, YtmError> {
+        run(async move {
+            require_video_id(&video_id)?;
+            let _account = self.account_changes.read().await;
+            if !self.auth() {
+                return Ok(None);
+            }
+            let epoch = self.api.epoch();
+            let sts = self.report_play_sts().await;
+            let watchtime = self.finish(ytm::report_play(&self.api, &video_id, sts).await)?;
+            let flush_at_seconds = watchtime.flush_at.clone();
+            let flush_every_seconds = watchtime.flush_every;
+            Ok(Some(PlayReport {
+                handle: Arc::new(PlayReportHandle {
+                    owner: self.identity.clone(),
+                    epoch,
+                    watchtime,
+                }),
+                flush_at_seconds,
+                flush_every_seconds,
+            }))
+        })
+        .await
+    }
+
+    pub async fn report_watchtime(
+        self: Arc<Self>,
+        handle: Arc<PlayReportHandle>,
+        from_seconds: f64,
+        to_seconds: f64,
+        elapsed_seconds: f64,
+        is_final: bool,
+    ) -> Result<(), YtmError> {
+        run(async move {
+            if !from_seconds.is_finite()
+                || !to_seconds.is_finite()
+                || !elapsed_seconds.is_finite()
+                || from_seconds < 0.0
+                || to_seconds < 0.0
+                || elapsed_seconds < 0.0
+            {
+                return Err(YtmError::InvalidArgument);
+            }
+            let _account = self.account_changes.read().await;
+            if !Arc::ptr_eq(&handle.owner, &self.identity) {
+                return Err(YtmError::InvalidArgument);
+            }
+            self.require_epoch(handle.epoch)?;
+            self.finish(
+                ytm::report_watchtime(
+                    &self.api,
+                    &handle.watchtime,
+                    from_seconds,
+                    to_seconds,
+                    elapsed_seconds,
+                    is_final,
+                )
+                .await,
+            )
+        })
+        .await
+    }
 }
 
 impl YtmClient {
+    async fn report_play_sts(&self) -> Option<u32> {
+        #[cfg(test)]
+        if let Some(value) = self.api.recorded("jsc/sts", &serde_json::Value::Null) {
+            return value.as_u64().and_then(|n| u32::try_from(n).ok());
+        }
+        self.solver.signature_timestamp(&self.api.http()).await.ok()
+    }
     pub(crate) fn playlist_sorts(
         &self,
         collection: &mut model::Collection,
