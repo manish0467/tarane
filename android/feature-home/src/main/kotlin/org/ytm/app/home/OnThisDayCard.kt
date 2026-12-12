@@ -53,7 +53,7 @@ internal fun OnThisDayCard(memories: List<Memory>) {
     val songs = memory.songs
     val tracks = songs.map { it.track() }
     Column(
-        Modifier.padding(horizontal = Dimens.gutter).padding(top = 8.dp).fillMaxWidth().glassFill(Shapes.card, strong = true)
+        Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp).fillMaxWidth().glassFill(Shapes.card, strong = true)
             .padding(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

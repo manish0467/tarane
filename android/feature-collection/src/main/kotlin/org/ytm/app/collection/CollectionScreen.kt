@@ -5,6 +5,7 @@ import org.ytm.app.core.LocalDownloadedSongs
 import org.ytm.app.core.TrackSelectionBar
 import org.ytm.app.core.toggleSelection
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -615,8 +616,10 @@ private fun ReleaseHeader(
     val requestNotifications = LocalDownloadNotificationPermission.current
     val hideExplicit = LocalHideExplicit.current
     val glass = LocalGlass.current
-    Box {
+    BoxWithConstraints {
         HeaderBackdrop(details.thumbs, page)
+        val canSavePlaylist = kind == CollectionKind.PLAYLIST && details.saveId != null
+        val actionWidth = maxWidth - Dimens.gutter * 2
         Column(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = Dimens.gutter, end = Dimens.gutter, top = 56.dp, bottom = Dimens.gap),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -641,7 +644,8 @@ private fun ReleaseHeader(
                 FlowRow(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     PlayButton(details.tracks, details.tracks.visibleSongIndices(hideExplicit).firstOrNull() ?: 0, playlist,
-                        enabled = playable.isNotEmpty(), single = !hasMore && playable.size == 1)
+                        enabled = playable.isNotEmpty(), single = !hasMore && playable.size == 1,
+                        compact = canSavePlaylist && actionWidth < 350.dp)
                     GlassIconButton(Icons.Filled.Shuffle, "Shuffle", size = 48.dp, enabled = playable.isNotEmpty()) { actions.playShuffled(playable, playlist) }
                     val downloaded = LocalDownloadedSongs.current
                     val all = !hasMore && details.tracks.isNotEmpty() && details.tracks.all { it.id in downloaded }
@@ -653,7 +657,7 @@ private fun ReleaseHeader(
                             requestNotifications()
                             actions.download(details.tracks, playlist)
                         }
-                        if (kind == CollectionKind.PLAYLIST && details.saveId != null) {
+                        if (canSavePlaylist) {
                             GlassIconButton(Icons.Filled.LibraryAdd, "Save playlist to library", size = 48.dp) { save(true) }
                         }
                     }
@@ -693,7 +697,7 @@ private fun ReleaseHeader(
                     }
                 }
             }
-            if (!edit.editing && details.tracks.isEmpty() && !hasMore && kind == CollectionKind.PLAYLIST && details.saveId != null) {
+            if (!edit.editing && details.tracks.isEmpty() && !hasMore && canSavePlaylist) {
                 GlassIconButton(Icons.Filled.LibraryAdd, "Save playlist to library", Modifier.padding(top = 12.dp),
                     size = 48.dp) { save(true) }
             }
