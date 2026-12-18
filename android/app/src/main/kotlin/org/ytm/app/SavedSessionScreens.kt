@@ -10,12 +10,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -30,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.ytm.app.core.CoverMosaic
+import org.ytm.app.core.DetailTopBar
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.GlassIconButton
 import org.ytm.app.core.LocalGlass
@@ -115,11 +121,13 @@ internal fun SavedSessionScreen(music: MusicRepository, model: PlayerModel, id: 
     val back: () -> Unit = { if (selected.isEmpty()) close() else selected = emptySet() }
     BackHandler(enabled = selection.isNotEmpty(), onBack = back)
     val selectedDownloads = selection.map { tracks[it].id }.toSet().intersect(LocalDownloadedSongs.current)
+    val listState = rememberLazyListState()
+    val headerCollapsed by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 420 }
+    }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = chromePadding(if (selected.isEmpty()) 16.dp else 120.dp)) {
-            item {
-                GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = back)
-            }
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = chromePadding(if (selected.isEmpty()) 16.dp else 120.dp)) {
+            item { Spacer(Modifier.height(52.dp)) }
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gap),
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -160,6 +168,13 @@ internal fun SavedSessionScreen(music: MusicRepository, model: PlayerModel, id: 
                     swipeToLike = true, swipeToRemove = { model.removeSessionSong(session, index) })
             }
         }
+        DetailTopBar(
+            title = if (selected.isNotEmpty()) "${selected.size} selected" else session.name,
+            collapsed = selected.isNotEmpty() || headerCollapsed,
+            onBack = back,
+            backIcon = if (selected.isNotEmpty()) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
+            backDescription = if (selected.isNotEmpty()) "Clear selection" else "Back",
+        )
         TrackSelectionBar(selection.size, selectedDownloads, music, { selected = emptySet() },
             Modifier.align(Alignment.BottomCenter).padding(bottom = LocalChromePadding.current.calculateBottomPadding()),
             remove = { music.sessions.removeSongs(session, selection) },

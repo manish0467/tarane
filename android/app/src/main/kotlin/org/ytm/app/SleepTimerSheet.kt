@@ -85,7 +85,7 @@ internal fun SleepTimerSheet(
             listOf(listOf(5, 10, 15), listOf(30, 45, 60)).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { minutes ->
-                        GlassChip("$minutes min", selected = minutes == durationMinutes, modifier = Modifier.weight(1f)) { choose(minutes) }
+                        GlassChip("$minutes min", selected = minutes == durationMinutes, modifier = Modifier.weight(1f), fillWidth = true) { choose(minutes) }
                     }
                 }
             }

@@ -2,6 +2,7 @@ package org.ytm.app.collection
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -59,6 +60,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.LocalTabReselect
 import org.ytm.app.core.PillSegmentedControl
 import org.ytm.app.core.Shapes
 import org.ytm.app.core.SkeletonShelf
@@ -108,6 +110,13 @@ fun LibraryScreen(
     var selected by remember(account) { mutableStateOf<Card?>(null) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val glass = LocalGlass.current
+    val list = rememberLazyListState()
+    val tabReselect = LocalTabReselect.current
+    LaunchedEffect(tabReselect, list) {
+        tabReselect.collect { route ->
+            if (route == "library") list.animateScrollToItem(0)
+        }
+    }
     val downloads by music.downloads.rows.collectAsStateWithLifecycle(initialValue = emptyList())
     val offline = remember(downloads) {
         downloads.filter { it.status == org.ytm.app.core.DownloadStatus.DONE }.sortedByDescending { it.queuedAt }.map { it.track() }
@@ -127,7 +136,7 @@ fun LibraryScreen(
             PullToRefreshDefaults.Indicator(pull, state == LoadState.Loading, Modifier.align(Alignment.TopCenter).padding(top = top))
         },
     ) {
-    LazyColumn(contentPadding = chromePadding()) {
+    LazyColumn(state = list, contentPadding = chromePadding()) {
         item { ScreenHeading("Library", action = headerAction) }
         // Shortcuts as colour tiles, two to a row.
         item {
@@ -222,7 +231,7 @@ private fun LibraryCard(card: Card, modifier: Modifier, manage: (() -> Unit)?, o
                 if (card.subtitle.isNotBlank()) Text(card.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
             }
-            if (manage != null) IconButton(onClick = manage, modifier = Modifier.size(32.dp)) {
+            if (manage != null) IconButton(onClick = manage) {
                 Icon(Icons.Filled.Edit, contentDescription = "Manage ${card.title}", Modifier.size(18.dp), tint = glass.inkDim)
             }
         }

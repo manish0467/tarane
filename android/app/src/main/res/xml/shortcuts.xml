@@ -1,15 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Long-press the app icon: jump straight to search or the library.
+<!-- Long-press the app icon: jump straight to search, library or downloads.
      A shortcut names its app, so the debug build has its own copy (src/debug/res/xml): change both. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
-    <shortcut android:shortcutId="search" android:enabled="true" android:icon="@mipmap/tarane_icon"
+    <shortcut android:shortcutId="search" android:enabled="true" android:icon="@drawable/ic_shortcut_search"
         android:shortcutShortLabel="@string/shortcut_search">
         <intent android:action="android.intent.action.VIEW" android:targetPackage="app.tarane"
             android:targetClass="org.ytm.app.MainActivity" android:data="ytm-app://search" />
     </shortcut>
-    <shortcut android:shortcutId="library" android:enabled="true" android:icon="@mipmap/tarane_icon"
+    <shortcut android:shortcutId="library" android:enabled="true" android:icon="@drawable/ic_shortcut_library"
         android:shortcutShortLabel="@string/shortcut_library">
         <intent android:action="android.intent.action.VIEW" android:targetPackage="app.tarane"
             android:targetClass="org.ytm.app.MainActivity" android:data="ytm-app://library" />
+    </shortcut>
+    <shortcut android:shortcutId="downloads" android:enabled="true" android:icon="@drawable/ic_shortcut_downloads"
+        android:shortcutShortLabel="@string/shortcut_downloads">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.tarane"
+            android:targetClass="org.ytm.app.MainActivity" android:data="ytm-app://downloads" />
     </shortcut>
 </shortcuts>

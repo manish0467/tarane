@@ -1,5 +1,13 @@
 package org.ytm.app.collection
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.runtime.derivedStateOf
+import org.ytm.app.core.DetailTopBar
+import org.ytm.app.core.FeedbackMessage
+import org.ytm.app.core.GlassChip
+import org.ytm.app.core.LocalFeedback
+import uniffi.ytm_ffi.DuplicatePolicy
 import uniffi.ytm_ffi.PlaylistRemoval
 import org.ytm.app.core.LocalDownloadedSongs
 import org.ytm.app.core.TrackSelectionBar
@@ -273,7 +281,7 @@ private class CollectionViewModel(
                 }
                 is LoadState.Failed -> {
                     mutable.value = mutable.value.copy(preparing = false)
-                    messages.tryEmit(result.message)
+                    messages.tryEmit(FeedbackMessage(result.message))
                 }
                 LoadState.Loading -> Unit
             }
@@ -301,7 +309,7 @@ private class CollectionViewModel(
                 val result = load { music.client().moveInPlaylist(id, setId, before) }
                 if (result is LoadState.Failed) {
                     // The page no longer matches the playlist: show it as it is.
-                    messages.tryEmit(result.message)
+                    messages.tryEmit(FeedbackMessage(result.message))
                     refresh()
                 }
             }
@@ -315,7 +323,7 @@ private class CollectionViewModel(
             saving.withLock { }
             if (moved) {
                 moved = false
-                messages.tryEmit("Order saved")
+                messages.tryEmit(FeedbackMessage("Order saved"))
                 music.playlistsChanged()
             }
         }
@@ -327,7 +335,7 @@ private class CollectionViewModel(
         viewModelScope.launch {
             when (val result = load { music.client().sortPlaylist(id, choice.token) }) {
                 is LoadState.Ready -> music.playlistsChanged()
-                is LoadState.Failed -> messages.tryEmit(result.message)
+                is LoadState.Failed -> messages.tryEmit(FeedbackMessage(result.message))
                 LoadState.Loading -> Unit
             }
         }
@@ -367,7 +375,7 @@ private class CollectionViewModel(
         }
     }
 
-    val messages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages = kotlinx.coroutines.flow.MutableSharedFlow<FeedbackMessage>(extraBufferCapacity = 4)
 
     private var saveJob: Job? = null
     private val removing = mutableSetOf<String>()
@@ -380,13 +388,23 @@ private class CollectionViewModel(
                 when (val result = load { music.client().removeFromPlaylist(id, listOf(PlaylistRemoval(track.id, setId))) }) {
                     is LoadState.Ready -> {
                         music.playlistsChanged()
-                        messages.tryEmit("Removed from playlist")
+                        messages.tryEmit(FeedbackMessage("Removed “${track.title}”", "Undo") { reAddSong(track) })
                     }
-                    is LoadState.Failed -> messages.tryEmit(result.message)
+                    is LoadState.Failed -> messages.tryEmit(FeedbackMessage(result.message))
                     LoadState.Loading -> Unit
                 }
             } finally {
                 removing.remove(setId)
+            }
+        }
+    }
+
+    fun reAddSong(track: Track) {
+        viewModelScope.launch {
+            when (val result = load { music.client().addToPlaylist(id, listOf(track), DuplicatePolicy.ADD) }) {
+                is LoadState.Ready -> music.playlistsChanged()
+                is LoadState.Failed -> messages.tryEmit(FeedbackMessage(result.message))
+                LoadState.Loading -> Unit
             }
         }
     }
@@ -410,9 +428,9 @@ private class CollectionViewModel(
                             skipOwnSaveRefresh = true
                         }
                         music.playlistsChanged()
-                        messages.tryEmit(if (saved) "Saved to your library" else "Removed from your library")
+                        messages.tryEmit(FeedbackMessage(if (saved) "Saved to your library" else "Removed from your library"))
                     }
-                    is LoadState.Failed -> messages.tryEmit(result.message)
+                    is LoadState.Failed -> messages.tryEmit(FeedbackMessage(result.message))
                     LoadState.Loading -> Unit
                 }
             } finally {
@@ -435,7 +453,7 @@ private class CollectionViewModel(
                     (mutable.value.content as? LoadState.Ready)?.value?.let {
                         mutable.value = mutable.value.copy(content = LoadState.Ready(it.copy(subscribed = !wanted)))
                     }
-                    messages.tryEmit(result.message)
+                    messages.tryEmit(FeedbackMessage(result.message))
                 }
                 LoadState.Loading -> Unit
             }
@@ -489,12 +507,13 @@ fun CollectionScreen(
     val details = (state.content as? LoadState.Ready)?.value
     var find by rememberSaveable { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val feedback = LocalFeedback.current
     val playlistKey = id.takeIf { kind == CollectionKind.PLAYLIST }
     val export = if (playlistKey != null) org.ytm.app.core.rememberPlaylistExporter(music, details?.title.orEmpty()) {
         music.playlistTracks(id)
     } else null
-    LaunchedEffect(model) {
-        model.messages.collect { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() }
+    LaunchedEffect(model, feedback) {
+        model.messages.collect { feedback.show(it.text, it.actionLabel, it.onAction) }
     }
     val shareTarget = when (kind) {
         CollectionKind.ALBUM -> Target.Album(id)
@@ -632,9 +651,35 @@ fun CollectionScreen(
                 }
             }
         }
-        GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back",
-            Modifier.statusBarsPadding().padding(start = Dimens.gap, top = 4.dp),
-            onClick = { if (selected.isEmpty()) onBack() else selected = emptySet() })
+        val headerCollapsed by remember(list) {
+            derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 520 }
+        }
+        BackHandler(enabled = state.editing) { model.finishEditing() }
+        BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+        val barCollapsed = headerCollapsed || selected.isNotEmpty() || state.editing
+        val barTitle = when {
+            selected.isNotEmpty() -> "${selected.size} selected"
+            state.editing -> "Edit order"
+            else -> details?.title.orEmpty()
+        }
+        val handleBack: () -> Unit = {
+            when {
+                selected.isNotEmpty() -> selected = emptySet()
+                state.editing -> model.finishEditing()
+                else -> onBack()
+            }
+        }
+        DetailTopBar(
+            title = barTitle,
+            collapsed = barCollapsed,
+            onBack = handleBack,
+            containerColor = page,
+            backIcon = if (selected.isNotEmpty()) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
+            backDescription = if (selected.isNotEmpty()) "Clear selection" else if (state.editing) "Finish editing" else "Back",
+            trailing = if (state.editing) ({
+                GlassChip("Done", selected = true) { model.finishEditing() }
+            }) else null,
+        )
         TrackSelectionBar(selected.size, selectedDownloads, music, { selected = emptySet() },
             Modifier.align(Alignment.BottomCenter).padding(bottom = bottom - 16.dp), remove = remove)
     }

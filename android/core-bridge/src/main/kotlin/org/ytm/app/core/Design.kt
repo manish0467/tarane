@@ -4,11 +4,14 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Shader
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -72,12 +75,27 @@ val LocalGlass = staticCompositionLocalOf {
     )
 }
 
-/** Motion shared by every screen: the website's ease-out (0.16, 1, 0.3, 1) and three durations. */
+/** Motion shared by every screen: M3 Expressive physics springs plus legacy durations for fades. */
 object Motion {
     val easeOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
     const val QUICK = 200
     const val STANDARD = 350
     const val SLOW = 700
+
+    /** Spatial springs for position, size, and shape; critically damped when reduced motion is on. */
+    fun <T> fastSpatial(motion: Boolean = true): FiniteAnimationSpec<T> =
+        spring(dampingRatio = if (motion) 0.6f else 1.0f, stiffness = 800f)
+
+    fun <T> defaultSpatial(motion: Boolean = true): FiniteAnimationSpec<T> =
+        spring(dampingRatio = if (motion) 0.8f else 1.0f, stiffness = 380f)
+
+    fun <T> slowSpatial(motion: Boolean = true): FiniteAnimationSpec<T> =
+        spring(dampingRatio = if (motion) 0.8f else 1.0f, stiffness = 200f)
+
+    /** Effects springs for color and opacity: always damping 1.0 (no overshoot). */
+    fun <T> fastEffects(): FiniteAnimationSpec<T> = spring(dampingRatio = 1.0f, stiffness = 3800f)
+    fun <T> defaultEffects(): FiniteAnimationSpec<T> = spring(dampingRatio = 1.0f, stiffness = 1600f)
+    fun <T> slowEffects(): FiniteAnimationSpec<T> = spring(dampingRatio = 1.0f, stiffness = 800f)
 }
 
 /**
@@ -112,18 +130,18 @@ class SmoothCornerShape(private val radius: Dp, private val smoothing: Float = 0
     }
 }
 
-/** Scales to 0.97 while pressed, as the website's buttons do. */
+/** Scales to 0.97 while pressed, using M3 Expressive fast spatial spring physics. */
 fun Modifier.pressScale(interaction: MutableInteractionSource, pressed: Float = 0.97f): Modifier = composed {
     val down by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (down) pressed else 1f, tween(Motion.QUICK, easing = Motion.easeOut), label = "press")
+    val scale by animateFloatAsState(if (down) pressed else 1f, Motion.fastSpatial(LocalGlass.current.motion), label = "press")
     graphicsLayer { scaleX = scale; scaleY = scale }
 }
 
-/** [clickable] with the press scale and a light haptic tick. */
+/** [clickable] with press scale, M3 state-layer ripple/focus indication, and optional light haptic tick. */
 fun Modifier.pressable(enabled: Boolean = true, haptic: Boolean = false, onClick: () -> Unit): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
-    pressScale(interaction).clickable(interaction, indication = null, enabled = enabled) {
+    pressScale(interaction).clickable(interaction, indication = ripple(), enabled = enabled) {
         if (haptic) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onClick()
     }

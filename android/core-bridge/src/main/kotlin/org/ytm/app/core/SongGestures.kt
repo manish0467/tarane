@@ -1,39 +1,94 @@
 package org.ytm.app.core
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 val LocalHoldToLikeMillis = compositionLocalOf<Long?> { null }
+
+/**
+ * Horizontal drag that ignores touches starting inside [edgeMargin] of either horizontal edge,
+ * so Android's system edge-back gesture is never hijacked by swipeable rows.
+ */
+fun Modifier.edgeSafeHorizontalDrag(
+    key: Any?,
+    edgeMargin: Dp = 28.dp,
+    onDragStart: () -> Unit = {},
+    onDragEnd: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
+    onHorizontalDrag: (Float) -> Unit,
+): Modifier = pointerInput(key, edgeMargin) {
+    val edgePx = edgeMargin.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (down.position.x < edgePx || down.position.x > size.width - edgePx) {
+            return@awaitEachGesture
+        }
+        var overSlop = 0f
+        val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+            change.consume()
+            overSlop = over
+        } ?: return@awaitEachGesture
+        onDragStart()
+        onHorizontalDrag(overSlop)
+        val completed = horizontalDrag(drag.id) { change ->
+            val delta = change.positionChange().x
+            if (delta != 0f) {
+                change.consume()
+                onHorizontalDrag(delta)
+            }
+        }
+        if (completed) onDragEnd() else onDragCancel()
+    }
+}
 
 @Composable
 internal fun Modifier.songHold(
@@ -46,7 +101,36 @@ internal fun Modifier.songHold(
     val currentTap = rememberUpdatedState(tap)
     val currentSelect = rememberUpdatedState(select)
     val currentLike = rememberUpdatedState(like)
-    return semantics(mergeDescendants = true) {
+    val glass = LocalGlass.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val holdProgress = remember(songId) { Animatable(0f) }
+    val selectMarker = remember(songId) { Animatable(0f) }
+    return drawBehind {
+        val p = holdProgress.value
+        if (p > 0.001f) {
+            val fillWidth = size.width * p
+            drawRect(
+                color = glass.glow.copy(alpha = 0.14f),
+                size = Size(fillWidth, size.height),
+            )
+            val barHeight = 2.5.dp.toPx()
+            drawRect(
+                color = glass.glow.copy(alpha = 0.85f),
+                topLeft = Offset(0f, size.height - barHeight),
+                size = Size(fillWidth, barHeight),
+            )
+            val marker = selectMarker.value
+            if (marker > 0.05f && marker < 0.95f) {
+                val mx = size.width * marker
+                drawRect(
+                    color = glass.ink.copy(alpha = 0.35f),
+                    topLeft = Offset(mx - 1.dp.toPx(), size.height - barHeight * 2f),
+                    size = Size(2.dp.toPx(), barHeight * 2f),
+                )
+            }
+        }
+    }.semantics(mergeDescendants = true) {
         onClick { tap(); true }
         onLongClick(if (select == null) "Like song" else "Select song") { (select ?: like)(); true }
         if (select != null) customActions = listOf(CustomAccessibilityAction("Like song") { like(); true })
@@ -54,19 +138,46 @@ internal fun Modifier.songHold(
         awaitEachGesture {
             val down = awaitFirstDown()
             down.consume()
+            val longPressMs = viewConfiguration.longPressTimeoutMillis
+            val hasSelectDetent = currentSelect.value != null && holdMillis > longPressMs
+            val visualDelayMs = 80L.coerceAtMost(holdMillis / 4L)
+            val fillJob = scope.launch {
+                selectMarker.snapTo(if (hasSelectDetent) longPressMs.toFloat() / holdMillis.toFloat() else 0f)
+                holdProgress.snapTo(0f)
+                if (visualDelayMs > 0L) delay(visualDelayMs)
+                val remaining = (holdMillis - visualDelayMs).coerceAtLeast(1L).toInt()
+                holdProgress.animateTo(1f, tween(remaining, easing = LinearEasing))
+            }
+            val detentJob = if (hasSelectDetent) {
+                scope.launch {
+                    delay(longPressMs)
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            } else null
             var up: PointerInputChange? = null
-            val ended = withTimeoutOrNull(holdMillis) {
-                up = waitForUpOrCancellation()
-                true
+            val ended = try {
+                withTimeoutOrNull(holdMillis) {
+                    up = waitForUpOrCancellation()
+                    true
+                }
+            } finally {
+                fillJob.cancel()
+                detentJob?.cancel()
             }
             if (ended == null) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                scope.launch {
+                    holdProgress.snapTo(1f)
+                    holdProgress.animateTo(0f, Motion.defaultEffects())
+                }
                 currentLike.value()
                 waitForUpOrCancellation()?.consume()
             } else {
+                scope.launch { holdProgress.animateTo(0f, Motion.fastEffects()) }
                 val release = up ?: return@awaitEachGesture
                 release.consume()
                 val selection = currentSelect.value
-                if (selection != null && release.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) {
+                if (selection != null && release.uptimeMillis - down.uptimeMillis >= longPressMs) {
                     selection()
                 } else {
                     currentTap.value()
@@ -82,39 +193,67 @@ internal fun SongSwipeRow(like: (() -> Unit)?, remove: (() -> Unit)?, content: @
         content()
         return
     }
-    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    val startAction = rememberUpdatedState(if (ltr) like else remove)
-    val endAction = rememberUpdatedState(if (ltr) remove else like)
-    val state = rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.30f })
+    val glass = LocalGlass.current
     val scope = rememberCoroutineScope()
-    SwipeToDismissBox(
-        state = state,
-        enableDismissFromStartToEnd = startAction.value != null,
-        enableDismissFromEndToStart = endAction.value != null,
-        onDismiss = { direction ->
-            when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> startAction.value?.invoke()
-                SwipeToDismissBoxValue.EndToStart -> endAction.value?.invoke()
-                SwipeToDismissBoxValue.Settled -> Unit
+    val tick = rememberTick()
+    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val rightAction = rememberUpdatedState(if (ltr) like else remove)
+    val leftAction = rememberUpdatedState(if (ltr) remove else like)
+    val offset = remember { Animatable(0f) }
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    val threshold = widthPx * 0.30f
+    val x = offset.value
+
+    Box(Modifier.fillMaxWidth().onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }) {
+
+        if (x != 0f) {
+            val fromStart = x > 0f
+            val liking = fromStart == ltr
+            val color = if (liking) glass.glow else MaterialTheme.colorScheme.error
+            Box(
+                Modifier.matchParentSize().background(color.copy(alpha = 0.22f)).padding(horizontal = 20.dp),
+                contentAlignment = if (fromStart) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                Icon(
+                    if (liking) Icons.Filled.Favorite else Icons.Filled.RemoveCircleOutline,
+                    contentDescription = null,
+                    tint = color,
+                )
             }
-            // The row returns to its place. The playlist data removes it if the edit succeeds.
-            scope.launch { state.snapTo(SwipeToDismissBoxValue.Settled) }
-        },
-        backgroundContent = {
-            val direction = state.dismissDirection
-            if (direction != SwipeToDismissBoxValue.Settled) {
-                val fromStart = direction == SwipeToDismissBoxValue.StartToEnd
-                val liking = fromStart == ltr
-                val color = if (liking) LocalGlass.current.glow else MaterialTheme.colorScheme.error
-                Box(Modifier.fillMaxSize().background(color.copy(alpha = 0.22f)).padding(horizontal = 20.dp),
-                    contentAlignment = if (fromStart) Alignment.CenterStart else Alignment.CenterEnd) {
-                    Icon(if (liking) Icons.Filled.Favorite else Icons.Filled.RemoveCircleOutline,
-                        contentDescription = null, tint = color)
-                }
-            }
-        },
-    ) {
-        Box(if (state.dismissDirection == SwipeToDismissBoxValue.Settled) Modifier else Modifier.background(LocalGlass.current.page)) {
+        }
+
+        Box(
+            Modifier.fillMaxWidth()
+                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .then(if (x == 0f) Modifier else Modifier.background(glass.page))
+                .edgeSafeHorizontalDrag(
+                    key = Pair(rightAction.value != null, leftAction.value != null),
+                    onDragEnd = {
+                        val current = offset.value
+                        scope.launch {
+                            when {
+                                current > threshold && rightAction.value != null -> {
+                                    tick()
+                                    rightAction.value?.invoke()
+                                }
+                                current < -threshold && leftAction.value != null -> {
+                                    tick()
+                                    leftAction.value?.invoke()
+                                }
+                            }
+                            offset.animateTo(0f, Motion.defaultSpatial(glass.motion))
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch { offset.animateTo(0f, Motion.defaultSpatial(glass.motion)) }
+                    },
+                ) { delta ->
+                    val minX = if (leftAction.value != null) -widthPx * 0.6f else 0f
+                    val maxX = if (rightAction.value != null) widthPx * 0.6f else 0f
+                    val target = (offset.value + delta).coerceIn(minX, maxX)
+                    scope.launch { offset.snapTo(target) }
+                },
+        ) {
             content()
         }
     }

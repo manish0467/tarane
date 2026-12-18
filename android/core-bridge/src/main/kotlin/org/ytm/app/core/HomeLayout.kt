@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -101,4 +104,20 @@ fun HomePinItem(card: Card, close: () -> Unit) {
         layout.toggle(card)
         close()
     })
+}
+
+@Composable
+fun HomePinSheetRow(card: Card, close: () -> Unit) {
+    val layout = LocalHomeLayout.current ?: return
+    val key = pinKey(card.target) ?: return
+    val pins by layout.pins.collectAsStateWithLifecycle()
+    val pinned = pins.any { pinKey(it.target) == key }
+    ActionSheetRow(
+        icon = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+        label = if (pinned) "Unpin from Home" else "Pin to Home",
+        onClick = {
+            layout.toggle(card)
+            close()
+        },
+    )
 }

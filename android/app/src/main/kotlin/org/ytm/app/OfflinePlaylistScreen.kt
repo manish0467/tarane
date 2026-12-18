@@ -2,6 +2,7 @@ package org.ytm.app
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.activity.compose.BackHandler
+import org.ytm.app.core.DetailTopBar
 import org.ytm.app.core.LocalChromePadding
 import org.ytm.app.core.TrackSelectionBar
 import org.ytm.app.core.toggleSelection
@@ -10,10 +11,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -110,11 +115,13 @@ internal fun OfflinePlaylistScreen(music: MusicRepository, rows: List<DownloadRo
     val back: () -> Unit = { if (selected.isEmpty()) close() else selected = emptySet() }
     BackHandler(enabled = selection.isNotEmpty(), onBack = back)
     val selectedDownloads = done.mapNotNull { it.videoId.takeIf(selection::contains) }.toSet()
+    val listState = rememberLazyListState()
+    val headerCollapsed by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 420 }
+    }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = chromePadding(if (selected.isEmpty()) 16.dp else 120.dp)) {
-            item {
-                GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = back)
-            }
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = chromePadding(if (selected.isEmpty()) 16.dp else 120.dp)) {
+            item { Spacer(Modifier.height(52.dp)) }
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gap),
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -177,6 +184,13 @@ internal fun OfflinePlaylistScreen(music: MusicRepository, rows: List<DownloadRo
                 }
             }
         }
+        DetailTopBar(
+            title = if (selected.isNotEmpty()) "${selected.size} selected" else OFFLINE_PLAYLIST,
+            collapsed = selected.isNotEmpty() || headerCollapsed,
+            onBack = back,
+            backIcon = if (selected.isNotEmpty()) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
+            backDescription = if (selected.isNotEmpty()) "Clear selection" else "Back",
+        )
         TrackSelectionBar(selection.size, selectedDownloads, music, { selected = emptySet() },
             Modifier.align(Alignment.BottomCenter).padding(bottom = LocalChromePadding.current.calculateBottomPadding()),
         )

@@ -32,7 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
 import org.ytm.app.core.GlassChip
 import org.ytm.app.core.GlassIconButton
+import org.ytm.app.core.LocalFeedback
 import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.LocalTabReselect
 import org.ytm.app.core.QuickPicksGrid
 import org.ytm.app.core.SkeletonRows
 import org.ytm.app.core.SkeletonShelf
@@ -158,7 +160,18 @@ fun HomeScreen(
     val hideExplicit = LocalHideExplicit.current
     val state by model.state.collectAsStateWithLifecycle()
     val glass = LocalGlass.current
+    val feedback = LocalFeedback.current
+    val tabReselect = LocalTabReselect.current
     val list = rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(tabReselect, list) {
+        tabReselect.collect { route ->
+            if (route == "home") list.animateScrollToItem(0)
+        }
+    }
+    fun hideSection(title: String) {
+        music.homeLayout.hide(title)
+        feedback.show("Hidden “$title”", "Undo") { music.homeLayout.restore(title) }
+    }
     val loaded = (state.content as? LoadState.Ready)?.value
     val recent by model.recent.collectAsStateWithLifecycle()
     val memories by model.memories.collectAsStateWithLifecycle()
@@ -224,14 +237,14 @@ fun HomeScreen(
                 }
             }
             if (memories.isNotEmpty() && "Listening memories" !in hidden) item(key = "on-this-day") {
-                OnThisDayCard(memories) { music.homeLayout.hide("Listening memories") }
+                OnThisDayCard(memories) { hideSection("Listening memories") }
             }
             if (offline && onPhone.isNotEmpty()) {
                 item { OfflineMixCard(onPhone, online, openOfflineMix) }
                 item { QuickPicksGrid("On this phone", onPhone.take(24)) }
             }
             if ((pins.isNotEmpty() || recents.isNotEmpty()) && "Jump back in" !in hidden) item(key = "jump-back-in") {
-                HomeSectionHeader("Jump back in", { music.homeLayout.hide("Jump back in") }, openHistory)
+                HomeSectionHeader("Jump back in", { hideSection("Jump back in") }, openHistory)
                 CardShelf("Pinned", pins, onTarget, header = {})
                 QuickPicksGrid("Recent", recents, rows = 2, header = {})
             }
@@ -250,12 +263,12 @@ fun HomeScreen(
                         when (val kind = shelf.kind) {
                             is ShelfKind.Cards -> if (kind.cards.isNotEmpty()) item {
                                 CardShelf(shelf.title, kind.cards, onTarget, header = {
-                                    HomeSectionHeader(shelf.title, { music.homeLayout.hide(shelf.title) })
+                                    HomeSectionHeader(shelf.title, { hideSection(shelf.title) })
                                 })
                             }
                             is ShelfKind.Songs -> if (kind.tracks.visibleSongIndices(hideExplicit).isNotEmpty()) item {
                                 QuickPicksGrid(shelf.title, kind.tracks, header = {
-                                    HomeSectionHeader(shelf.title, { music.homeLayout.hide(shelf.title) })
+                                    HomeSectionHeader(shelf.title, { hideSection(shelf.title) })
                                 })
                             }
                         }

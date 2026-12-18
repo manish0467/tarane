@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import org.ytm.app.core.Artwork
+import org.ytm.app.core.DetailTopBar
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.GlassChip
 import org.ytm.app.core.GlassIconButton
@@ -75,8 +77,13 @@ internal fun HistoryScreen(music: MusicRepository, model: PlayerModel, openAccou
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
     val codes = remember(jams) { jams.associate { it.id to it.code } }
     val summaries = remember(jams, members, jamPlays, now, room.logId) { JamStats.summaries(jams, members, jamPlays, now, room.logId) }
-    LazyColumn(contentPadding = chromePadding()) {
-        item { GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = close) }
+    val listState = rememberLazyListState()
+    val collapsed by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 80 }
+    }
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(state = listState, contentPadding = chromePadding()) {
+        item { Spacer(Modifier.height(52.dp)) }
         item {
             ScreenHeading("History", "Played on this phone, Jams included") {
                 GlassChip("YouTube Music", selected = false, onClick = openAccountHistory)
@@ -120,6 +127,8 @@ internal fun HistoryScreen(music: MusicRepository, model: PlayerModel, openAccou
                 modifier = Modifier.padding(horizontal = Dimens.gutter, vertical = 16.dp),
             )
         }
+    }
+    DetailTopBar("History", collapsed = collapsed, onBack = close)
     }
 }
 

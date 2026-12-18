@@ -97,6 +97,12 @@ internal fun AiChatScreen(
     val room by model.jam.collectAsStateWithLifecycle()
     val account by music.accountRevision.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
+    val tabReselect = LocalTabReselect.current
+    LaunchedEffect(tabReselect, list) {
+        tabReselect.collect { route ->
+            if (route == "ai-mix" && chat.turns.isNotEmpty()) list.animateScrollToItem(0)
+        }
+    }
     val modes = buildList {
         if (prefs?.aiMix == true) add(AiChatMode.MIX)
         if (prefs?.aiSearch == true) add(AiChatMode.SEARCH)
@@ -324,7 +330,7 @@ internal fun AiChatScreen(
                         ),
                         maxLines = 3, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { if (!blocked) submit() }))
-                    IconButton(enabled = !busy, modifier = Modifier.size(44.dp), onClick = {
+                    IconButton(enabled = !busy, modifier = Modifier.size(48.dp), onClick = {
                         error = null
                         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)

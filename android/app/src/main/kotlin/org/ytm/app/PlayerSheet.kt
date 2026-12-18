@@ -1,6 +1,7 @@
 package org.ytm.app
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -78,6 +79,27 @@ internal class PlayerSheet(private val scope: CoroutineScope) {
 
     fun open() = settleTo(true, 0f)
     fun close() = settleTo(false, 0f)
+
+    /** Closes crisply after a committed Predictive Back gesture with zero trailing spring tail. */
+    fun closeFromBack(speed: Float = 2.5f) {
+        open = false
+        settling?.cancel()
+        settling = scope.launch {
+            val factor = (2.5f / speed.coerceIn(1.8f, 5.0f)).coerceIn(0.6f, 1.0f)
+            val durationMs = (progress * 150f * factor).roundToInt().coerceIn(60, 145)
+            animate(progress, 0f, animationSpec = tween(durationMs, easing = FastOutLinearInEasing)) { value, _ ->
+                progress = value.coerceIn(0f, 1f)
+            }
+            progress = 0f
+        }
+    }
+
+    /** Peels the sheet down continuously during an Android Predictive Back swipe (0..1). */
+    fun previewBack(backProgress: Float) {
+        settling?.cancel()
+        settling = null
+        progress = (1f - backProgress.coerceIn(0f, 1f) * 0.45f).coerceIn(0f, 1f)
+    }
 
     /** Moves the sheet with a finger moving [deltaY] px (down is positive). */
     fun dragBy(deltaY: Float) {

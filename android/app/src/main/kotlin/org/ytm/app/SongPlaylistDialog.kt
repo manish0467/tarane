@@ -62,9 +62,8 @@ internal fun SongPlaylistDialog(music: MusicRepository, edit: SongPlaylistEdit, 
         }
     }
 
-    val context = androidx.compose.ui.platform.LocalContext.current
-    fun savedForLater() = android.widget.Toast.makeText(context, "Saved on this phone. It syncs when you're back online.",
-        android.widget.Toast.LENGTH_SHORT).show()
+    val feedback = LocalFeedback.current
+    fun savedForLater() = feedback.show("Saved on this phone. It syncs when you're back online.")
 
     // Offline, the change is kept on the phone and sent once there's a connection.
     fun add(id: String, policy: DuplicatePolicy) = submit {

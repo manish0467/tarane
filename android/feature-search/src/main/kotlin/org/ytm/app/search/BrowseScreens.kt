@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
@@ -38,7 +39,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +57,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.ytm.app.core.CardShelf
+import org.ytm.app.core.DetailTopBar
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.GlassIconButton
 import org.ytm.app.core.GlowButton
@@ -357,9 +361,13 @@ fun BrowseScreen(music: MusicRepository, destination: BrowseDestination, onTarge
         is BrowseDestination.Category -> destination.title
         is BrowseDestination.Curated -> (CURATED + OFFICIAL).firstOrNull { it.id == destination.id }?.title.orEmpty()
     }
+    val listState = rememberLazyListState()
+    val collapsed by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 80 }
+    }
     Box(Modifier.fillMaxSize()) {
-        androidx.compose.foundation.lazy.LazyColumn(contentPadding = chromePadding()) {
-            item { Spacer(Modifier.height(48.dp)) }
+        androidx.compose.foundation.lazy.LazyColumn(state = listState, contentPadding = chromePadding()) {
+            item { Spacer(Modifier.height(52.dp)) }
             item { ScreenHeading(title) }
             when (val result = state) {
                 LoadState.Loading -> item { Column { SkeletonShelf(); SkeletonRows(5) } }
@@ -408,8 +416,7 @@ fun BrowseScreen(music: MusicRepository, destination: BrowseDestination, onTarge
                 }
             }
         }
-        GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back",
-            Modifier.statusBarsPadding().padding(start = Dimens.gap, top = 4.dp), onClick = back)
+        DetailTopBar(title, collapsed = collapsed, onBack = back)
     }
 }
 

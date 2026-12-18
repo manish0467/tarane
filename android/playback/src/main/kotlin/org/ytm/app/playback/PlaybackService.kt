@@ -97,6 +97,35 @@ class PlaybackService : MediaLibraryService() {
         return super.onUpdateNotificationAsync(session, startInForegroundRequired || roomActive)
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == NowPlayingWidget.ACTION_WIDGET_LIKE) {
+            val music = (application as YtmApplication).music
+            val videoId = engine.currentMediaItem?.videoId ?: intent.getStringExtra(NowPlayingWidget.EXTRA_VIDEO_ID)
+            if (!videoId.isNullOrBlank()) {
+                scope.launch {
+                    val wasLiked = music.edits.pendingLike(videoId) ?: withContext(Dispatchers.IO) {
+                        runCatching { music.client().songRating(videoId) == uniffi.ytm_ffi.SongRating.LIKE }.getOrDefault(false)
+                    }
+                    val wanted = !wasLiked
+                    NowPlayingWidget.show(this@PlaybackService, engine, likedOverride = wanted)
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val sent = music.edits.sendOrKeep(
+                                org.ytm.app.core.PendingEdit(
+                                    kind = if (wanted) org.ytm.app.core.EditKind.LIKE else org.ytm.app.core.EditKind.UNLIKE,
+                                    videoId = videoId,
+                                ),
+                            ) { music.client().like(videoId, wanted) }
+                            if (sent) music.playlistsChanged()
+                        }
+                    }
+                }
+            }
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (!roomActive) super.onTaskRemoved(rootIntent)
     }

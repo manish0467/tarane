@@ -65,6 +65,8 @@ internal object PlayerMotion {
 
     fun sheetSpring() = spring<Float>(SHEET_DAMPING, SHEET_STIFFNESS)
     fun panelSpring() = spring<Float>(PANEL_DAMPING, PANEL_STIFFNESS)
+    /** Crisp, critically-damped spring for committed Predictive Back dismissals (~130–170 ms). */
+    fun fastDismissSpring() = spring<Float>(dampingRatio = 1.0f, stiffness = 950f)
 }
 
 /** Where [value] sits between [from] and [to], clamped to 0..1. */

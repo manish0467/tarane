@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -177,7 +178,7 @@ fun GlassButton(text: String, icon: ImageVector? = null, modifier: Modifier = Mo
     }
 }
 
-/** A round glass button for an icon-only action. */
+/** A round glass button for an icon-only action with a guaranteed 48×48dp touch target. */
 @Composable
 fun GlassIconButton(
     icon: ImageVector,
@@ -191,36 +192,57 @@ fun GlassIconButton(
     val glass = LocalGlass.current
     Box(
         modifier
-            .size(size)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clip(CircleShape)
-            .background(glass.fillStrong)
-            .border(1.dp, glass.hairline, CircleShape)
             .pressable(enabled, onClick = onClick)
             .semantics { role = Role.Button; contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, Modifier.size(size * 0.48f), tint = tint ?: if (enabled) glass.ink else glass.inkFaint)
+        Box(
+            Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(glass.fillStrong)
+                .border(1.dp, glass.hairline, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, Modifier.size(size * 0.48f), tint = tint ?: if (enabled) glass.ink else glass.inkFaint)
+        }
     }
 }
 
-/** A filter or mood: glass when off, solid ink with page-coloured text when on. */
+/** A filter or mood: glass when off, solid ink with page-coloured text when on (48dp touch height). */
 @Composable
-fun GlassChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun GlassChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    fillWidth: Boolean = false,
+    onClick: () -> Unit,
+) {
     val glass = LocalGlass.current
-    val fill by animateColorAsState(if (selected) glass.ink else glass.fill, tween(Motion.QUICK), label = "chip")
-    val ink by animateColorAsState(if (selected) glass.page else glass.ink, tween(Motion.QUICK), label = "chipText")
+    val fill by animateColorAsState(if (selected) glass.ink else glass.fill, Motion.fastEffects(), label = "chip")
+    val ink by animateColorAsState(if (selected) glass.page else glass.ink, Motion.fastEffects(), label = "chipText")
     Box(
         modifier
-            .height(36.dp)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clip(CircleShape)
-            .background(fill)
-            .border(1.dp, if (selected) Color.Transparent else glass.hairlineStrong, CircleShape)
             .pressable(onClick = onClick)
-            .semantics { role = Role.Tab; this.selected = selected }
-            .padding(horizontal = 16.dp),
+            .semantics { role = Role.Tab; this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+        Box(
+            Modifier
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                .height(36.dp)
+                .clip(CircleShape)
+                .background(fill)
+                .border(1.dp, if (selected) Color.Transparent else glass.hairlineStrong, CircleShape)
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+        }
     }
 }
 
@@ -240,11 +262,11 @@ fun PillSegmentedControl(options: List<String>, selected: Int, modifier: Modifie
             .padding(3.dp),
     ) {
         val segment = maxWidth / options.size
-        val x by animateDpAsState(segment * selected, tween(Motion.STANDARD, easing = Motion.easeOut), label = "segment")
+        val x by animateDpAsState(segment * selected, Motion.defaultSpatial(glass.motion), label = "segment")
         Box(Modifier.offset(x = x).width(segment).fillMaxHeight().clip(CircleShape).background(glass.ink))
         Row(Modifier.fillMaxWidth().fillMaxHeight()) {
             options.forEachIndexed { index, label ->
-                val ink by animateColorAsState(if (index == selected) glass.page else glass.inkDim, tween(Motion.QUICK), label = "segText")
+                val ink by animateColorAsState(if (index == selected) glass.page else glass.inkDim, Motion.fastEffects(), label = "segText")
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
                         .pressable { onSelect(index) }
@@ -279,12 +301,12 @@ fun ThinSlider(
     val seek by rememberUpdatedState(onSeek)
     val seekEnd by rememberUpdatedState(onSeekEnd)
     var dragging by remember { mutableStateOf<Float?>(null) }
-    val thickness by animateDpAsState(if (dragging != null) 10.dp else 5.dp, tween(Motion.QUICK, easing = Motion.easeOut), label = "thin")
+    val thickness by animateDpAsState(if (dragging != null) 10.dp else 5.dp, Motion.fastSpatial(glass.motion), label = "thin")
     val shown = (dragging ?: fraction).coerceIn(0f, 1f)
     Box(
         modifier
             .fillMaxWidth()
-            .height(28.dp)
+            .height(48.dp)
             // TalkBack reads it as a slider and can set it, as it would a Material one.
             .semantics {
                 contentDescription = "Seek"

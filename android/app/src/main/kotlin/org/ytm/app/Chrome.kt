@@ -1,24 +1,22 @@
 package org.ytm.app
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,10 +29,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeProgressive
@@ -46,6 +48,7 @@ import org.ytm.app.core.LocalHazeState
 import org.ytm.app.core.Motion
 import org.ytm.app.core.glassSurface
 import org.ytm.app.core.pressable
+import kotlin.math.roundToInt
 
 internal class TabItem(val route: String, val title: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
@@ -56,24 +59,52 @@ internal class TabItem(val route: String, val title: String, val icon: ImageVect
 @Composable
 internal fun FloatingTabBar(tabs: List<TabItem>, selected: String, modifier: Modifier = Modifier, open: (TabItem) -> Unit) {
     val glass = LocalGlass.current
+    val count = tabs.size.coerceAtLeast(1)
     val index = tabs.indexOfFirst { it.route == selected }.coerceAtLeast(0)
-    BoxWithConstraints(modifier.fillMaxWidth().height(64.dp).glassSurface(CircleShape, strong = true).padding(6.dp)) {
-        val width: Dp = maxWidth / tabs.size
-        val x by animateDpAsState(width * index, tween(Motion.STANDARD, easing = Motion.easeOut), label = "tab")
-        Box(Modifier.offset(x = x).width(width).fillMaxHeight().clip(CircleShape).background(glass.ink))
-        Row(Modifier.fillMaxWidth().fillMaxHeight()) {
+    val fractionState = animateFloatAsState(
+        targetValue = index.toFloat() / count,
+        animationSpec = Motion.defaultSpatial(glass.motion),
+        label = "tab",
+    )
+    Box(modifier.fillMaxWidth().glassSurface(CircleShape, strong = true).padding(6.dp)) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .layout { measurable, constraints ->
+                    val itemWidth = constraints.maxWidth / count
+                    val placeable = measurable.measure(Constraints.fixed(itemWidth, constraints.maxHeight))
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        val xOffset = (constraints.maxWidth * fractionState.value).roundToInt()
+                        placeable.placeRelative(xOffset, 0)
+                    }
+                }
+                .clip(CircleShape)
+                .background(glass.ink),
+        )
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             tabs.forEachIndexed { i, tab ->
                 val on = i == index
-                val ink by animateColorAsState(if (on) glass.page else glass.inkDim, tween(Motion.QUICK), label = "tabInk")
+                val ink by animateColorAsState(if (on) glass.page else glass.inkDim, Motion.fastEffects(), label = "tabInk")
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
                         .pressable(haptic = true) { open(tab) }
-                        .semantics { role = Role.Tab; this.selected = on },
+                        .semantics { role = Role.Tab; this.selected = on }
+                        .padding(horizontal = 2.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(if (on) tab.selectedIcon else tab.icon, null, Modifier.size(22.dp), tint = ink)
-                    Text(tab.title, style = MaterialTheme.typography.labelSmall, color = ink)
+                    Text(
+                        tab.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ink,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }

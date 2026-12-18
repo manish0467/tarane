@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import org.ytm.app.core.Corners
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.Crossfade
@@ -69,7 +70,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.Orientation
@@ -107,6 +111,7 @@ import uniffi.ytm_ffi.Target
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -114,6 +119,10 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import org.ytm.app.core.ActionSheetRow
+import org.ytm.app.core.ActionSheetTile
 import org.ytm.app.core.EqualizerBars
 import org.ytm.app.core.GlassButton
 import org.ytm.app.core.GlassIconButton
@@ -121,6 +130,7 @@ import org.ytm.app.core.LocalNowPlayingColors
 import org.ytm.app.core.ThinSlider
 import org.ytm.app.core.Motion
 import org.ytm.app.core.Shapes
+import org.ytm.app.core.SmoothCornerShape
 import org.ytm.app.core.glassSurface
 import org.ytm.app.core.glassFill
 import org.ytm.app.core.pressable
@@ -399,7 +409,18 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
     val coverScale = animateFloatAsState(if (state.playing) 1f else PlayerMotion.PAUSED_SCALE, PlayerMotion.pauseSpring, label = "cover")
     // The cover shrinking into the lyrics or queue header (1) and growing back (0).
     val panel = remember { Animatable(if (mode == PlayerMode.COVER) 0f else 1f) }
-    LaunchedEffect(mode) { panel.animateTo(if (mode == PlayerMode.COVER) 0f else 1f, PlayerMotion.panelSpring()) }
+    var fastPanelReturn by remember { mutableStateOf(false) }
+    LaunchedEffect(mode) {
+        val fast = mode == PlayerMode.COVER && fastPanelReturn
+        if (fast) fastPanelReturn = false
+        val target = if (mode == PlayerMode.COVER) 0f else 1f
+        if (fast) {
+            val durationMs = (panel.value * 140f).toInt().coerceIn(55, 140)
+            panel.animateTo(target, tween(durationMs, easing = FastOutLinearInEasing))
+        } else {
+            panel.animateTo(target, PlayerMotion.panelSpring())
+        }
+    }
     // Lyrics or the queue, kept while the cover grows back over them.
     var lastPanel by remember { mutableStateOf(if (mode == PlayerMode.COVER) PlayerMode.LYRICS else mode) }
     LaunchedEffect(mode) { if (mode != PlayerMode.COVER) lastPanel = mode }
@@ -485,51 +506,108 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                     SleepChip(sleepTimerLabel(until, sleepSongs, sleepFade < 1f)) { sleepPicker = true }
                 }
             }
-            Box {
-                GlassIconButton(Icons.Filled.MoreHoriz, "Playback options", size = 40.dp) { options = true }
-                DropdownMenu(options, onDismissRequest = { options = false }) {
-                    DropdownMenuItem(text = { Text("Jam") }, leadingIcon = { Icon(Icons.Filled.Groups, null) },
-                        onClick = { options = false; model.showJam() })
-                    DropdownMenuItem(text = { Text("Speed and pitch") }, leadingIcon = { Icon(Icons.Filled.Speed, null) },
-                        onClick = { options = false; controls = AudioControls.SPEED })
-                    DropdownMenuItem(text = { Text("Equalizer") }, leadingIcon = { Icon(Icons.Filled.Equalizer, null) },
-                        onClick = { options = false; controls = AudioControls.EQUALIZER })
-                    val karaoke by org.ytm.app.playback.Karaoke.level.collectAsStateWithLifecycle()
-                    DropdownMenuItem(text = { Text(if (karaoke > 0f) "Karaoke · ${(karaoke * 100).toInt()}%" else "Karaoke") },
-                        leadingIcon = { Icon(Icons.Filled.Mic, null) },
-                        onClick = { options = false; controls = AudioControls.KARAOKE })
-                    HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Start radio") }, leadingIcon = { Icon(Icons.Filled.Radio, null) },
-                        onClick = { options = false; model.radio(song.toTrack()) })
-                    DropdownMenuItem(text = { Text("Snooze…") }, leadingIcon = { Icon(Icons.Filled.Snooze, null) },
-                        onClick = { options = false; snoozing = true })
-                    DropdownMenuItem(text = { Text("Full-screen lyrics") }, leadingIcon = { Icon(Icons.Filled.Lyrics, null) },
-                        onClick = { options = false; fullLyrics = true })
-                    // A story card from the line being sung, once the song's lyrics are in.
-                    val cardLyrics = (model.lyrics.value?.takeIf { it.first == id }?.second as? org.ytm.app.core.LoadState.Ready)?.value
-                    if (cardLyrics != null) DropdownMenuItem(text = { Text("Lyric card") }, leadingIcon = { Icon(Icons.Filled.Movie, null) },
-                        onClick = {
+            GlassIconButton(Icons.Filled.MoreHoriz, "Playback options", size = 40.dp) { options = true }
+        }
+        if (options) {
+            val karaoke by org.ytm.app.playback.Karaoke.level.collectAsStateWithLifecycle()
+            val cardLyrics = (model.lyrics.value?.takeIf { it.first == id }?.second as? org.ytm.app.core.LoadState.Ready)?.value
+            ModalBottomSheet(
+                onDismissRequest = { options = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
+                containerColor = glass.page,
+                contentColor = glass.ink,
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(start = Dimens.gutter, end = Dimens.gutter, bottom = Dimens.gap),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Cover(song, Modifier.size(56.dp), Shapes.art)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                song.mediaMetadata.title?.toString().orEmpty(),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = glass.ink,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                song.mediaMetadata.artist?.toString().orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = glass.inkDim,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ActionSheetTile(Icons.Filled.Groups, "Jam", Modifier.weight(1f), highlighted = jam.code != null) {
+                            options = false
+                            model.showJam()
+                        }
+                        ActionSheetTile(Icons.Filled.Equalizer, "EQ", Modifier.weight(1f)) {
+                            options = false
+                            controls = AudioControls.EQUALIZER
+                        }
+                        ActionSheetTile(
+                            Icons.Filled.Bedtime,
+                            if (sleepUntil != null) "Timer · on" else "Timer",
+                            Modifier.weight(1f),
+                            highlighted = sleepUntil != null,
+                        ) {
+                            options = false
+                            sleepPicker = true
+                        }
+                        ActionSheetTile(Icons.Filled.Share, "Share", Modifier.weight(1f)) {
+                            options = false
+                            share(context, song.mediaMetadata.title?.toString().orEmpty(), Links.song(id))
+                        }
+                    }
+                    HorizontalDivider(color = glass.hairline, modifier = Modifier.padding(bottom = 4.dp))
+                    ActionSheetRow(Icons.Filled.Speed, "Speed and pitch", { options = false; controls = AudioControls.SPEED })
+                    ActionSheetRow(
+                        Icons.Filled.Mic,
+                        if (karaoke > 0f) "Karaoke · ${(karaoke * 100).toInt()}%" else "Karaoke",
+                        { options = false; controls = AudioControls.KARAOKE },
+                    )
+                    ActionSheetRow(Icons.Filled.Radio, "Start radio", { options = false; model.radio(song.toTrack()) })
+                    ActionSheetRow(Icons.Filled.Snooze, "Snooze…", { options = false; snoozing = true })
+                    ActionSheetRow(Icons.Filled.Lyrics, "Full-screen lyrics", { options = false; fullLyrics = true })
+                    if (cardLyrics != null) {
+                        ActionSheetRow(Icons.Filled.Movie, "Lyric card", {
                             options = false
                             val timed = cardLyrics.lines.sortedBy { it.startMs }
                             cardLine = timed.indexOfLast { it.startMs.toLong() <= position }.coerceAtLeast(0)
                         })
-                    DropdownMenuItem(text = { Text(if (sleepUntil != null) "Sleep timer · on" else "Sleep timer") },
-                        leadingIcon = { Icon(Icons.Filled.Bedtime, null) },
-                        onClick = { options = false; sleepPicker = true })
-                    DropdownMenuItem(text = { Text(if (nerd) "Hide stats for nerds" else "Stats for nerds") },
-                        leadingIcon = { Icon(Icons.Filled.Info, null) }, onClick = { options = false; nerd = !nerd })
-                    DropdownMenuItem(text = { Text("Share song") }, leadingIcon = { Icon(Icons.Filled.Share, null) },
-                        onClick = { options = false; share(context, song.mediaMetadata.title?.toString().orEmpty(), Links.song(id)) })
-                    val extras = song.mediaMetadata.extras
-                    val ids = extras?.getStringArray("artistIds").orEmpty()
-                    extras?.getStringArray("artistNames").orEmpty().forEachIndexed { i, name ->
-                        val artist = ids.getOrNull(i)?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
-                        DropdownMenuItem(text = { Text("Go to $name") }, leadingIcon = { Icon(Icons.Filled.Person, null) },
-                            onClick = { options = false; close(); openTargetMenu(Target.Artist(artist)) })
+                    }
+                    ActionSheetRow(
+                        Icons.Filled.Info,
+                        if (nerd) "Hide stats for nerds" else "Stats for nerds",
+                        { options = false; nerd = !nerd },
+                    )
+                    val sheetExtras = song.mediaMetadata.extras
+                    val artistIds = sheetExtras?.getStringArray("artistIds").orEmpty()
+                    sheetExtras?.getStringArray("artistNames").orEmpty().forEachIndexed { i, name ->
+                        val artist = artistIds.getOrNull(i)?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
+                        ActionSheetRow(Icons.Filled.Person, "Go to $name", {
+                            options = false
+                            close()
+                            openTargetMenu(Target.Artist(artist))
+                        })
                     }
                     openAlbum?.let { open ->
-                        DropdownMenuItem(text = { Text("Go to album") }, leadingIcon = { Icon(Icons.Filled.Album, null) },
-                            onClick = { options = false; open() })
+                        ActionSheetRow(Icons.Filled.Album, "Go to album", { options = false; open() })
                     }
                 }
             }
@@ -648,9 +726,19 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                 }
             }
         }
-        BackHandler(enabled = mode != PlayerMode.COVER) { mode = PlayerMode.COVER }
+        PredictiveBackHandler(enabled = mode != PlayerMode.COVER && !controlsHidden && !fullLyrics) { backEvents ->
+            try {
+                backEvents.collect { event ->
+                    panel.snapTo((1f - event.progress.coerceIn(0f, 1f) * 0.55f).coerceIn(0f, 1f))
+                }
+                fastPanelReturn = true
+                mode = PlayerMode.COVER
+            } catch (_: CancellationException) {
+                withContext(NonCancellable) { panel.animateTo(1f, PlayerMotion.panelSpring()) }
+            }
+        }
         // Back first brings hidden controls back, then leaves the lyrics.
-        BackHandler(enabled = controlsHidden) { controlsHidden = false }
+        BackHandler(enabled = controlsHidden && !fullLyrics) { controlsHidden = false }
         if (nerd) NerdStats(id) { nerd = false }
         if (snoozing) org.ytm.app.core.SnoozeDialog(song.toTrack()) { snoozing = false }
         if (savingSession) SaveSessionDialog(model, song.toTrack()) { savingSession = false }
@@ -698,9 +786,15 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             ModeButton(Icons.Filled.Shuffle, if (state.shuffled) "Shuffle on" else "Shuffle off", state.shuffled) { model.shuffle() }
             PlayerButton(Icons.Filled.SkipPrevious, "Previous", size = 40.dp, tint = glass.ink) { tick(); model.previous() }
+            val playCorner by animateDpAsState(
+                targetValue = if (state.playing) 22.dp else 39.dp,
+                animationSpec = Motion.fastSpatial(glass.motion),
+                label = "playShape",
+            )
+            val playShape = SmoothCornerShape(playCorner)
             Box(
-                Modifier.size(78.dp).shadow(24.dp, CircleShape, ambientColor = glass.glow, spotColor = glass.glow)
-                    .clip(CircleShape).background(Color.White)
+                Modifier.size(78.dp).shadow(24.dp, playShape, ambientColor = glass.glow, spotColor = glass.glow)
+                    .clip(playShape).background(Color.White)
                     .pressable(haptic = true) { model.toggle() }
                     .semantics { contentDescription = if (state.playing) "Pause" else if (state.failed) "Retry" else "Play" },
                 contentAlignment = Alignment.Center,
@@ -746,9 +840,26 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
         setSongs = model::sleepAfterSongs, extend = { model.sleepLonger(10) },
     )
     // The lyrics alone, over the cover's mesh, for reading along.
-    AnimatedVisibility(fullLyrics, enter = fadeIn(tween(Motion.STANDARD)), exit = fadeOut(tween(Motion.QUICK))) {
-        BackHandler { fullLyrics = false }
-        Box(Modifier.fillMaxSize()) {
+    AnimatedVisibility(fullLyrics, enter = fadeIn(tween(Motion.STANDARD)), exit = fadeOut(tween(110))) {
+        val fullLyricsBack = remember { Animatable(0f) }
+        PredictiveBackHandler { backEvents ->
+            try {
+                backEvents.collect { event -> fullLyricsBack.snapTo(event.progress.coerceIn(0f, 1f)) }
+                fullLyrics = false
+            } catch (_: CancellationException) {
+                withContext(NonCancellable) { fullLyricsBack.animateTo(0f, Motion.defaultSpatial(glass.motion)) }
+            }
+        }
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                val p = fullLyricsBack.value
+                val s = 1f - p * 0.06f
+                scaleX = s
+                scaleY = s
+                translationY = p * 28.dp.toPx()
+                alpha = 1f - p * 0.35f
+            },
+        ) {
             MeshBackdrop(LocalNowPlayingColors.current, song.mediaId)
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
             Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = Dimens.gutter)) {
@@ -800,11 +911,19 @@ internal enum class PlayerMode { COVER, LYRICS, QUEUE }
 @Composable
 private fun SleepChip(label: String, open: () -> Unit) {
     val glass = LocalGlass.current
-    Row(Modifier.padding(top = 4.dp).clip(CircleShape).background(glass.fillStrong).clickable(onClick = open)
-        .padding(horizontal = 10.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.Bedtime, null, Modifier.size(12.dp), tint = glass.glow)
-        Spacer(Modifier.width(4.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = glass.ink)
+    Box(
+        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(CircleShape).pressable(onClick = open),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.heightIn(min = 28.dp).clip(CircleShape).background(glass.fillStrong)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Bedtime, null, Modifier.size(14.dp), tint = glass.glow)
+            Spacer(Modifier.width(4.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, color = glass.ink)
+        }
     }
 }
 
@@ -813,10 +932,15 @@ private fun SleepChip(label: String, open: () -> Unit) {
 private fun SkipButton(label: String, description: String, onClick: () -> Unit) {
     val glass = LocalGlass.current
     Box(
-        Modifier.height(24.dp).clip(CircleShape).background(glass.fillStrong)
-            .pressable(onClick = onClick).semantics { contentDescription = description }.padding(horizontal = 10.dp),
+        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(CircleShape).pressable(onClick = onClick)
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
-    ) { Text(label, style = MaterialTheme.typography.labelMedium, color = glass.ink) }
+    ) {
+        Box(
+            Modifier.height(24.dp).clip(CircleShape).background(glass.fillStrong).padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(label, style = MaterialTheme.typography.labelMedium, color = glass.ink) }
+    }
 }
 
 /** How the song is actually playing: format, quality, network and whether it's a local file. */

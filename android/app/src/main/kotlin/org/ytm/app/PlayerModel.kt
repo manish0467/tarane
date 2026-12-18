@@ -535,6 +535,14 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         }
     }
 
+    /** Restores previously removed queue items back to their original indices (used by Undo snackbars). */
+    fun restoreQueueItems(entries: List<Pair<Int, MediaItem>>) = command { player ->
+        if (jam.value.guest) return@command
+        entries.sortedBy { it.first }.forEach { (index, item) ->
+            player.addMediaItem(index.coerceIn(0, player.mediaItemCount), item)
+        }
+    }
+
     /** Snoozes a song or artist; when that's what's playing, it moves on to the next song. */
     override fun snooze(snooze: org.ytm.app.core.Snooze) {
         command { p ->

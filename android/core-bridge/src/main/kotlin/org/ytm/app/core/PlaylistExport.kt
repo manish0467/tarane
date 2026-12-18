@@ -1,7 +1,6 @@
 package org.ytm.app.core
 
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.DropdownMenuItem
@@ -25,6 +24,7 @@ enum class PlaylistExport(val extension: String) { CSV("csv"), JSON("json") }
 @Composable
 fun rememberPlaylistExporter(music: MusicRepository, title: String, tracks: suspend () -> List<Track>): (PlaylistExport) -> Unit {
     val context = LocalContext.current
+    val feedback = LocalFeedback.current
     val scope = rememberCoroutineScope()
     var revision by rememberSaveable { mutableLongStateOf(-1L) }
     fun write(uri: Uri?, format: PlaylistExport) {
@@ -41,7 +41,7 @@ fun rememberPlaylistExporter(music: MusicRepository, title: String, tracks: susp
                 }
             }
             val message = (result as? LoadState.Failed)?.message ?: "Playlist exported"
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            feedback.show(message)
         }
     }
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { write(it, PlaylistExport.CSV) }

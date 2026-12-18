@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -34,8 +33,12 @@ import org.ytm.app.core.ArtColors
 import org.ytm.app.core.Glass
 import org.ytm.app.core.LocalGlass
 import org.ytm.app.core.LocalNowPlayingColors
+import org.ytm.app.core.Motion
 import org.ytm.app.core.ThemeMode
 import org.ytm.app.core.vivid
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 // The ytm-rs website's warm palette (site/styles.css).
 private val Page = Color(0xFF0B0707)
@@ -111,44 +114,113 @@ private fun glass(dark: Boolean, glow: Color, blur: Boolean, motion: Boolean) = 
     ink = InkLight, inkDim = InkDimLight, inkFaint = InkFaintLight, glow = glow, blur = blur, motion = motion,
 )
 
-private fun darkScheme(accent: Color) = darkColorScheme(
-    primary = accent,
-    onPrimary = onAccent(accent),
-    // Containers are glass now, not a wash of the accent over black (that read as mud).
-    primaryContainer = GlassTone.copy(alpha = 0.10f).compositeOver(Page),
-    onPrimaryContainer = Ink,
-    secondary = accent,
-    onSecondary = onAccent(accent),
-    secondaryContainer = Color.White,
-    onSecondaryContainer = Color(0xFF120A0A),
-    tertiary = accent,
-    background = Page,
-    onBackground = Ink,
-    surface = Page,
-    onSurface = Ink,
-    surfaceVariant = GlassTone.copy(alpha = 0.08f).compositeOver(Page),
-    onSurfaceVariant = InkDim,
-    surfaceContainerLowest = Page,
-    surfaceContainerLow = Raised,
-    surfaceContainer = GlassTone.copy(alpha = 0.05f).compositeOver(Raised),
-    surfaceContainerHigh = GlassTone.copy(alpha = 0.08f).compositeOver(Raised),
-    surfaceContainerHighest = GlassTone.copy(alpha = 0.12f).compositeOver(Raised),
-    outline = InkFaint,
-    outlineVariant = LineTone.copy(alpha = 0.12f).compositeOver(Page),
-)
+/** Pure Kotlin RGB (0..1) to HSV (h in 0..360, s in 0..1, v in 0..1) so theme math works in JVM unit tests. */
+private fun rgbToHsv(color: Color): Triple<Float, Float, Float> {
+    val r = color.red
+    val g = color.green
+    val b = color.blue
+    val hi = max(r, max(g, b))
+    val lo = min(r, min(g, b))
+    val delta = hi - lo
+    val h = when {
+        delta <= 1e-5f -> 0f
+        hi == r -> ((g - b) / delta).mod(6f) * 60f
+        hi == g -> ((b - r) / delta + 2f) * 60f
+        else -> ((r - g) / delta + 4f) * 60f
+    }
+    val s = if (hi <= 1e-5f) 0f else delta / hi
+    return Triple(h, s, hi)
+}
 
-private fun lightScheme(dark: Color): ColorScheme {
+private fun hsvToColor(h: Float, s: Float, v: Float): Color {
+    val hue = ((h % 360f) + 360f) % 360f
+    val sat = s.coerceIn(0f, 1f)
+    val valComp = v.coerceIn(0f, 1f)
+    val c = valComp * sat
+    val x = c * (1f - abs((hue / 60f) % 2f - 1f))
+    val m = valComp - c
+    val (r, g, b) = when {
+        hue < 60f -> Triple(c, x, 0f)
+        hue < 120f -> Triple(x, c, 0f)
+        hue < 180f -> Triple(0f, c, x)
+        hue < 240f -> Triple(0f, x, c)
+        hue < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    return Color(r + m, g + m, b + m, 1f)
+}
+
+/** A muted tonal companion for M3's secondary role (same hue, reduced chroma). */
+internal fun deriveSecondary(accent: Color, dark: Boolean): Color {
+    val (h, s, v) = rgbToHsv(accent)
+    val raw = if (s < 0.05f) {
+        hsvToColor(20f, 0.08f, if (dark) (v * 0.86f).coerceIn(0.62f, 0.82f) else (v * 0.84f).coerceIn(0.28f, 0.44f))
+    } else {
+        hsvToColor(h, (s * 0.48f).coerceIn(0.16f, 0.50f), if (dark) v.coerceAtLeast(0.78f) else (v * 0.88f).coerceIn(0.30f, 0.55f))
+    }
+    return if (dark) raw else Color(ArtAccent.forLight(raw.toArgb()))
+}
+
+/** A warm/cool harmonic companion for M3's tertiary role (hue shifted +38°). */
+internal fun deriveTertiary(accent: Color, dark: Boolean): Color {
+    val (h, s, v) = rgbToHsv(accent)
+    val raw = if (s < 0.05f) {
+        hsvToColor(32f, 0.22f, if (dark) v.coerceAtLeast(0.78f) else 0.42f)
+    } else {
+        hsvToColor((h + 38f) % 360f, (s * 0.75f).coerceIn(0.25f, 0.80f), if (dark) v.coerceAtLeast(0.80f) else (v * 0.90f).coerceIn(0.32f, 0.58f))
+    }
+    return if (dark) raw else Color(ArtAccent.forLight(raw.toArgb()))
+}
+
+internal fun darkScheme(accent: Color): ColorScheme {
+    val secondary = deriveSecondary(accent, dark = true)
+    val tertiary = deriveTertiary(accent, dark = true)
+    return darkColorScheme(
+        primary = accent,
+        onPrimary = onAccent(accent),
+        primaryContainer = accent.copy(alpha = 0.22f).compositeOver(Raised),
+        onPrimaryContainer = Ink,
+        secondary = secondary,
+        onSecondary = onAccent(secondary),
+        secondaryContainer = secondary.copy(alpha = 0.22f).compositeOver(Raised),
+        onSecondaryContainer = Ink,
+        tertiary = tertiary,
+        onTertiary = onAccent(tertiary),
+        tertiaryContainer = tertiary.copy(alpha = 0.22f).compositeOver(Raised),
+        onTertiaryContainer = Ink,
+        background = Page,
+        onBackground = Ink,
+        surface = Page,
+        onSurface = Ink,
+        surfaceVariant = GlassTone.copy(alpha = 0.08f).compositeOver(Page),
+        onSurfaceVariant = InkDim,
+        surfaceContainerLowest = Page,
+        surfaceContainerLow = Raised,
+        surfaceContainer = GlassTone.copy(alpha = 0.05f).compositeOver(Raised),
+        surfaceContainerHigh = GlassTone.copy(alpha = 0.08f).compositeOver(Raised),
+        surfaceContainerHighest = GlassTone.copy(alpha = 0.12f).compositeOver(Raised),
+        outline = InkFaint,
+        outlineVariant = LineTone.copy(alpha = 0.12f).compositeOver(Page),
+    )
+}
+
+internal fun lightScheme(dark: Color): ColorScheme {
     val accent = Color(ArtAccent.forLight(dark.toArgb()))
+    val secondary = deriveSecondary(dark, dark = false)
+    val tertiary = deriveTertiary(dark, dark = false)
     return lightColorScheme(
         primary = accent,
         onPrimary = onAccent(accent),
-        primaryContainer = Color.Black.copy(alpha = 0.06f).compositeOver(PageLight),
+        primaryContainer = accent.copy(alpha = 0.14f).compositeOver(PageLight),
         onPrimaryContainer = InkLight,
-        secondary = accent,
-        onSecondary = onAccent(accent),
-        secondaryContainer = InkLight,
-        onSecondaryContainer = Color.White,
-        tertiary = accent,
+        secondary = secondary,
+        onSecondary = onAccent(secondary),
+        secondaryContainer = secondary.copy(alpha = 0.14f).compositeOver(PageLight),
+        onSecondaryContainer = InkLight,
+        tertiary = tertiary,
+        onTertiary = onAccent(tertiary),
+        tertiaryContainer = tertiary.copy(alpha = 0.14f).compositeOver(PageLight),
+        onTertiaryContainer = InkLight,
         background = PageLight,
         onBackground = InkLight,
         surface = PageLight,
@@ -165,16 +237,20 @@ private fun lightScheme(dark: Color): ColorScheme {
     )
 }
 
-/** Animates the colours that follow the accent, so a new song's colour fades in. */
+/** Animates the colours that follow the accent, using M3 Expressive slow effects spring (zero overshoot). */
 @Composable
 private fun animated(target: ColorScheme): ColorScheme {
-    @Composable fun a(c: Color) = animateColorAsState(c, tween(700), label = "theme").value
+    @Composable fun a(c: Color) = animateColorAsState(c, Motion.slowEffects(), label = "theme").value
     return target.copy(
         primary = a(target.primary),
         onPrimary = a(target.onPrimary),
+        primaryContainer = a(target.primaryContainer),
         secondary = a(target.secondary),
         onSecondary = a(target.onSecondary),
+        secondaryContainer = a(target.secondaryContainer),
         tertiary = a(target.tertiary),
+        onTertiary = a(target.onTertiary),
+        tertiaryContainer = a(target.tertiaryContainer),
         background = a(target.background),
         surface = a(target.surface),
         onSurface = a(target.onSurface),
@@ -222,7 +298,7 @@ internal fun YtmTheme(
     val accent = colors?.accent
         ?: if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(context).primary else Color(ArtAccent.DEFAULT)
     val scheme = animated(if (dark) darkScheme(accent) else lightScheme(accent))
-    val glow = animateColorAsState(vivid(accent), tween(700), label = "glow").value
+    val glow = animateColorAsState(vivid(accent), Motion.slowEffects(), label = "glow").value
     CompositionLocalProvider(
         LocalNowPlayingColors provides colors,
         LocalGlass provides glass(dark, glow, rememberBlurAllowed(), rememberMotionAllowed(reduceMotion)),
