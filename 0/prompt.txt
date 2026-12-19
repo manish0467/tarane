@@ -1,0 +1,52 @@
+i'm kinda confused on how to use agentic ai for development, i have yours and chatgpt plus rn.  Which google or open ai to use foor what?
+
+---
+
+i also meant models
+
+---
+
+i meant models like
+
+---
+
+Also explain orchastrator role in agy to me
+
+---
+
+Getting started
+Install the CLI
+Done
+Install Entire in your terminal.
+
+curl -fsSL https://entire.com/install.sh | bash
+Log in
+Done
+Link the CLI to your Entire account.
+
+entire login
+3
+Enable checkpoints
+From any Git repository, enable Entire so every push can publish checkpoints.
+
+entire enable
+4
+Code and push
+Work with your coding agents as usual. When you push, Entire links captured sessions to your commits and your first checkpoint will appear here. for which projects on my pc should i enable this
+
+---
+
+im student and got no sensitive projects, search my system, and tell me which projects should i implement this on
+
+---
+
+Enable it in 
+yt-rs (manish0467/youtube-rs) — active Dec 18
+tarane (manish0467/tarane) — active Dec 15 (your current workspace)
+MovieBox-Tui (manish0467/MovieBox-Tui) — active Dec 12
+box-android-app (manish0467/MovieBox-Android) — active Dec 12
+reelsvault (Alenbosh/reelvault) — active Dec 14 and also Gist and batua(push itonto private repo)
+
+---
+
+Commit the new config files
