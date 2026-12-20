@@ -7,6 +7,11 @@
     <a href="https://github.com/manish0467/tarane/releases/latest">Download</a> ·
     <a href="PRIVACY.md">Privacy</a>
   </p>
+  <p>
+    <a href="https://github.com/manish0467/tarane/releases">
+      <img src="https://img.shields.io/github/downloads/manish0467/tarane/total?style=flat-square&label=Downloads" alt="GitHub all releases downloads">
+    </a>
+  </p>
 </div>
 
 Tarane plays YouTube Music on Android with a Kotlin and Jetpack Compose interface over a
