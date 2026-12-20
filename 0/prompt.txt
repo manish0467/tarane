@@ -1,0 +1,1 @@
+fix these issues https://github.com/omacom/omarchy-plugin-marketplace/issues/12881#issuecomment-7836999573 https://github.com/omacom/omarchy-plugin-marketplace/issues/14392 https://github.com/omacom/omarchy-plugin-marketplace/issues/14392 and reopen the PR with updated comments

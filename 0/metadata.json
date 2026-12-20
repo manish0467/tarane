@@ -1,0 +1,56 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "01MA9Z2D3PX2R49E09P02AXM4D",
+  "session_id": "797675f1-8020-4b7e-99ed-2311f956b8f3",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-20T14:53:08.186302259Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    "PRIVACY.md",
+    "ROADMAP.md",
+    "android/app/build.gradle.kts",
+    "android/app/proguard-rules.pro",
+    "android/app/src/main/AndroidManifest.xml",
+    "android/app/src/main/kotlin/org/ytm/app/AiChatScreen.kt",
+    "android/app/src/main/kotlin/org/ytm/app/MainActivity.kt",
+    "android/app/src/main/kotlin/org/ytm/app/OfflinePlaylistScreen.kt",
+    "android/app/src/main/kotlin/org/ytm/app/PlayerModel.kt",
+    "android/app/src/main/kotlin/org/ytm/app/SavedSessionScreens.kt",
+    "android/app/src/main/kotlin/org/ytm/app/SettingsScreen.kt",
+    "android/app/src/main/kotlin/org/ytm/app/SongLink.kt",
+    "android/core-bridge/src/main/kotlin/org/ytm/app/core/ListeningCount.kt",
+    "android/core-bridge/src/main/kotlin/org/ytm/app/core/MusicUi.kt",
+    "android/core-bridge/src/main/kotlin/org/ytm/app/core/SongGestures.kt",
+    "android/core-bridge/src/main/kotlin/org/ytm/app/core/YtmApplication.kt",
+    "android/feature-collection/src/main/kotlin/org/ytm/app/collection/CollectionScreen.kt",
+    "android/feature-search/src/main/kotlin/org/ytm/app/search/SearchScreen.kt",
+    "android/playback/build.gradle.kts",
+    "android/playback/src/main/kotlin/org/ytm/app/playback/PlaybackService.kt",
+    "android/playback/src/main/kotlin/org/ytm/app/playback/SongQueue.kt",
+    "crates/ytm-core/src/ytm.rs",
+    "crates/ytm-ffi/src/lib.rs",
+    "server/src/lib.rs"
+  ],
+  "agent": "Antigravity",
+  "model": "gemini-4-neon-low",
+  "turn_id": "002afa076bd9",
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 1
+  }
+}
