@@ -1,0 +1,66 @@
+Can you correct the current omarchy plugin named agents
+
+---
+
+Can you correct the current omarchy plugin named agents to show current usage as well as arrange the agents properly so it takes less place.
+
+---
+
+Now correct the issue of two gemini and one antigravity. Remove openrouter and claude as i dont use them rn? I have two different google ai pro plans on this laptop, configure the usage to  show the usage correctly and be distinguihable to the user
+
+---
+
+Look for gmail  reshmimanish1977@gmail.com, this was what I used i think I had agent store it as agy1 and agy2 something like this
+
+---
+
+With 2nd option. I'll be able to use two google ai pro plans at once right
+
+---
+
+alen ~   21:50  ❯ gemini  
+mise ERROR gemini is not provided by the active node@26.13.1 (set by ~/.config/mise/config.toml)
+gemini is provided by: node@25.0.0, gemini@0.61.0, gemini@0.64.0, gemini@0.65.0
+Install it for the active version, or switch to a version that provides it.
+mise ERROR Version: 2026.12.9 linux-x64 (2026-12-15)
+mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+
+ alen ~   21:50  ❯
+
+---
+
+╭──────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                      │
+│ ? Get started                                                                        │
+│                                                                                      │
+│   How would you like to authenticate for this project?                               │
+│                                                                                      │
+│   ● 1. Sign in with Google                                                           │
+│     2. Use Gemini API Key                                                            │
+│     3. Vertex AI                                                                     │
+│                                                                                      │
+│   Failed to sign in. Message: This client is no longer supported for Gemini Code     │
+│   Assist for individuals. To continue using Gemini, please migrate to the            │
+│   Antigravity suite of products: https://antigravity.google                          │
+│                                                                                      │
+│   (Use Enter to select)                                                              │
+│                                                                                      │
+│   Terms of Services and Privacy Notice for Gemini CLI                                │
+│                                                                                      │
+│   https://geminicli.com/docs/resources/tos-privacy/
+
+---
+
+actually i have two more accounts, can you help me with signing in those two in as well
+
+---
+
+i think we shouldn't proceed like this as i got signed out of this google account as i got signed out of current account
+
+---
+
+Remove copilot and make agy adaptible so it shows the usage of current logged in id instead of just one linked email. so that way i can easily switch between
+
+---
+
+Create a notes in obsidian for all the changes you made today
