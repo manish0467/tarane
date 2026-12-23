@@ -1,0 +1,5 @@
+Can you tell me what can i bring over from /home/alen/spotishit into my phone? Dont make any coding just investigate anmd create a plan
+
+---
+
+update the release with thanks to the contributor at 1.3.0, make it manadate to thanks anyone who contributes. Make contributors.md as well
