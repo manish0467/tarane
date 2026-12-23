@@ -1,0 +1,1111 @@
+# Tansen implementation plan for Neon
+
+## Product goal
+
+A listener can say “Tansen”, hear a rising cue, ask for a song or podcast episode, and hear a falling cue as the request closes. Music starts from the matching recording. An episode opens its own show's page while it plays. Keep the assistant limited to music and podcasts.
+
+## Current implementation
+
+- TansenService.kt owns Android's microphone foreground service, sound pool and Media3 connection. TansenListener.kt checks a restricted English wake grammar and handles the six-second, single-command window. A one-shot command such as “Tansen play Yellow by Coldplay” uses the English decoder.
+- HandsFreeSetup.kt lets listeners add languages under Settings → Tansen → Song and podcast languages. English is the default. Hindi, Spanish and French are optional. TansenModel.kt pins each archive's SHA-256 and stages installation in no-backup storage.
+- TansenSpeech.kt tries selected local models sequentially after a standalone wake if English fails to parse. It translates supported command phrases, preserving the title. Tansen.kt also lets the listener choose the Android recognizer language when tapping the microphone. These preferences control recognition, not catalog availability.
+- MusicCommandPlayer.kt validates matches and starts playback. Explicit episode commands call YtmClient.search_episodes in crates/ytm-ffi/src/lib.rs, independent of the browsing preference. Each episode's show link is stored in its artist list. MainActivity.kt waits for the requested Media3 item to advance and opens its MPSP collection. When no link is available, it opens Now Playing. Background playback can begin while locked. Navigation waits for Tarane to resume.
+
+## Implementation sequence
+
+### 1. Establish a repeatable speech baseline
+
+Build a desktop harness around the same model archives and 16 kHz mono PCM. Feed 200 ms frames with trailing silence through the grammar and full decoder. Store test fixtures only with speaker consent. Include quiet rooms, music playing through the phone speaker, Bluetooth, pocketed phones and a locked Realme. Track wake hits, false wakes per hour, exact recording and show IDs, end-of-speech latency, peak memory and battery drain per hour. Compare against the same recordings before each change.
+
+Start with “Tansen”, “dance and play music”, “Tansen don't play music”, “pause”, “play Party 4 U by Charli XCX”, “play podcast episode The Buried Bodies Case”, “तुम ही हो बजाओ”, “pon la canción Despacito” and “joue le podcast Voyage”. Desktop synthesis has dropped leading verbs, confused Hindi titles and misheard podcast names. Include real speakers and accents before drawing accuracy conclusions.
+
+### 2. Improve language routing and title resolution
+
+Add a preferred spoken language alongside the enabled set. Use it first after the chime and benchmark keeping one optional decoder warm. Keep English wake detection independent. Replace first-success routing with ranked command candidates using verb confidence, title coverage and artist or show agreement. Do not issue a catalog query for every transcript. Uncertain matches should produce a short choice list when foregrounded. Preserve distinctions between Hindi vowel marks and test native script, transliteration, mixed-language titles and spoken episode numbers.
+
+To add a language, validate its offline model license, size, SHA-256 and Android memory footprint. Add a VoiceLanguage entry, device speech tag, example, localized verbs, rejection cases and title tests. Review the 45 MB archive cap explicitly. Add download progress, retry, removal and a storage budget before expanding to larger models.
+
+### 3. Expand podcasts
+
+Add explicit requests for the latest episode, episode number, continue listening and a named show. Resolve show identity before selecting an episode. Use the show's ordered episode shelf and continuation pages for latest or numbered requests. Distinguish duplicate show names in the UI. Persist episode position by account and video ID, clear completed bookmarks, and keep podcast queues separate from music radio. Test hidden podcast shelves, missing show IDs, offline downloads and playback changes during lookup.
+
+### 4. Strengthen the listening lifecycle
+
+Measure time from the last spoken word to the falling cue. Allow speech started inside the six-second window to finish within a bounded extension. Test silence, cancellation, calls, audio routing changes, muted media volume and cue echo. Recheck permissions and stop state after each asynchronous operation. Keep raw recordings and transcripts out of logs. Use local aggregate diagnostics only. Any cloud transcription needs explicit opt-in and updated disclosures.
+
+## Verification and delivery
+
+Run these commands from the Android directory with the configured JDK, SDK, NDK and Rust targets.
+
+./gradlew :app:testDebugUnitTest :feature-search:testDebugUnitTest :playback:testDebugUnitTest :app:assembleDebug
+
+Run cargo test -p ytm-core podcast_tests from the repository root for parser changes. On a test phone, verify one rising and one falling cue per accepted interaction, one falling cue on timeout, zero playback for rejected phrases, correct title and show navigation, and no stale navigation after switching tracks. Repeat with the screen locked and after returning to Tarane. Record the device, OS, selected languages, audio route, results and measured regressions in each PR.
+
+---
+
+how do you suppose i can protect this so that this app credits doesnt get stolen and someone else doesn't repackage it and sell the code as theirs as well as also suggest me with how i can spread this app
+
+---
+
+Create a roadmap to implement all of these except license change part, i wanna keep my app opensourced
+
+---
+
+Deploy the updated server/ and tarane-site/ Workers, submit to IzzyOnDroid and F-Droid, list on AlternativeTo/Awesome lists, do this
+
+---
+
+install [Homepage](https://gitlab.com/)
+[GitLab.org](https://gitlab.com/gitlab-org)
+[cli](https://gitlab.com/gitlab-org/cli)
+cli
+Project information
+Project ID: 34675721A GitLab CLI tool bringing GitLab to your command line
+[7,488 Commits](https://gitlab.com/gitlab-org/cli/-/commits/main)
+[582 Branches](https://gitlab.com/gitlab-org/cli/-/branches)
+[182 Tags](https://gitlab.com/gitlab-org/cli/-/tags)
+[177 Releases](https://gitlab.com/gitlab-org/cli/-/releases)
+[22 Environments](https://gitlab.com/gitlab-org/cli/-/environments)
+[README](https://gitlab.com/gitlab-org/cli/-/blob/main/README.md)
+[MIT License](https://gitlab.com/gitlab-org/cli/-/blob/main/LICENSE)
+[CHANGELOG](https://gitlab.com/gitlab-org/cli/-/blob/main/CHANGELOG.md)
+[CONTRIBUTING](https://gitlab.com/gitlab-org/cli/-/blob/main/CONTRIBUTING.md)
+Created on
+March 21, 2022
+[cli](https://gitlab.com/gitlab-org/cli/-/tree/main)
+[Merge branch 'rw/df-job-proxy-limit-impact' into 'main'](https://gitlab.com/gitlab-org/cli/-/commit/1dd57b53cd767636e92d29adfe85df9b1e5ab92a)Most recent commit.
+[Bala Kumar](https://gitlab.com/bala.kumar) authored 1 day ago and GitLab committed 1 day ago
+Verified
+1dd57b53
+Code owners
+Assign users and groups as approvers for specific file changes. [Learn more.](https://gitlab.com/help/user/project/codeowners/_index.md)
+Name
+Last commit
+Last update
+[.claude](https://gitlab.com/gitlab-org/cli/-/tree/main/.claude?ref_type=heads)
+[feat: delegate path ownership to domain teams without Maintainer](https://gitlab.com/gitlab-org/cli/-/commit/d5dde30591ddd434c24814b631c833978c71c360)
+2 months ago
+[.gitlab](https://gitlab.com/gitlab-org/cli/-/tree/main/.gitlab?ref_type=heads)
+[feat(artifact-central): rename glab artifact-registry command](https://gitlab.com/gitlab-org/cli/-/commit/bc0649d5b62aa45794f40ae36b8bfa2a72e06e9d)
+2 days ago
+[.vscode](https://gitlab.com/gitlab-org/cli/-/tree/main/.vscode?ref_type=heads)
+[chore(contributing): fix the vscode debug command](https://gitlab.com/gitlab-org/cli/-/commit/6c6d6eff1443e766946e5a1b3e3942d16801a67b)
+1 year ago
+[cmd](https://gitlab.com/gitlab-org/cli/-/tree/main/cmd?ref_type=heads)
+[feat(artifact-central): rename glab artifact-registry command](https://gitlab.com/gitlab-org/cli/-/commit/bc0649d5b62aa45794f40ae36b8bfa2a72e06e9d)
+2 days ago
+[docs](https://gitlab.com/gitlab-org/cli/-/tree/main/docs?ref_type=heads)
+[fix(dependency-firewall): limit the job proxy's effect on non-package traffic](https://gitlab.com/gitlab-org/cli/-/commit/d96b820d16e2cfb2d062600a9cd9e31a5d778e40)
+1 day ago
+[internal](https://gitlab.com/gitlab-org/cli/-/tree/main/internal?ref_type=heads)
+[fix(dependency-firewall): limit the job proxy's effect on non-package traffic](https://gitlab.com/gitlab-org/cli/-/commit/d96b820d16e2cfb2d062600a9cd9e31a5d778e40)
+1 day ago
+[scripts](https://gitlab.com/gitlab-org/cli/-/tree/main/scripts?ref_type=heads)
+[ci: sign GoReleaser builds with the code-signer component](https://gitlab.com/gitlab-org/cli/-/commit/beaca9908a319551fa99f6b4873734410a5bda88)
+4 days ago
+[snap](https://gitlab.com/gitlab-org/cli/-/tree/main/snap?ref_type=heads)
+[fix(snap): point git at its staged helpers and templates](https://gitlab.com/gitlab-org/cli/-/commit/6122ab76c33ed3f4a346689bf982ba6df6f529f0)
+1 week ago
+[test](https://gitlab.com/gitlab-org/cli/-/tree/main/test?ref_type=heads)
+[chore(lint): add comment noise tooling and enable gocritic](https://gitlab.com/gitlab-org/cli/-/commit/f679ecb2f4a1f2f2a508150e8428b4037d15aff6)
+2 months ago
+[.gitignore](https://gitlab.com/gitlab-org/cli/-/blob/main/.gitignore?ref_type=heads)
+[ci: sign GoReleaser builds with the code-signer component](https://gitlab.com/gitlab-org/cli/-/commit/beaca9908a319551fa99f6b4873734410a5bda88)
+4 days ago
+[.gitlab-ci.yml](https://gitlab.com/gitlab-org/cli/-/blob/main/.gitlab-ci.yml?ref_type=heads)
+[fix(deps): bump Go to 1.27.5 and x/net to v0.64.0 for govulncheck](https://gitlab.com/gitlab-org/cli/-/commit/14457eaa8a958c4c70bec91d22d0927a79a49952)
+2 days ago
+[.gitlab-dap-factory.yml](https://gitlab.com/gitlab-org/cli/-/blob/main/.gitlab-dap-factory.yml?ref_type=heads)
+[Added the plan approval config](https://gitlab.com/gitlab-org/cli/-/commit/8c2e6499f134bde4020f293b5e22a02838d7505a)
+2 weeks ago
+[.gitpod.yml](https://gitlab.com/gitlab-org/cli/-/blob/main/.gitpod.yml?ref_type=heads)
+[\[Suggestion\] - 🚀 Init gitpod configuration file](https://gitlab.com/gitlab-org/cli/-/commit/2677df1df4b96b3e1c634b10f4bec907342a8bcb)
+4 years ago
+[.golangci.yml](https://gitlab.com/gitlab-org/cli/-/blob/main/.golangci.yml?ref_type=heads)
+[Merge branch 'COR1999-lint-report-all-nolint-issues' into 'main'](https://gitlab.com/gitlab-org/cli/-/commit/5a4dc72410daebdbb005217e69413acbbfb97a7b)
+1 month ago
+[.goreleaser.yml](https://gitlab.com/gitlab-org/cli/-/blob/main/.goreleaser.yml?ref_type=heads)
+[chore(release): collapse Go module bumps in the Slack announcement](https://gitlab.com/gitlab-org/cli/-/commit/bb9f91e62c777d40365de325fd50c104a9828afc)
+3 weeks ago
+[.markdownlint-cli2.yaml](https://gitlab.com/gitlab-org/cli/-/blob/main/.markdownlint-cli2.yaml?ref_type=heads)
+[chore(docs): exclude Argo translation templates from Markdown linters](https://gitlab.com/gitlab-org/cli/-/commit/6c07b832cc3d77646ddc4a207bf531e758e98e2b)
+2 weeks ago
+[.tool-versions](https://gitlab.com/gitlab-org/cli/-/blob/main/.tool-versions?ref_type=heads)
+[fix(deps): bump Go to 1.27.5 and x/net to v0.64.0 for govulncheck](https://gitlab.com/gitlab-org/cli/-/commit/14457eaa8a958c4c70bec91d22d0927a79a49952)
+2 days ago
+[.vale.ini](https://gitlab.com/gitlab-org/cli/-/blob/main/.vale.ini?ref_type=heads)
+[chore(docs): enable gitlab_docs Vale styles for docs/source](https://gitlab.com/gitlab-org/cli/-/commit/0c66ac9090f3779ff697098562d1f647a6330656)
+3 months ago
+[AGENTS.md](https://gitlab.com/gitlab-org/cli/-/blob/main/AGENTS.md?ref_type=heads)
+[Merge branch '8803-build-attribution-1-core' into 'main'](https://gitlab.com/gitlab-org/cli/-/commit/034852a407667a404bc37ab7403424cbda46822a)
+1 week ago
+[CHANGELOG.md](https://gitlab.com/gitlab-org/cli/-/blob/main/CHANGELOG.md?ref_type=heads)
+[docs: Add a stub changelog file](https://gitlab.com/gitlab-org/cli/-/commit/b91eac9d84f8491c6659ef59bea91a0cdea9f90c)
+2 years ago
+[CLAUDE.md](https://gitlab.com/gitlab-org/cli/-/blob/main/CLAUDE.md?ref_type=heads)
+[docs: add new CLAUDE.md file and reference AGENTS.md](https://gitlab.com/gitlab-org/cli/-/commit/76d0ac66bd4773a4d624a11b76fc1121496acd95)
+5 months ago
+[CODE_OF_CONDUCT.md](https://gitlab.com/gitlab-org/cli/-/blob/main/CODE_OF_CONDUCT.md?ref_type=heads)
+[docs: make documentation conform to linting rules](https://gitlab.com/gitlab-org/cli/-/commit/d6907c99bc9cd25ac8c1c5d1fab2ef242e51443b)
+2 years ago
+[CONTRIBUTING.md](https://gitlab.com/gitlab-org/cli/-/blob/main/CONTRIBUTING.md?ref_type=heads)
+[ci: replace commitlint with a dependency-free commit lint script](https://gitlab.com/gitlab-org/cli/-/commit/421ed41b3829bf88e299a2bec8596ed244374032)
+4 days ago
+[Dockerfile](https://gitlab.com/gitlab-org/cli/-/blob/main/Dockerfile?ref_type=heads)
+[chore: add jq to Docker image](https://gitlab.com/gitlab-org/cli/-/commit/b0df7324795c1c9fc379d88032939fbda1192e03)
+8 months ago
+[LICENSE](https://gitlab.com/gitlab-org/cli/-/blob/main/LICENSE?ref_type=heads)
+[chore(license): Update LICENSE](https://gitlab.com/gitlab-org/cli/-/commit/061a72cb44afb9a15663ab598d101f4d6958321a)
+2 years ago
+[Makefile](https://gitlab.com/gitlab-org/cli/-/blob/main/Makefile?ref_type=heads)
+[feat(artifact-registry): report build attribution on exchanged tokens (part 1/8)](https://gitlab.com/gitlab-org/cli/-/commit/1ea4401745579e66ad4661e66e6f862e786b850a)
+1 week ago
+[README.md](https://gitlab.com/gitlab-org/cli/-/blob/main/README.md?ref_type=heads)
+[feat(artifact-central): add publish --go for Go modules](https://gitlab.com/gitlab-org/cli/-/commit/bb638d89a0f09d0ec032af78f7c655c959ea23ee)
+2 days ago
+[SECURITY.md](https://gitlab.com/gitlab-org/cli/-/blob/main/SECURITY.md?ref_type=heads)
+[docs: fix dead handbook and docs links in contributor docs](https://gitlab.com/gitlab-org/cli/-/commit/6f1ec84cd30c485974fa685e8a40adfad368f31f)
+2 months ago
+[argo_translation.yml](https://gitlab.com/gitlab-org/cli/-/blob/main/argo_translation.yml?ref_type=heads)
+[feat(localization): add Argo Translation YAML](https://gitlab.com/gitlab-org/cli/-/commit/a3c12eca3b1a83da465a1fa09dbeb759d01c94bc)
+3 weeks ago
+[go.mod](https://gitlab.com/gitlab-org/cli/-/blob/main/go.mod?ref_type=heads)
+[Merge branch 'renovate/charm.land-bubbletea-v2-2.x' into 'main'](https://gitlab.com/gitlab-org/cli/-/commit/238da1b028d689e0befe9b71f9d32a65a34117dc)
+2 days ago
+[go.sum](https://gitlab.com/gitlab-org/cli/-/blob/main/go.sum?ref_type=heads)
+[Merge branch 'renovate/charm.land-bubbletea-v2-2.x' into 'main'](https://gitlab.com/gitlab-org/cli/-/commit/238da1b028d689e0befe9b71f9d32a65a34117dc)
+2 days ago
+[lefthook.yml](https://gitlab.com/gitlab-org/cli/-/blob/main/lefthook.yml?ref_type=heads)
+[ci: replace commitlint with a dependency-free commit lint script](https://gitlab.com/gitlab-org/cli/-/commit/421ed41b3829bf88e299a2bec8596ed244374032)
+4 days ago
+[lychee.toml](https://gitlab.com/gitlab-org/cli/-/blob/main/lychee.toml?ref_type=heads)
+[chore(docs): exclude Argo translation templates from Markdown linters](https://gitlab.com/gitlab-org/cli/-/commit/6c07b832cc3d77646ddc4a207bf531e758e98e2b)
+2 weeks ago
+[README.md](https://gitlab.com/gitlab-org/cli/-/blob/main/README.md?ref_type=heads)
+GLab
+GLab is an open source GitLab CLI tool. It brings GitLab to your terminal, next to where you are already working with git and your code, without switching between windows and browser tabs. While it's powerful for issues and merge requests, glab does even more:
+View, manage, and retry CI/CD pipelines directly from your CLI.
+Create changelogs.
+Create and manage releases.
+Ask GitLab Duo Chat (Classic) questions about Git.
+Manage GitLab agents for Kubernetes.
+glab is available for repositories hosted on GitLab.com, GitLab Dedicated, and GitLab Self-Managed. It supports multiple authenticated GitLab instances, and automatically detects the authenticated hostname from the remotes available in your working Git directory.
+Table of contents
+[Requirements](https://gitlab.com/gitlab-org/cli#requirements)
+[Usage](https://gitlab.com/gitlab-org/cli#usage)
+[Commands](https://gitlab.com/gitlab-org/cli#commands)
+[GitLab Duo for the CLI](https://gitlab.com/gitlab-org/cli#gitlab-duo-for-the-cli)
+[Demo](https://gitlab.com/gitlab-org/cli#demo)
+[Documentation](https://gitlab.com/gitlab-org/cli#documentation)
+[Installation](https://gitlab.com/gitlab-org/cli#installation)
+[Homebrew](https://gitlab.com/gitlab-org/cli#homebrew)
+[Other installation methods](https://gitlab.com/gitlab-org/cli#other-installation-methods)
+[Building from source](https://gitlab.com/gitlab-org/cli#building-from-source)
+[Prerequisites for building from source](https://gitlab.com/gitlab-org/cli#prerequisites-for-building-from-source)
+[Authentication](https://gitlab.com/gitlab-org/cli#authentication)
+[Configuration](https://gitlab.com/gitlab-org/cli#configuration)
+[Environment variables](https://gitlab.com/gitlab-org/cli#environment-variables)
+[Debugging](https://gitlab.com/gitlab-org/cli#debugging)
+[Troubleshooting](https://gitlab.com/gitlab-org/cli#troubleshooting)
+[Issues](https://gitlab.com/gitlab-org/cli#issues)
+[Security](https://gitlab.com/gitlab-org/cli#security)
+[Contributing](https://gitlab.com/gitlab-org/cli#contributing)
+[Versioning](https://gitlab.com/gitlab-org/cli#versioning)
+[Classify version changes](https://gitlab.com/gitlab-org/cli#classify-version-changes)
+[Compatibility](https://gitlab.com/gitlab-org/cli#compatibility)
+[Inspiration](https://gitlab.com/gitlab-org/cli#inspiration)
+Requirements
+glab officially supports GitLab versions 16.0 and later. Certain commands might require more recent versions. While many commands might work properly in GitLab versions 15.x and earlier, no support is provided for these versions.
+Usage
+To get started with glab:
+Follow the [installation instructions](https://gitlab.com/gitlab-org/cli#installation) appropriate for your operating system.
+[Authenticate](https://gitlab.com/gitlab-org/cli#authentication) into your instance of GitLab.
+Optional. Configure glab further to meet your needs:
+1Password users can configure it to [authenticate to glab](https://developer.1password.com/docs/cli/shell-plugins/gitlab/).
+Set any needed global, per-project, or per-host [configuration](https://gitlab.com/gitlab-org/cli#configuration).
+Set any needed [environment variables](https://gitlab.com/gitlab-org/cli#environment-variables).
+You're ready!
+Commands
+Run glab --help to view a list of core commands in your terminal.
+[glab alias](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/alias): Create, list, and delete aliases.
+[glab api](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/api): Make an authenticated request to the GitLab API.
+[glab artifact-central](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/artifact-central): Authenticate with and publish to GitLab Artifact Central. (EXPERIMENTAL)
+[glab attestation](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/attestation): Manage software attestations. (EXPERIMENTAL)
+[glab auth](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/auth): Manage authentication for glab.
+[glab changelog](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/changelog): Generate changelogs from your project's commit history.
+[glab check-update](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/check-update): Check for the latest glab version.
+[glab ci](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/ci): Work with GitLab CI/CD pipelines and jobs.
+[glab cluster](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/cluster): Manage GitLab Agents for Kubernetes and their clusters.
+[glab completion](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/completion): Generate shell completion scripts.
+[glab config](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/config): Manage glab settings.
+[glab container-registry](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/container-registry): Work with GitLab container registries.
+[glab dependency-firewall](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/dependency-firewall): Configure and monitor GitLab Dependency Firewall for local package managers. (BETA)
+[glab deploy-key](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/deploy-key): Manage deploy keys.
+[glab deploy-token](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/deploy-token): Manage deploy tokens.
+[glab duo](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/duo): Work with GitLab Duo.
+[glab gpg-key](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/gpg-key): Manage GPG keys registered with your GitLab account.
+[glab incident](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/incident): Work with GitLab incidents.
+[glab issue](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/issue): Work with GitLab issues.
+[glab iteration](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/iteration): Retrieve iteration information.
+[glab job](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/job): Work with GitLab CI/CD jobs.
+[glab label](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/label): Manage project and group labels.
+[glab milestone](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/milestone): Manage group or project milestones.
+[glab minder](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/minder): Manage AI governance and run the GitLab Endpoint Agent Platform. (EXPERIMENTAL)
+[glab mr](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/mr): Create, view, and manage merge requests.
+[glab opentofu](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/opentofu): Work with the OpenTofu or Terraform integration.
+[glab orbit](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/orbit): Query the GitLab Orbit context graph. (EXPERIMENTAL)
+[glab packages](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/packages): Manage packages in the GitLab package registry.
+[glab release](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/release): Manage GitLab releases.
+[glab repo](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/repo): Work with GitLab repositories and projects.
+[glab runner](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/runner): Manage GitLab CI/CD runners.
+[glab runner-controller](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/runner-controller): Manage runner controllers. (EXPERIMENTAL)
+[glab schedule](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/schedule): Work with GitLab CI/CD schedules.
+[glab search](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/search): Search for code and resources in a GitLab project. (BETA)
+[glab securefile](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/securefile): Manage secure files for a project.
+[glab security](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/security): Manage GitLab security scan profiles for a project. (EXPERIMENTAL)
+[glab service-account](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/service-account): Manage service accounts.
+[glab skills](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/skills): Manage glab agent skills. (EXPERIMENTAL)
+[glab snippet](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/snippet): Create snippets.
+[glab ssh-key](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/ssh-key): Manage SSH keys registered with your GitLab account.
+[glab stack](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/stack): Create, manage, and work with stacked diffs. (EXPERIMENTAL)
+[glab timelog](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/timelog): Report on time logged on issues and merge requests.
+[glab todo](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/todo): Manage your to-do list.
+[glab token](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/token): Manage personal, project, or group tokens.
+[glab user](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/user): Interact with a GitLab user account.
+[glab variable](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/variable): Manage variables for a GitLab project or group.
+[glab version](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/version): Show version information for glab.
+[glab whatsnew](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/whatsnew): Show release notes for new versions of glab.
+[glab work-items](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source/work-items): Manage work items. (EXPERIMENTAL)
+Commands follow this pattern:
+glab <command> <subcommand> [flags]
+Many core commands also have sub-commands. Some examples:
+List merge requests assigned to you: glab mr list --assignee=@me
+List review requests for you: glab mr list --reviewer=@me
+Approve a merge request: glab mr approve 235
+Create an issue, and add milestone, title, and label: glab issue create -m release-2.0.0 -t "My title here" --label important
+GitLab Duo for the CLI
+The GitLab CLI also includes support for using the GitLab Duo Agent Platform directly in your terminal.
+Use glab duo cli to ask GitLab Duo questions about your codebase and to autonomously perform actions on your behalf.
+For more information, see [GitLab Duo CLI](https://docs.gitlab.com/user/gitlab_duo_cli/).
+Demo
+Documentation
+Read the [documentation](https://gitlab.com/gitlab-org/cli/-/blob/main/docs/source/_index.md) for usage instructions or check out glab help.
+Installation
+Download a binary suitable for your OS at the [releases page](https://gitlab.com/gitlab-org/cli/-/releases). Other installation methods depend on your operating system.
+Homebrew
+Homebrew is the officially supported package manager for macOS, Linux, and Windows (through [Windows Subsystem for Linux](https://learn.microsoft.com/en-us/windows/wsl/install))
+Homebrew
+Install with: brew install glab
+Update with: brew upgrade glab
+Other installation methods
+Other options to install the GitLab CLI that may not be officially supported or are maintained by the community are [also available](https://gitlab.com/gitlab-org/cli/-/blob/main/docs/installation_options.md).
+Building from source
+If a supported binary for your OS is not found at the [releases page](https://gitlab.com/gitlab-org/cli/-/releases), you can build from source:
+Prerequisites for building from source
+make
+Go, at the version in [go.mod](https://gitlab.com/gitlab-org/cli/-/blob/main/go.mod?ref_type=heads#L3) or later. Official releases build with the version in [.tool-versions](https://gitlab.com/gitlab-org/cli/-/blob/main/.tool-versions).
+To build from source:
+Run go version to verify that you have the minimum required Go version. If Go is not installed, see [Download and install](https://go.dev/doc/install).
+Clone the repository: git clone https://gitlab.com/gitlab-org/cli.git
+Build the binary: make build
+Install glab in $GOPATH/bin: make install
+Optional. If $GOPATH/bin or $GOBIN is not in your $PATH, run export PATH=$PWD/bin:$PATH.
+Confirm the installation: glab version
+Authentication
+To authenticate glab with OAuth, a personal access token, or a CI job token, see [Authenticate with GitLab](https://docs.gitlab.com/cli/authentication/).
+Configuration
+For configuration levels, the configuration search order, and platform-specific file locations, see [Configure the CLI](https://docs.gitlab.com/cli/configuration/).
+For connecting to a GitLab Self-Managed or GitLab Dedicated instance, and for mTLS and self-signed certificates, see [Connect to your GitLab instance](https://docs.gitlab.com/cli/connection/).
+For authenticating proxies, including custom HTTP headers and Google Identity-Aware Proxy, see [Connect through a proxy](https://docs.gitlab.com/cli/proxies/).
+Environment variables
+glab reads its configuration from environment variables as well as the configuration file. Every configuration key has a matching variable, and the variable wins over the stored value. Setting them centrally is a good way to give everyone in an organization the same setup.
+For the full reference, see [Environment variables](https://docs.gitlab.com/cli/configuration/#environment-variables). For how glab picks which token to use, see [Token precedence](https://docs.gitlab.com/cli/authentication/#token-precedence).
+Debugging
+When the GLAB_DEBUG environment variable is set to true, glab outputs more logging information, including:
+Underlying Git commands.
+Expanded aliases.
+DNS error details.
+Troubleshooting
+For help with common authentication issues, see [Troubleshooting](https://docs.gitlab.com/cli/authentication/#troubleshooting) in the GitLab CLI documentation.
+Issues
+If you have an issue: report it on the [issue tracker](https://gitlab.com/gitlab-org/cli/-/issues)
+Security
+To report a security vulnerability in glab, follow the process in the [security policy](https://gitlab.com/gitlab-org/cli/-/blob/main/SECURITY.md). Please do not open a public issue.
+To learn how the project handles dependency updates and container-scanner CVE reports, see [dependency management](https://gitlab.com/gitlab-org/cli/-/blob/main/CONTRIBUTING.md#dependency-management) and [reporting a vulnerability](https://gitlab.com/gitlab-org/cli/-/blob/main/CONTRIBUTING.md#reporting-a-vulnerability) in CONTRIBUTING.md.
+Contributing
+Feel like contributing? That's awesome! We have a [contributing guide](https://gitlab.com/gitlab-org/cli/-/blob/main/CONTRIBUTING.md) and [Code of conduct](https://about.gitlab.com/community/contribute/code-of-conduct/) to help guide you.
+When updating command help text or documentation, follow the [GitLab CLI documentation style guide](https://docs.gitlab.com/development/documentation/cli_styleguide/).
+Versioning
+This project follows the [SemVer](https://github.com/semver/semver) specification.
+Classify version changes
+If deleting a command, changing how it behaves, or adding a new required flag, the release must use a new MAJOR revision.
+If adding a new command or optional flag, the release must use a new MINOR revision.
+If fixing a bug, the release must use a new PATCH revision.
+Compatibility
+We do our best to introduce breaking changes only when releasing a new MAJOR version. Unfortunately, there are situations where this is not possible, and we may introduce a breaking change in a MINOR or PATCH version. Some of situations where we may do so:
+If a security issue is discovered, and the solution requires a breaking change, we may introduce such a change to resolve the issue and protect our users.
+If a feature was not working as intended, and the bug fix requires a breaking change, the bug fix may be introduced to ensure the functionality works as intended.
+When feature behavior is overwhelmingly confusing due to a vague specification on how it should work. In such cases, we may refine the specification to remove the ambiguity, and introduce a breaking change that aligns with the refined specification. For an example of this, see [merge request 1382](https://gitlab.com/gitlab-org/cli/-/merge_requests/1382#note_1686888887).
+Experimental features are not guaranteed to be stable, and can be modified or removed without a breaking change.
+Breaking changes are a last resort, and we try our best to only introduce them when absolutely necessary.
+Inspiration
+The GitLab CLI was adopted from [Clement Sam](https://gitlab.com/profclems) in 2022 to serve as the official CLI of GitLab. Over the years the project has been inspired by both the [GitHub CLI](https://github.com/cli/cli) and [Zaq? Wiedmann's](https://gitlab.com/zaquestion) [lab](https://github.com/zaquestion/lab).
+Lab has served as the foundation for many of the GitLab CI/CD commands including ci view and ci trace. i'll glab auth login and then you can do the above
+
+---
+
+glab auth login done
+
+---
+
+fix docs/android/fdroid/app.tarane.yml and set up reproducible-build checks (Cargo / Gradle deterministic flags) so it's ready once Tarane has a few more releases. and im inside codeberg guide me
+
+---
+
+Codeberg has changed its Terms of Use. [View complete changes](https://codeberg.org/Codeberg/org/compare/17bdb39b0c1ecd0e423f3ba592650ce57fcdfbf5..71149c7fc95ccfeae36109b5cddca339e4aa1473?files=TermsOfUse.md#diff-d760d688bb9b929b62db808bfc76abe4493d095a).
+LLM-generated content is being restricted. [View change](https://codeberg.org/Codeberg/org/commit/71149c7fc95ccfeae36109b5cddca339e4aa1473) or [read the blog post](https://blog.codeberg.org/protecting-our-floss-commons-from-llms.html)
+Cryptocurrency projects are no longer allowed. [View change](https://codeberg.org/Codeberg/org/commit/f383b648fd733ab88083dc390b91e77cd7589980)
+[Issues](https://codeberg.org/issues)[Pull requests](https://codeberg.org/pulls)[Milestones](https://codeberg.org/milestones)[Explore](https://codeberg.org/explore/repos)[Donate](https://donate.codeberg.org/)
+[IzzyOnDroid](https://codeberg.org/IzzyOnDroid)/[repodata](https://codeberg.org/IzzyOnDroid/repodata)
+[Code](https://codeberg.org/IzzyOnDroid/repodata)[Issues28](https://codeberg.org/IzzyOnDroid/repodata/issues)[Pull requests](https://codeberg.org/IzzyOnDroid/repodata/pulls)[Projects](https://codeberg.org/IzzyOnDroid/repodata/projects)[Wiki](https://codeberg.org/IzzyOnDroid/repodata/wiki)[Activity](https://codeberg.org/IzzyOnDroid/repodata/activity)
+Guidelines
+Please ensure you've completed all of the following.
+App meta-data
+Link to the source code
+Provide a direct link to the app's source code repository.
+Link to app in another app store
+If available, provide a link to the app in another app store (e.g., Google Play, F-Droid)
+License used
+Specify the license under which the app is distributed
+Categories
+Select all applicable categories for the app (at least one, max 5)
+Summary
+Provide a brief summary of the app (1-2 sentences)
+Description
+Provide a detailed description of the app
+Technical instructions
+Build instructions
+Provide clear instructions on how to build the app from source at the command line. If you use a CI (Woodpecker, Forgejo/Github Actions) for your release builds, please also include a link to the corresponding workflow.
+AI Tools Usage
+If any "AI" tools were used during the development of this app, please fill the following fields below.
+Assistance Level
+How extensively were the "AI" tools used?
+"AI" Tool(s)
+Name of the "AI" tool(s) used during development (e.g., ChatGPT, Claude, Ollama, OpenCode)
+What did the tools help with, and how?
+Briefly describe what the tools were used for (e.g., brainstorming, boilerplate generation, architecture, UI-design, debugging, documentation, vibe-coding), and how they contributed.
+AI Accountability
+Please confirm the following regarding "AI"-generated contributions.
+Further Notices
+For example, if you are not the developer of the app or would like to explain certain aspects of the app, that may affect its inclusion. Please include any relevant links or references.
+Reminder: Please don't forget to include the app's name in the issue title.
+Thanks for requesting a new app! We will review your request and get back to you soon enough.
+[app-request](https://codeberg.org/IzzyOnDroid/repodata/issues?labels=1152768)[needs/llm-check](https://codeberg.org/IzzyOnDroid/repodata/issues?labels=2347041)
+No milestone
+No project
+No assignees
+Powered by
+with [modifications](https://codeberg.org/Codeberg-Infrastructure/forgejo)
+Codeberg
+[Blog](https://blog.codeberg.org/)
+[Documentation](https://docs.codeberg.org/)
+[Community issues](https://codeberg.org/Codeberg/Community/issues)
+[Landing page](https://codeberg.org/about)
+[Contributing](https://codeberg.org/Codeberg/Contributing)
+[Report abuse](https://docs.codeberg.org/contact/#abuse)
+Association
+[Who are we?](https://docs.codeberg.org/getting-started/what-is-codeberg/#what-is-codeberg-e.v.%3F)
+[Bylaws / Satzung](https://codeberg.org/codeberg/org/src/en/bylaws.md)
+[Donate](https://docs.codeberg.org/improving-codeberg/donate/)
+[Join / Support](https://join.codeberg.org/)
+[Contact](https://docs.codeberg.org/contact/)
+Services
+[Codeberg Pages](https://codeberg.page/)
+[Codeberg Translate](https://translate.codeberg.org/)
+[Woodpecker CI](https://docs.codeberg.org/ci/#using-codeberg's-instance-of-woodpecker-ci)
+[Forgejo API](https://codeberg.org/api/swagger)
+[Status page](https://status.codeberg.eu/)
+Legal
+[Imprint / Impressum](https://codeberg.org/codeberg/org/src/Imprint.md)
+[Privacy Policy](https://codeberg.org/codeberg/org/src/PrivacyPolicy.md)
+[Licenses](https://codeberg.org/assets/licenses.txt)
+[Terms of Use](https://codeberg.org/codeberg/org/src/TermsOfUse.md)
+[Mastodon](https://social.anoxinon.de/@Codeberg) | Matrix Space [(Web link)](https://matrix.to/#/#codeberg-space:matrix.org) guide me
+
+---
+
+Done
+
+---
+
+what is more that's left
+
+---
+
+Commit & push to GitHub: All of today's changes (Tansen 4-phase implementation, TRADEMARK.md, NOTICE, BuildSignature.kt, BRAND_ENFORCEMENT.md, server/ Origin check, tarane-site/ Jam CTA, reproducible-build flags, and cleaned app.tarane.yml) are still uncommitted locally. only push this tansen still needs to be worked out
+
+---
+
+[NEW APP RELEASES](https://alternativeto.net/browse/new-apps/)|[BROWSE ALL APPS](https://alternativeto.net/browse/)|[TECH NEWS](https://alternativeto.net/news/all/)|[LISTS](https://alternativeto.net/lists/)Search
+[PrivacyNotes The end-to-end encrypted home for your notes, tasks, files, and journal.](https://privacynotes.app/go/ato)[Official Partner](https://alternativeto.net/software/privacynotes/about/)[Visit site](https://privacynotes.app/go/ato)
+[Home](https://alternativeto.net/)
+[Suggest a new application](https://alternativeto.net/manage-item/)
+Suggest a new application
+Here you can submit apps to AlternativeTo. The form itself is straightforward, but we do have rules about what gets listed — the ones people trip over are linked below, and the rest are in the [FAQ](https://alternativeto.net/faq/#submitting-applications).
+Before you fill in the form
+We decline a fair number of submissions, and it is much better to find that out now than after waiting in the queue. These are the questions that come up most often:
+Will it be accepted?
+[What we don't accept](https://alternativeto.net/faq/#why-wasn-t-my-software-app-approved)
+[Why similar apps are already listed](https://alternativeto.net/faq/#why-wasn-t-my-app-approved-when-some-similar-apps-are-already-listed)
+[Apps only available in some countries](https://alternativeto.net/faq/#what-s-your-policy-about-apps-restricted-to-geographical-areas)
+[Apps that aren't released yet](https://alternativeto.net/faq/#can-i-add-not-released-apps-websites-software-to-the-site)
+[Hardware](https://alternativeto.net/faq/#can-i-add-hardware-to-alternativeto)
+[Which languages we allow](https://alternativeto.net/faq/#what-languages-are-allowed)
+Filling in the form
+[Same name as an existing app](https://alternativeto.net/faq/#i-want-to-add-an-application-with-the-same-name-as-an-existing-app-how-can-i-do-that)
+[Pro and free versions of one app](https://alternativeto.net/faq/#can-i-add-multiple-versions-of-an-application-like-a-pro-and-a-free-version)
+[Icon size and format](https://alternativeto.net/faq/#what-are-the-recommended-image-specifications-for-the-icon-on-the-app-page)
+[Links in the description](https://alternativeto.net/faq/#can-i-put-links-in-the-description)
+[UTM tags on the website link](https://alternativeto.net/faq/#i-m-a-developer-can-i-add-utm-tags-to-the-official-website-link-of-my-product-to-track-the-traffic-from-alternativeto)
+Once you have submitted, you can follow your app on the My submissions page in your profile menu.
+Reviews can take a while
+We get far more app submissions than we have time to review. The normal queue holds several thousand apps and is growing faster than we can review it, so most apps in it will not be looked at for a very long time. When you have filled in the form you can choose to move your app to the front of the queue for a one-time fee, shown before you pay. Priority submissions are usually reviewed within 1-2 business days, and we tell you what would make the listing stronger. Over holidays or busy periods it can take up to a week.
+Some submissions get moved up for free, for example those from power users and long-time contributors.
+Main infoApp Name • RequiredName only, no tagline or domain. Use the official name with correct spelling and letter case.
+Website • RequiredOfficial website of the app / software.
+Short DescriptionWhat is the main purpose of this app / software? Keep it short, preferably in one concise sentence.
+Full DescriptionA longer description of the application; this could be written by yourself or taken from official material.
+Supported LanguagesEnglish
+Specify the languages supported by the app, English is required for now.
+Pricing • Required Free Freemium Free for personal use Commercial
+Source codeProprietaryThe source is not published.
+Open sourcePublished under an OSI-approved licence (MIT, GPL, Apache, ...).
+Source availableThe source is published, but the licence is not OSI-approved (BUSL, SSPL, Elastic, ...).
+Tags
+Tags decide which categories the app shows up in. Describe what the app is and what it does.
+Tags • RequiredAdd tags...
+Tags are used to place the application in categories and 'Application Type'. Application types are a sort of sub category and a way to describe the main purpose of the app.
+Will be placed in categories ...
+Features
+Depending on what type of app you are editing / adding we highlight some features that may be relevant for this type of app. Please take a look at these and select the ones you know this app supports.
+Platforms
+Where the app runs, and the stores people can get it from.
+Platforms • RequiredSelect platform, type to show more...
+Add supported platforms. Only add desktop / mobile OS if the app has an app for the platform. For web apps only use online and / or SaaS.
+Author / Social Media
+Who makes the app, when it came out, and where they post about it.
+Company / Author • RequiredSelect a company or author
+Name of the company or individual that created the app.
+Release DateWhen the app first came out. Leave today's date for a brand-new app. For an older one, any date in the year it launched is fine; it keeps the app out of the new apps lists and shows its age on the app page.
+Social mediaOnly the networks the app actually has a profile on. Pick one below to add it.
+Add a social network...XFacebookMastodonBlueskyThreadsDiscordRedditInstagramYouTubeTikTokLinkedIn
+Install with a package manager
+Commands people can paste into a terminal to install the app.
+Package managersThe app's identifier in each package manager, or a link to its package page. Leave empty where it isn't available. These become install commands on the app page, so only add the official package. Each one is checked against its catalogue when you save; identifiers are case-sensitive.
+winget
+Homebrew cask
+Homebrew formula
+Flathub
+Scoop (main bucket)
+Scoop (extras bucket)
+Icon & Screenshots
+The icon shows next to the app's name across the site. Screenshots show what the app looks like in use.
+Application Icon • RequiredDrag an icon here or click to select an icon to upload. JPEG, PNG, SVG or WebP.
+A square image, 128x128 or bigger, with transparent background is suggested. [More about icons in our FAQ.](https://alternativeto.net/faq/#how-do-i-extract-icons-from-windows-and-mac-applications)
+Upload icon by URLOr you can just paste a URL and it will be uploaded automatically.
+ScreenshotsDrag screenshots here, or click to upload screenshots. JPEG, PNG, or WebP.
+The size limit for each screenshot is 3MB at the moment. Animated screenshots is not supported. Please submit a YouTube video below to provide animated info.
+Upload screenshot by URLOr you can just paste a URL and it will be uploaded automatically.
+Remember to add screenshots. We may deny submissions that are missing these. An icon is required.
+VideosAdd a new video URLWe only support YouTube right now. Just paste the URL above and the video will be added.
+Meta
+A short note on what you changed and why, for the people who review edits.
+Note about your changesIf you want to explain your changes you can do it here. It's totally optional but it may help the admin approve your changes quicker.
+Remember to add screenshots. We may deny submissions that are missing these. An icon is required. [Go to field](https://alternativeto.net/manage-item/#icon-screenshots)
+Submit the application
+[Main info](https://alternativeto.net/manage-item/#main-info)
+[Tags](https://alternativeto.net/manage-item/#tags)
+[Features](https://alternativeto.net/manage-item/#features)
+[Platforms](https://alternativeto.net/manage-item/#platforms)
+[Author / Social Media](https://alternativeto.net/manage-item/#author-social-media)
+[Install with a package manager](https://alternativeto.net/manage-item/#install-with-a-package-manager)
+[Icon & Screenshots](https://alternativeto.net/manage-item/#icon-screenshots)
+[Meta](https://alternativeto.net/manage-item/#meta)
+AlternativeTo is a free service that helps you find better alternatives to the products you love and hate.
+The site is made by [Ola](https://alternativeto.net/u/ola/) and [Markus](https://alternativeto.net/u/markus/) in Sweden, with a lot of help from our friends and colleagues in Italy, Finland, USA, Colombia, Philippines, France and contributors from all over the world. That's right, all the lists of alternatives are crowd-sourced, and that's what makes the data powerful and relevant.
+Feel free to send us your questions and feedback at [hello@alternativeto.net](mailto:hello@alternativeto.net), on our [Discord](https://discord.gg/VS45yNS) or on our social media channels [X](https://x.com/alternativeto), [Mastodon](https://mas.to/@alternativeto), [Bluesky](https://bsky.app/profile/alternativeto.net), [Threads](https://www.threads.com/@alternativetonet), [Instagram](https://www.instagram.com/alternativetonet/), or [LinkedIn](https://www.linkedin.com/company/alternativeto/). If you like AlternativeTo, please consider supporting us using [Liberapay](https://en.liberapay.com/alternativeto/) or [PayPal](https://www.paypal.com/donate/?business=paypal%40alternativeto.net&item_name=Support+AlternativeTo).
+[FAQ](https://alternativeto.net/faq/)
+[Terms of Use](https://alternativeto.net/about/terms/)
+[Privacy Policy](https://alternativeto.net/about/privacy/)
+[Cookie Policy](https://alternativeto.net/about/cookie-policy/)
+[About AlternativeTo](https://alternativeto.net/about/)
+[Badges for your site](https://alternativeto.net/badges/)
+[Become a Partner](mailto:partners@alternativeto.com)
+[Preferred Source on Google](https://google.com/preferences/source?q=alternativeto.net)
+[© 27 Kilobyte AB · org.nr 556765-3216 · Stockholm](https://alternativeto.net/about/#company)|Build: Docker_20261213.2 | Version: app-router now guide me here
+
+---
+
+done
+
+---
+
+We have to tighten Tansen ai more for it perform better like Queue Mona lisa to place  mona lisa on queue, also voice recognizitatio isn't that good, it picks up song every 2 out of 20. Like also english and hindi should be listened to simultaneously, im getting option to select, whenever i tap on mic.
+
+---
+
+Is there any bug in the latest debug apk as i have called out tansen many times but i dont hear its listening noice
+
+---
+
+I think we need to improve its song-recognization, like when there are many songs with same name, it should start playing the top most popular song as well as dialgoue should appear for user to select and it should go away if user selects nothing in 5 sec. We should improve voice recognization for indian accents, better artist name recog as well because cant seem to understand and VTT properly
+
+---
+
+continue
+
+---
+
+i think we should also accept tan or just sen to awaken ai and requested song search should be looked out in their library and if not found then do online search and play the most popular one, alongside making sure dialog box appears for song with same names. Improve this AI feature in any you'd like to
+
+---
+
+Unlink my gitub, i dont wanna showcase it in the app
+
+---
+
+you can just show my name as manish
+
+---
+
+I think we can configure better when User has not entered any api or toggled ai asissted features on(User has only turned on Enable Ai features). Also i think the space is being in settings as there is a lot of space in upper area and also replace profile photo with settings icon. It would be better for user navigation
+
+---
+
+[Issues](https://codeberg.org/issues)[Pull requests](https://codeberg.org/pulls)[Milestones](https://codeberg.org/milestones)[Explore](https://codeberg.org/explore/repos)[Donate](https://donate.codeberg.org/)
+[New repository](https://codeberg.org/repo/create)
+[New migration](https://codeberg.org/repo/migrate)
+[New organization](https://codeberg.org/org/create)
+Signed in as alenbosh
+[Profile](https://codeberg.org/alenbosh)
+[Starred](https://codeberg.org/alenbosh?tab=stars)
+[Subscriptions](https://codeberg.org/notifications/subscriptions)
+[Settings](https://codeberg.org/user/settings)
+[Help](https://docs.codeberg.org/)
+Sign out
+[IzzyOnDroid](https://codeberg.org/IzzyOnDroid)/[repodata](https://codeberg.org/IzzyOnDroid/repodata)
+Issues Pull requests Releases(Email only)
+[Code](https://codeberg.org/IzzyOnDroid/repodata)[Issues30](https://codeberg.org/IzzyOnDroid/repodata/issues)[Pull requests](https://codeberg.org/IzzyOnDroid/repodata/pulls)[Projects](https://codeberg.org/IzzyOnDroid/repodata/projects)[Wiki](https://codeberg.org/IzzyOnDroid/repodata/wiki)[Activity](https://codeberg.org/IzzyOnDroid/repodata/activity)
+[AppRequest] Tarane #1120
+Closed
+opened yesterday by [alenbosh](https://codeberg.org/alenbosh) · 2 comments
+[alenbosh](https://codeberg.org/alenbosh) commented [yesterday](https://codeberg.org/IzzyOnDroid/repodata/issues/1120#issue-8613605)
+Copy link
+Copy Markdown
+Quote reply
+Reference in a new issue
+Edit
+Guidelines
+I am the developer of the app. (If not, please explain the developer's stance on this inclusion request in the Further Notices section.)
+The app complies with the [App Inclusion Policy](https://izzyondroid.org/docs/general/AppInclusionPolicy/).
+The app is not already listed in the repo or issue tracker.
+The [Fastlane](https://izzyondroid.org/docs/general/Fastlane/) folder is available in the app's repo.
+Link to the source code
+https://github.com/manish0467/tarane
+Link to app in another app store
+No response
+License used
+GPL-3.0-only
+Categories
+Internet, Multimedia
+Summary
+Native YouTube Music and podcast client for Android with a Rust core, offline downloads, karaoke lyrics, and Listen Together rooms.
+Description
+Tarane plays YouTube Music and podcasts on Android with a Kotlin and Jetpack Compose UI over a Rust core (bridged via UniFFI). It has no ads and no account of its own.
+Features:
+Home, search, artists, albums, playlists, charts, and podcasts from YouTube Music
+Optional Google sign-in for your library, likes, and playlists
+Background playback, queue, offline downloads, Smart Offline mix, and song cache
+Word-by-word synced karaoke lyrics with hold-to-define word lookup
+Listen Together (Jam) rooms synced over a WebSocket relay
+10-band equalizer with presets, SponsorBlock, Last.fm / ListenBrainz scrobbling, Spotify playlist import, and Android Auto
+Build instructions
+Prerequisites: JDK 21, Android SDK (platform 37.2, NDK 27.2.12479018), Rust 1.100.1, cargo-ndk 4.1.2.
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-androidcargo install cargo-ndk@4.1.2 --lockedcd android./gradlew assembleRelease
+(Use ./gradlew assembleRelease -Pfdroid for the unsigned universal F-Droid build without self-updater.)
+Release CI workflow: https://github.com/manish0467/tarane/blob/main/.github/workflows/release.yml
+Assistance Level
+Moderate – Used for specific tasks or modules
+"AI" Tool(s)
+Antigravity, Codex
+What did the tools help with, and how?
+Assisted with feature implementation, refactoring, unit tests, debugging, and documentation across the Kotlin/Compose Android UI and Rust core. All changes are reviewed, built, and tested by the maintainer on device and in CI before release.
+AI Accountability
+The human developer(s) reviewed and edited all "AI"-generated outputs
+The human developer(s) ran manual tests and manually verified all changes
+Further Notices
+Package ID: app.tarane
+Official signing certificate SHA-256: C3:F1:1E:13:70:0B:02:91:96:A3:88:D5:3D:C4:CC:CE:15:69:6B:95:34:7C:F3:E1:60:1E:F6:43:53:E9:98:71
+Release APKs on GitHub include tarane-<version>-android-universal.apk and per-ABI splits (arm64-v8a, armeabi-v7a, x86_64) plus SHA256SUMS.txt.
+Fastlane metadata (title, summary, description, icon, screenshots, changelogs) is at fastlane/metadata/android/en-US/.
+Anti-Features: NonFreeNet (YouTube Music and optional Spotify/Last.fm/ListenBrainz/SponsorBlock) and Tracking (optional Google sign-in records email, name, and YouTube handle to a sign-up list, disclosed in PRIVACY.md).
+Built on ytm-rs (GPL-3.0, https://github.com/grapedjuice/ytm-rs), credited in README.md and NOTICE.
+[alenbosh](https://codeberg.org/alenbosh) added the [app-request](https://codeberg.org/IzzyOnDroid/repodata/issues?labels=1152768)[needs/llm-check](https://codeberg.org/IzzyOnDroid/repodata/issues?labels=2347041) labels [yesterday](https://codeberg.org/IzzyOnDroid/repodata/issues/1120#issuecomment-29820224)
+[izzy](https://codeberg.org/izzy) commented [18 hours ago](https://codeberg.org/IzzyOnDroid/repodata/issues/1120#issuecomment-29853365)
+Owner
+Copy link
+Copy Markdown
+Quote reply
+Reference in a new issue
+[Report content](https://codeberg.org/report_abuse?type=comment&id=29853365)
+I'm afraid this goes beyond the level of LLM assistance we accept here. Quoting from our policy (emphasis mine):
+Using LLMs for research, brainstorming, inspiration, debugging, look-ups, and comparable „read-only“ tasks, is acceptable – provided their output is not included in the app's code.
+So sorry for the inconvenience, but we'll have to decline. As you've been transparent, we'll give your app a quick review, though:
+/cronos scan https://github.com/manish0467/tarane/releases/download/v1.2.0/tarane-1.2.0-android-arm64-v8a.apk
+[izzy](https://codeberg.org/izzy) closed this issue [18 hours ago](https://codeberg.org/IzzyOnDroid/repodata/issues/1120#issuecomment-29853371)
+[katastima-cronos](https://codeberg.org/katastima-cronos) commented [18 hours ago](https://codeberg.org/IzzyOnDroid/repodata/issues/1120#issuecomment-29853395)
+Copy link
+Copy Markdown
+Quote reply
+Reference in a new issue
+[Report content](https://codeberg.org/report_abuse?type=comment&id=29853395)
+APK Scan Result
+URL: https://github.com/manish0467/tarane/releases/download/v1.2.0/tarane-1.2.0-android-arm64-v8a.apk
+JSON Report: see attached file (scan-apk10698543685660494223.apk.json)
+Scan Result - Click to expandScanned APK:
+Name: Tarane
+Package: app.tarane
+Version: 1.2.0 (1002000)
+SDK:
+MinSDK: 26 (Android 8.0 - O - Oreo)
+TargetSDK: 35 (Android 15 - V - Vanilla Ice Cream)
+File: scan-apk10698543685660494223.apk
+SHA-256: 1a6e22f3427e9f43f46208d3658fd26ef0563e2af2bd5bee51ed22dee8349655
+Manifest verification:
+Dangerous permissions
+android.permission.READ_EXTERNAL_STORAGE
+android.permission.RECORD_AUDIO
+android.permission.REQUEST_INSTALL_PACKAGES
+android.permission.SYSTEM_ALERT_WINDOW
+Permissions:
+android.permission.ACCESS_NETWORK_STATE
+android.permission.FOREGROUND_SERVICE
+android.permission.FOREGROUND_SERVICE_DATA_SYNC
+android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK
+android.permission.INTERNET
+android.permission.MODIFY_AUDIO_SETTINGS
+android.permission.POST_NOTIFICATIONS
+android.permission.READ_EXTERNAL_STORAGE
+android.permission.RECEIVE_BOOT_COMPLETED
+android.permission.RECORD_AUDIO
+android.permission.REQUEST_INSTALL_PACKAGES
+android.permission.SYSTEM_ALERT_WINDOW
+android.permission.WAKE_LOCK
+android.permission.WRITE_EXTERNAL_STORAGE (min: -1, max: 28)
+app.tarane.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+Found 15 permissions.
+Libraries detected:
+Android Emoji2 Compat (/androidx/emoji2): UI Component, Apache-2.0
+Android Jetpack VersionedParcelable (/androidx/versionedparcelable): Utility, Apache-2.0
+Android Support v4 (/android/support/v4): Development Framework, Apache-2.0
+Androidx Core (/androidx/core): Utility, Apache-2.0
+Androidx Graphics (/androidx/graphics): Utility, Apache-2.0
+AndroidX Media (/androidx/media): Utility, Apache-2.0
+AndroidX Media3 (/androidx/media3): Utility, Apache-2.0
+Jetpack Compose (/androidx/compose): Development Framework, Apache-2.0
+Jetpack WindowManager Library (/androidx/window): Utility, Apache-2.0
+JNA (/com/sun/jna): Utility, Apache-2.0
+Lifecycle (/androidx/lifecycle): Utility, Apache-2.0
+OkHttp (/com/squareup/okhttp): Utility, Apache-2.0
+ProfileInstaller (/androidx/profileinstaller): Utility, Apache-2.0
+Room (/androidx/room): Utility, Apache-2.0
+Startup (/androidx/startup): Utility, Apache-2.0
+WorkManager (/androidx/work): Utility, Apache-2.0
+16 libraries found.
+Offending libraries:
+No offending libraries detected.
+Signature verification:
+Verified by apksig: Verified
+Number of certificates: 1
+Certificate #1
+Key Algorithm Name: SHA384withRSA
+Subject:
+CN=Tarane, O=Tarane
+Not Before: 2026-12-03T07:53:22
+Not After: 2054-04-20T07:53:22
+SHA-256: c3f11e13700b029196a388d53dc4ccce15696b95347cf3e1601ef64353e99871
+Public Key
+Algorithm/Size (bits): RSA/4096
+Android Signing Block verification:
+Google blocks:
+Has "Dependency Info" block (0x504B4453): Yes
+Issues
+WARNING - APK signing block contains the dependency info blockPlease add the following to your build.gradle:
+android { dependenciesInfo { // Disables dependency metadata when building APKs (for IzzyOnDroid/F-Droid) includeInApk = false // Disables dependency metadata when building Android App Bundles (for Google Play) includeInBundle = false } }
+For some background: that BLOB is supposed to be just a binary representation of your app's dependency tree. But as it's encrypted with a public key belonging to Google, only Google can read it – and nobody else can even verify what it really contains.
+More details can be found e.g. in our documentation on [Signing Block Checks](https://izzyondroid.org/about/security/ApkScans/#signingblock-checks) at our website, and in our blog article [Ramping up security: additional APK checks are in place with the IzzyOnDroid repo](https://android.izzysoft.de/articles/named/iod-scan-apkchecks#blobs).
+Triggered by [@izzy](https://codeberg.org/izzy) ([#1120 (comment)](https://codeberg.org/IzzyOnDroid/repodata/issues/1120#issuecomment-29853365))
+[scan-apk10698543685660494223.apk.json](https://codeberg.org/attachments/056ab85f-0616-4ab9-a6c7-ee6e00df6600)13 KiB
+[izzy](https://codeberg.org/izzy) added [passed/metadata](https://codeberg.org/IzzyOnDroid/repodata/issues?labels=1166246)[llmsubstantial](https://codeberg.org/IzzyOnDroid/repodata/issues?labels=1433370) and removed [needs/llm-check](https://codeberg.org/IzzyOnDroid/repodata/issues?labels=2347041) labels [18 hours ago](https://codeberg.org/IzzyOnDroid/repodata/issues/1120#issuecomment-29853470)
+WritePreview
+Drop files or click here to upload.
+[app-request](https://codeberg.org/IzzyOnDroid/repodata/issues?labels=1152768)[llmsubstantial](https://codeberg.org/IzzyOnDroid/repodata/issues?labels=1433370)[passed/metadata](https://codeberg.org/IzzyOnDroid/repodata/issues?labels=1166246)
+No milestone
+No project
+No assignees
+3 participants
+Notifications
+Time tracker
+Due dateNo due date set.
+DependenciesNo dependencies set
+ReferenceIzzyOnDroid/repodata#1120
+Powered by
+with [modifications](https://codeberg.org/Codeberg-Infrastructure/forgejo)
+Codeberg
+[Blog](https://blog.codeberg.org/)
+[Documentation](https://docs.codeberg.org/)
+[Community issues](https://codeberg.org/Codeberg/Community/issues)
+[Landing page](https://codeberg.org/about)
+[Contributing](https://codeberg.org/Codeberg/Contributing)
+[Report abuse](https://docs.codeberg.org/contact/#abuse)
+Association
+[Who are we?](https://docs.codeberg.org/getting-started/what-is-codeberg/#what-is-codeberg-e.v.%3F)
+[Bylaws / Satzung](https://codeberg.org/codeberg/org/src/en/bylaws.md)
+[Donate](https://docs.codeberg.org/improving-codeberg/donate/)
+[Join / Support](https://join.codeberg.org/)
+[Contact](https://docs.codeberg.org/contact/)
+Services
+[Codeberg Pages](https://codeberg.page/)
+[Codeberg Translate](https://translate.codeberg.org/)
+[Woodpecker CI](https://docs.codeberg.org/ci/#using-codeberg's-instance-of-woodpecker-ci)
+[Forgejo API](https://codeberg.org/api/swagger)
+[Status page](https://status.codeberg.eu/)
+Legal
+[Imprint / Impressum](https://codeberg.org/codeberg/org/src/Imprint.md)
+[Privacy Policy](https://codeberg.org/codeberg/org/src/PrivacyPolicy.md)
+[Licenses](https://codeberg.org/assets/licenses.txt)
+[Terms of Use](https://codeberg.org/codeberg/org/src/TermsOfUse.md)
+[Mastodon](https://social.anoxinon.de/@Codeberg) | Matrix Space [(Web link)](https://matrix.to/#/#codeberg-space:matrix.org) i recieved this from izzydroid what should be my next steps
+
+---
+
+yes do all of this but leave out Tansen ai voice assistant part as it is still not ready
+
+---
+
+Remove obtanium from my webpage as i dont yet wanna let anyone access to github, Instead add obtanium to the github
+
+---
+
+CI actions failede
+
+---
+
+Can we allow/configure android phone's google voice assistant to access the app and do the things tarane does
+
+---
+
+yes and make tarane default player for music. As tarane is just youtube music with addons right
+
+---
+
+Also i think we can add one more thing like whenever tansen is called it should open and use google vtt as i experinece better use whenevr i use the mic
+
+---
+
+Make it also use google service whenever i user places the app in background and if the user is online
+
+---
+
+can you check if there's any fault as it is opening up google vtt at all
+
+---
+
+Tansen already has a decent foundation (wake grammar, multi-language ranking, fuzzy title/artist matching, diagnostics, baseline harness), so the "raw" feel is mostly in four places: no voice feedback, slow/heavy decode path, narrow command grammar, and no measured tuning loop. Concrete improvements, roughly in impact order:
+1. Close the feedback loop (biggest UX win)
+Right now a background command is confirmed only by a chime and a Toast:
+- TansenService.kt:341-350 — feedback is Toast.makeText(...), which is useless from a pocket or locked screen.
+- PlayerModel.kt:285-296 — foreground feedback goes to an in-app message stream, so “What’s playing?” produces silence in background.
+- Rejections in WakePhrase.finish (TansenListener.kt:233-282) are completely silent.
+Add:
+- Local TextToSpeech replies (localized with the existing VoiceLanguage set), opt-out in Settings. e.g. “Playing Yellow by Coldplay”, “I couldn’t find that song”, “Which one: option 1…”. Update PRIVACY.md since Android TTS is on-device.
+- Distinct earcons or haptics for “heard you but didn’t understand” vs “timed out” vs “accepted”.
+- Reflect result text in the foreground notification while the service is running.
+2. Cut post-wake latency and battery use
+The decode path does far more work than needed:
+- TansenListener.kt:344, 381-386: the entire 12-second rolling audio buffer (including pre-wake silence) is fed into the full decoder and into every enabled language model on each wake.
+- TansenSpeech.kt:310-341: all optional models are decoded concurrently even when English already parsed cleanly.
+- TansenService.kt:136-145, 336-340: a new MediaController connection is built for every wake cue, done cue, and command.
+Improvements:
+- Trim audio to the utterance start (detect first speech frame after the previous reset) instead of decoding up to 12 s.
+- Decode English first; only run optional languages if English fails or scores low, or run only the preferred/active language. Cache models rather than loading all of them each wake.
+- Keep one long-lived MediaController in the service.
+- Consider dispatching on stable partial results once a verb + enough title confidence is present, rather than waiting for the full utterance.
+3. Expand command coverage and parser quality
+Tansen.kt (~600 lines) is a regex chain with some sharp edges:
+- Tansen.kt:83 artist separator includes from, so “play a song from Moana” becomes title “a song”, artist “Moana” (parseWantedSong, lines 174-182). Same issue with songFiller not handling “a song”, “some music”, etc.
+- Tansen.kt:40-41: polite prefixes only work after “Tansen”, so “please Tansen play…” is rejected.
+- Missing common intents: volume up/down/mute, playback speed, “play something/anything by X”, “play more like this”, “play my liked songs”, “play the album/playlist X”, “next/previous episode”, “like/save this”, “skip 30 seconds” variants.
+- parseSpokenNumber only handles English words; Hindi/Spanish/French numbers and Devanagari digits aren’t covered, and localised parsing in TansenSpeech.kt:42-202 is hand-maintained regex per language.
+Move intent/entity parsing into ytm-core (as ROADMAP.md already describes: “Rust core, JSON schema”) or at minimum refactor to table-driven patterns, and share one test corpus between Android, desktop harness, and Rust. That also removes the drift risk between Kotlin and the Python harness.
+4. Make disambiguation work in the background
+Ambiguity handling currently depends on TansenForeground.isForeground:
+- MusicCommandPlayer.kt:209, 376, 436 — background/duplicate-show or tied-episode cases silently pick the first match.
+- Song ambiguity auto-plays the top hit immediately and only offers a 5-second picker in foreground.
+Consider:
+- Voice follow-up (“Which one? Say one or two”), or one retry through the recognizer for a numbered selection.
+- Notification action buttons for choices when screen is off.
+- Tune confidence thresholds using rankMatches scores instead of score >= topScore - 15, and say/announce what was chosen.
+5. Tighten wake-word reliability
+- TansenListener.kt:107 wake regex matches bare tan/sen; the grammar also includes "dance and", "then send", "ten", "send". That’s a deliberate tradeoff but is a likely source of false wakes in conversation or TV audio.
+- Add a confidence/second-stage check (e.g. require wake+verb or wake with sufficient energy/score) and measure false wakes per hour before loosening.
+- Support more natural variants (“Hey Tansen”), and make sure cancellation phrases (“never mind”, “stop”) behave consistently.
+6. Build a real tuning loop
+- TansenDiagnostics counters are collected but snapshot()/reset() are never used in production (only tests). Surface them in Settings → Tansen (local aggregates only) so users/developers can see wake count, accepted/rejected, timeouts, end-of-speech-to-cue latency.
+- tools/tansen-baseline/starter-manifest.json still has consent: false placeholders. Record a consented fixture set across quiet room, phone speaker music, Bluetooth, pocketed, locked Realme (per docs/android/TANSEN.md), then use harness.py run/compare --fail-on-regression before changing grammar, ranking weights, or model routing.
+- Add unit tests in TansenTest.kt for every new phrasing and for the parser bugs above.
+Suggested first slice
+If you want to start with the highest value-to-effort changes, I’d do:
+1. Local TTS + error earcon feedback in TansenService.
+2. Reuse a single MediaController.
+3. Trim the audio buffer and decode optional languages only on demand.
+4. Fix parseWantedSong/polite-prefix/volume commands in Tansen.kt.
+5. Expose diagnostics in Settings.
+Want me to implement any of these now — for example the service feedback + controller reuse + parser fixes? Investigate and tell me if i should do this
+
+---
+
+i did these Implemented all five Tansen improvements:
+1. Reused MediaController — TansenService.kt now lazily builds one long-lived MediaController behind a mutex and releases it only in onDestroy(), removing per-command controller creation.
+2. On-device TTS + notification status — added opt-out Android TTS (Settings → Tansen → Speak Tansen replies), offline-voice filtering, notification last-status updates, and feedback suppression for newly started songs (TansenVoiceActions.kt, TansenService.kt, HandsFreeSetup.kt).
+3. Audio trimming + selective language decoding — TansenListener.kt trims leading silence with 400 ms pre-roll; TansenSpeech.kt skips optional Vosk models when the English transcript is confident and otherwise decodes preferred/warm models before cold ones.
+4. Parser fixes and new intents — fixed polite-prefix handling and soundtrack from parsing; added volume up/down/mute/unmute, play something by X, and play my liked songs execution (Tansen.kt, MusicCommandPlayer.kt, PlayerModel.kt).
+5. Diagnostics UI — added TansenDiagnostics.snapshot() display and Reset under Settings → Tansen → Tansen diagnostics (HandsFreeSetup.kt, SettingsScreen.kt).
+Also updated PRIVACY.md, docs/android/TANSEN.md, and expanded TansenTest.kt.
+Verified with:
+- ./gradlew :app:testDebugUnitTest
+- ./gradlew :app:assembleDebug can you verify if i did it right
+
+---
+
+yes
+
+---
+
+i wanna install the new updated debug apk
+
+---
+
+Can you make sure it doesn't get turn on by song itself. Like a lyrics comes up which is similar to the wakeup word
+
+---
+
+Now can we make sure it only gets activated by user's voice and not surrounding people's voice, it may interrupt flow for user and result in unpleasant experience. I think google has native google voice recognition to aid our cause
+
+---
+
+Implement Real on-device speaker verification (Recommended) and keep Lightweight voiceprint + proximity gate (zero new dependencies),Require a stricter wake phrase + skip voiceprint on standby if Real on-device speaker verification (Recommended) doesn't work out, we'll look into the other two
+
+---
+
+I think we should also keep track of what user listened to when they closed the app, that way user can to resume to whatever he was listening to
+
+---
+
+i have recieved a PR on my repo, i wanna review it, check if it's alright or not, then i wanna check the apk before i merge it main. Also tell me what do i need to check in app
+
+---
+
+i have recieved a PR on my repo, i wanna review it, check if it's alright or not, then i wanna check the apk before i merge it main. Also tell me what do i need to check in app. @[tarane#3:Improve Android UX: shortcuts, adaptive widget, gestures, and theme p…]
+
+---
+
+These are Search screen & keyboard and Tab reselect & multi-select chrome alongside Song row swipes are perfect (but can't do much after selecting besides clearing selection, also selected info appears in two places as evident in SS, i think we should for it to be placed on top), Predictive back & player sheet it is not as smooth in animation. i dont have any to remove or edit a playlist currently, so i cant test 7 Snackbars & themes. The Dynamic app shortcuts is rough on the homepage as evident on SS, needs to be rearranged. in 2 only Now Playing widget, we have the heart feature which works, nothing else works . Also combine the required fixes you gave earlier and leave a request for changes comment
+
+---
+
+can you add downloads tag on the github, which will show no. of downloads.
+
+---
+
+can you add downloads tag on the github, which will show no. of downloads.  i think it is uasually placed in readme
+
+---
+
+i have recieved the updated PR from contributor
+
+---
+
+how much more time is left
+
+---
+
+what do i test, also i recieved a new comment i think
+
+---
+
+Widgets looks stale, Every other feature works as intended. In Multi-select, i dont have the like option but yeah every other works, Add to playlist is kinda stale as well
+
+---
+
+Widgets looks stale, Every other feature works as intended. In Multi-select, i dont have the like option but yeah every other works, Add to playlist is kinda stale as well, Add to queue message stays for way too long.  3) The Home pinned issue is fixed. 4) Dynamic launcher shortcuts and Song row swipes & Queue swipe  is good. 5) Predictive back & player sheet is better but delay is still visible, maybe we shold drop this. Dont know why but in pr apk build artist name is disappearing when in the main one, it doesn't. Also add your analysis and doubts into this and leave a comment on PR
+
+---
+
+Recieved an update on PR
+
+---
+
+What are the things to be tested here
+
+---
+
+1. Now playling widget is still stale, 2. Multi- select bulk like has abug where it allows reselection of already liked songs as well as idk why but i after i confim the selction and submit it, it reloads. 3.  Redesigned "Add to playlist" bottom sheet is alright. 4. snackbar duration is alright. 5. Back navigation speed & smoothness is good as well. But artist name is something new, Upload the SS of music one for the contributor to see and fix it. Leave an updated comment on PR
+
+---
+
+how do i upload pictures there
+
+---
+
+attach images through github cli
+
+---
+
+Skip to main content[Accessibility help](https://support.google.com/websearch/answer/181196?hl=en-IN)
+[AI Mode](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED%3A1797943450388&udm=50&REDACTED&aep=1&ntc=1&cs=1&sa=X&REDACTED&atvm=2)
+All
+[Videos](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&udm=vids&REDACTED&q=how+to+upload+images+on+github+PR&sa=X&REDACTED)
+[Images](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&udm=2&REDACTED&q=how+to+upload+images+on+github+PR&sa=X&REDACTED)
+[Forums](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&udm=forums&REDACTED&q=how+to+upload+images+on+github+PR&sa=X&REDACTED)
+[Shopping](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&udm=28&REDACTED&q=how+to+upload+images+on+github+PR&ved=1t:220175&ictx=111)
+[Short videos](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&udm=short_vids&REDACTED&q=how+to+upload+images+on+github+PR&sa=X&REDACTED)
+More
+Tools
+AI Overview
+You can attach images to a GitHub Pull Request description or comment by dragging and dropping, pasting from your clipboard, or using the GitHub CLI.GitHub Docs
+1. In the Browser (Easiest)
+GitHub automatically hosts uploaded images on its CDN (github.com/user-attachments/assets/...) and inserts the Markdown link for you.GitHub +1
+Drag and drop. Drag an image file directly from your computer into the PR description or comment box.
+Copy and paste. Copy an image or take a screenshot to your clipboard, click inside the text box, and press Ctrl + V (Cmd + V on Mac).
+File picker. Click the Attach files (paperclip) icon in the formatting toolbar above the text box, or click the "Paste, drop, or click to add files" footer at the bottom of the box.
+2. Via GitHub CLI (gh)
+If you work from the terminal (helpful on Linux or when scripting PRs), you can attach local images using the --attach flag (available in gh v2.99.0+):GitHub
+When creating a PR:bash
+gh pr create --title "Fix login UI" --attach ./screenshot.png
+Use code with caution.
+When editing an existing PR:bash
+gh pr edit <PR_NUMBER> --attach "./before.png#Before" --attach "./after.png#After"
+Use code with caution.
+When commenting on a PR:
+bash
+gh pr comment <PR_NUMBER> --attach ./screenshot.png
+Use code with caution.
+Supported Formats & Limits
+Supported formats. PNG, GIF, JPEG, and SVG.
+File size limit. Up to 10 MB per image.
+Visibility. Images uploaded to private repositories remain restricted to users with access to that repository.
+Note: If you want the image to be part of the repository's actual codebase (like updating a README or app assets) rather than just a PR comment, commit and push the image file to your PR branch instead.GitHub Docs
+Are you trying to:
+Embed screenshots into a PR description or commentCommit image files into the repository's codebaseAutomate image uploads via GitHub Actions or a script
+Let me know if you need steps for a specific workflow.
+AI can make mistakes, so double-check responses
+Try without personalization
++1
+GitHub
+tonkotsuboy/github-upload-image-to-pr: AI agent skill(e.g. ...
+#### This skill now prefers GitHub CLI's native --attach flag ( gh 2.99.0+). An AI agent skill that uploads local images to a GitH...
+GitHub Docs
+Attaching files - GitHub Docs
+GitHub file attachments: upload to issues, pull requests, and comments via browser drag-and-drop, file picker, formatting bar, ima...
+GitHub
+Attaching images in pull request · cli cli · Discussion #4745
+24 Aug 2026 — I built gh-image as a gh CLI extension to solve this. It replicates the browser's own upload flow, so images land at github.com/us...
+[Attaching files - GitHub DocsGitHub Docshttps://docs.github.com › get-started › writing-on-github](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files)
+You can attach files to issues, pull requests, and comments in your browser. You can also attach local images and videos from the command line with GitHub CLI.[Read more](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files#:~:text=You%20can%20attach%20files%20to,command%20line%20with%20GitHub%20CLI.)
+[Uploading images via the online editor: Rederict user- ...GitHubhttps://github.com › orgs › community › discussions](https://github.com/orgs/community/discussions/23840)
+They upload the images by dragging and dropping them into the github online editor. Or ...[Read more](https://github.com/orgs/community/discussions/23840#:~:text=They%20upload%20the%20images%20by,into%20the%20github%20online%20editor%E2%80%A6)
+People also ask
+Can I upload an image to GitHub?
+How to send an image in an API request?
+What is GitHub for idiots?
+Can GitHub handle images?
+[Attaching images in pull request · cli cli · Discussion #4745GitHubhttps://github.com › cli › cli › discussions](https://github.com/cli/cli/discussions/4745)
+24 Aug 2026 — Hi there isn't a way to upload images ... GitShot is a zero-config, agent-ready CLI that uploads images to GitHub issues, PRs, and comments.[Read more](https://github.com/cli/cli/discussions/4745#:~:text=Hi%20%F0%9F%91%8B%20there%20isn't%20a,to%20add%20it%3A%20%231895%20\(comment\)&text=GitShot%20is%20a%20zero%2Dconfig%2C%20agent%2Dready,GitHub%20issues%2C%20PRs%2C%20and%20comments.)
+[Upload image · Actions · GitHub MarketplaceGitHubhttps://github.com › marketplace › actions › upload-image](https://github.com/marketplace/actions/upload-image)
+Provide all required inputs: path : Path to the image(s) you want to upload. A multiline input is supported. upload-method : Where to upload the image.[Read more](https://github.com/marketplace/actions/upload-image#:~:text=Provide%20all%20required%20inputs%3A,Where%20to%20upload%20the%20image.)
+Videos
+[Github Upload Images (2022)YouTube · Rich McCue9 Dec 2021](https://www.youtube.com/watch?v=ATVm6ACERu8)
+YouTube · Rich McCue
+0:55
+Learn how to upload images to a new images folder on Github, including selecting and committing files.
+[Attach images and videos to issues and PRs with GitHub CLIYouTube · GitHub9 Sept 2026](https://www.youtube.com/watch?v=YHHjEet47_4)
+YouTube · GitHub
+4:21
+GitHub CLI's new attach feature allows AI agents to add screenshots and videos as proof of work to issues and PRs.
+[How To Upload Images To GitHub (Tutorial 2026)YouTube · Just Kristers13 Feb 2026](https://www.youtube.com/watch?v=cw8MdSAlPrQ)
+YouTube · Just Kristers
+1:51
+Upload images to GitHub by navigating to your repository, clicking "Add file," selecting "Upload files," and committing changes.
+[View all](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&udm=vids&REDACTED:1797943450388&q=how+to+upload+images+on+github+PR&sa=X&REDACTED)
+[Adding a file to a repository - GitHub DocsGitHub Docshttps://docs.github.com › repositories › managing-files](https://docs.github.com/en/repositories/working-with-files/managing-files/adding-a-file-to-a-repository)
+On GitHub, navigate to the main page of the repository. · Above the list of files, select the Add file dropdown menu and click Upload files. · To select the files ...[Read more](https://docs.github.com/en/repositories/working-with-files/managing-files/adding-a-file-to-a-repository#:~:text=On%20GitHub%2C%20navigate%20to%20the,main%20page%20of%20the%20repository.&text=Above%20the%20list%20of%20files%2C,menu%20and%20click%20Upload%20files.&text=To%20select%20the%20files%20you,or%20click%20choose%20your%20files.)
+[tonkotsuboy/github-upload-image-to-pr: AI agent skill(e.g. ...GitHubhttps://github.com › tonkotsuboy › github-upload-image...](https://github.com/tonkotsuboy/github-upload-image-to-pr)
+Upload the image file using the file input attached to the textarea — this triggers GitHub's internal upload pipeline and generates a persistent https://github.[Read more](https://github.com/tonkotsuboy/github-upload-image-to-pr#:~:text=Upload%20the%20image%20file%20using,and%20generates%20a%20persistent%20https%3A%2F%2Fgithub.com%2Fuser%2Dattachments%2Fassets%2F...)
+[Where do I upload images used in pull request messages?Stack Overflow2 answers · 14 years ago](https://stackoverflow.com/questions/10581196/where-do-i-upload-images-used-in-pull-request-messages)
+I want to make a GitHub pull request where the message contains screenshots. I know I can use the following markup: ![My screenshot](myscreenshot.png) ...
+[2 answers](https://stackoverflow.com/a/17573881) · Top answer: Now, github provide image hosting, is not necessary to use an external service. You only ...
+[How to upload images like png into GitHub repository?](https://stackoverflow.com/questions/23596369/how-to-upload-images-like-png-into-github-repository)
+4 answers
+11 May 2014
+[How to attach file to a GitHub issue? - Stack Overflow](https://stackoverflow.com/questions/10963205/how-to-attach-file-to-a-github-issue)
+13 answers
+9 Jun 2012
+[More results from stackoverflow.com](https://www.google.com/search?q=how+to+upload+images+on+github+PR+site:stackoverflow.com&sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&sa=X&REDACTED)
+[Provide a way to upload images for PR descriptions & ...GitHubhttps://github.com › cli › cli › issues](https://github.com/cli/cli/issues/4228)
+27 Aug 2021 — Please add a way to upload images to Github's hosting platform. I would like a simple way to include images in my PR descriptions. Proposed ...[Read more](https://github.com/cli/cli/issues/4228#:~:text=Please%20add%20a%20way%20to,Proposed%20solution)
+People also search for
+[How to upload image in GitHub README](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&q=How+to+upload+image+in+GitHub+README&sa=X&REDACTED)
+[How to upload files to GitHub repository command line](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&q=How+to+upload+files+to+GitHub+repository+command+line&sa=X&REDACTED)
+[How to upload pdf to GitHub repository](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&q=How+to+upload+pdf+to+GitHub+repository&sa=X&REDACTED)
+[How to add images to GitHub repository](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&q=How+to+add+images+to+GitHub+repository&sa=X&REDACTED)
+[How to upload video to GitHub readme](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&q=How+to+upload+video+to+GitHub+readme&sa=X&REDACTED)
+[GitHub video upload limit](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&q=GitHub+video+upload+limit&sa=X&REDACTED)
+[GitHub API upload image](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&q=GitHub+API+upload+image&sa=X&REDACTED)
+[Where is add file in GitHub](https://www.google.com/search?sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&q=Where+is+add+file+in+GitHub&sa=X&REDACTED)
+1
+[2](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&REDACTED&start=10&sa=N&REDACTED&REDACTED)
+[3](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&REDACTED&start=20&sa=N&REDACTED&REDACTED)
+[4](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&REDACTED&start=30&sa=N&REDACTED&REDACTED)
+[5](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&REDACTED&start=40&sa=N&REDACTED&REDACTED)
+[6](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&REDACTED&start=50&sa=N&REDACTED&REDACTED)
+[7](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&REDACTED&start=60&sa=N&REDACTED&REDACTED)
+[8](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&REDACTED&start=70&sa=N&REDACTED&REDACTED)
+[9](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&REDACTED&start=80&sa=N&REDACTED&REDACTED)
+[10](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&REDACTED&start=90&sa=N&REDACTED&REDACTED)
+[Next](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&biw=1448&bih=655&REDACTED:1797943450388&REDACTED&start=10&sa=N&REDACTED&REDACTED)
+Results are personalised-[Try without personalisation](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&REDACTED:1797943440998&ei=kHAqa42sPK-lhvcP_7vhiQ8&biw=1448&bih=655&uact=5&oq=how+to+upload+images+on+github+PR&REDACTED&sclient=gws-wiz-serp&peek_pws=0)
+India[Chitarpur, Jharkhand - Based on your past activity](https://www.google.com/search?q=how+to+upload+images+on+github+PR&sca_esv=502a08fb59d0fbc5&REDACTED%3A1797943440998&ei=kHAqa42sPK-lhvcP_7vhiQ8&biw=1448&bih=655&uact=5&oq=how+to+upload+images+on+github+PR&REDACTED&sclient=gws-wiz-serp#)
+- Update location
+[Help](https://support.google.com/websearch/?p=ws_results_help&hl=en-IN&fg=1)Send feedback
+[About](https://about.google/?utm_source=google-IN&utm_medium=referral&utm_campaign=hp-footer&fg=1)[Privacy](https://policies.google.com/privacy?hl=en-IN&fg=1)[Terms](https://policies.google.com/terms?hl=en-IN&fg=1)
+
+---
+
+i have recieved an update
+
+---
+
+recieved update on PR
+
+---
+
+Everthing looks good merge it and leave a good thank you comment on PR
+
+---
+
+what do i do next
+
+---
+
+Move Tansen onto its own local branch & sync main with PR #3
