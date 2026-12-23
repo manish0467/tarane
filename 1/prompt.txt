@@ -1,0 +1,153 @@
+Can you check and fix why i am unable use my speakers as microphone for voice input on this laptop
+
+---
+
+Welcome Alen  · Sun Dec 20, 11:20 PM
+
+ alen ~   23:20  ❯ sudo mv /etc/modprobe.d/alsa.conf /etc/modprobe.d/alsa.conf.bak
+sudo mv /etc/modprobe.d/alsa-base.conf /etc/modprobe.d/alsa-base.conf.bak
+mv ~/.config/pipewire/pipewire-pulse.conf.d/10-default-source.conf ~/.config/pipewire/pipewire-pulse.conf.d/10-default-source.conf.bak
+The phone is not paired or not connected.
+[sudo] password for alen: 
+
+ alen ~   23:20  took 2s ❯ arecord -l
+wpctl status
+**** List of CAPTURE Hardware Devices ****
+card 0: PCH [HDA Intel PCH], device 0: ALC236 Analog [ALC236 Analog]
+  Subdevices: 1/1
+  Subdevice #0: subdevice #0
+PipeWire 'pipewire-0' [1.6.12, alen@alen, cookie:776779194]
+ └─ Clients:
+        32. Chromium input                      [1.6.12, alen@alen, pid:47467]
+        33. Google Chrome input                 [1.6.12, alen@alen, pid:7214]
+        34. pipewire                            [1.6.12, alen@alen, pid:989]
+        36. WirePlumber                         [1.6.12, alen@alen, pid:988]
+        45. WirePlumber [client]                [1.6.12, alen@alen, pid:988]
+        68. pactl                               [1.6.12, alen@alen, pid:84164]
+        69. xdg-desktop-portal                  [1.6.12, alen@alen, pid:1407]
+        71. xdg-desktop-portal-hyprland         [1.6.12, alen@alen, pid:1622]
+        75. PipeWire ALSA [spotifyd]            [1.6.12, alen@alen, pid:210019]
+        77. Antigravity                         [1.6.12, alen@alen, pid:298654]
+        85. wpctl                               [1.6.12, alen@alen, pid:307627]
+        91. gsr-default_output                  [1.6.12, alen@alen, pid:59231]
+        99. quickshell                          [1.6.12, alen@alen, pid:269307]
+       114. Superwhisper                        [1.6.12, alen@alen, pid:84123]
+
+Audio
+ ├─ Devices:
+ │      50. Built-in Audio                      [alsa]
+ │  
+ ├─ Sinks:
+ │  *   63. Built-in Audio Analog Stereo        [vol: 0.70]
+ │  
+ ├─ Sources:
+ │      64. Built-in Audio Analog Stereo        [vol: 1.00]
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+        59. gsr-default_output                                          
+             60. input_FL        < ALC236 Analog:monitor_FL	[active]
+             79. input_FR        < ALC236 Analog:monitor_FR	[active]
+             80. monitor_FL     
+             82. monitor_FR     
+        76. PipeWire ALSA [spotifyd]                                    
+             78. output_FR       > ALC236 Analog:playback_FR	[active]
+             95. output_FL       > ALC236 Analog:playback_FL	[active]
+
+Video
+ ├─ Devices:
+ │      54. HP TrueVision HD Camera             [v4l2]
+ │      55. HP TrueVision HD Camera             [v4l2]
+ │  
+ ├─ Sinks:
+ │  
+ ├─ Sources:
+ │  *   66. HP TrueVision HD Camera (V4L2)     
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+
+Settings
+ └─ Default Configured Devices:
+         0. Audio/Sink    bluez_output.84_9D_4B_82_AD_80.1
+         1. Audio/Source  alsa_input.pci-0000_00_1f.3.analog-stereo
+
+ alen ~   23:20  ❯
+
+---
+
+Welcome Alen  · Mon Dec 21, 07:27 PM
+
+ alen ~   19:27  ❯ arecord -l
+wpctl status
+**** List of CAPTURE Hardware Devices ****
+card 0: sofhdadsp [sof-hda-dsp], device 0: HDA Analog (*) []
+  Subdevices: 1/1
+  Subdevice #0: subdevice #0
+card 0: sofhdadsp [sof-hda-dsp], device 6: DMIC (*) []
+  Subdevices: 1/1
+  Subdevice #0: subdevice #0
+card 0: sofhdadsp [sof-hda-dsp], device 7: DMIC16kHz (*) []
+  Subdevices: 1/1
+  Subdevice #0: subdevice #0
+PipeWire 'pipewire-0' [1.6.12, alen@alen, cookie:3805378456]
+ └─ Clients:
+        34. pipewire                            [1.6.12, alen@alen, pid:996]
+        36. WirePlumber                         [1.6.12, alen@alen, pid:994]
+        45. WirePlumber [client]                [1.6.12, alen@alen, pid:994]
+        51. WirePlumber [client]                [1.6.12, alen@alen, pid:994]
+        65. pactl                               [1.6.12, alen@alen, pid:1488]
+        66. xdg-desktop-portal                  [1.6.12, alen@alen, pid:1387]
+        67. Superwhisper                        [1.6.12, alen@alen, pid:1377]
+        68. xdg-desktop-portal-hyprland         [1.6.12, alen@alen, pid:1622]
+        70. quickshell                          [1.6.12, alen@alen, pid:1308]
+        77. Google Chrome input                 [1.6.12, alen@alen, pid:11678]
+        78. wpctl                               [1.6.12, alen@alen, pid:13214]
+
+Audio
+ ├─ Devices:
+ │      32. realme Buds T310                    [bluez5]
+ │      52. 500 Series Chipset Family On-Package High Definition Audio (HD Audio) [alsa]
+ │  
+ ├─ Sinks:
+ │  *   61. realme Buds T310                    [vol: 0.50]
+ │  
+ ├─ Sources:
+ │  
+ ├─ Filters:
+ │    - loopback-994-18                                             
+ │  *   33. bluez_input.84:9D:4B:82:AD:80                                [Audio/Source]
+ │      60. bluez_capture_internal.84:9D:4B:82:AD:80                     [Stream/Input/Audio/Internal]
+ │  
+ └─ Streams:
+
+Video
+ ├─ Devices:
+ │      50. HP TrueVision HD Camera             [v4l2]
+ │      56. HP TrueVision HD Camera             [v4l2]
+ │  
+ ├─ Sinks:
+ │  
+ ├─ Sources:
+ │  *   63. HP TrueVision HD Camera (V4L2)     
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+
+Settings
+ └─ Default Configured Devices:
+         0. Audio/Sink    bluez_output.84_9D_4B_82_AD_80.1
+         1. Audio/Source  alsa_input.pci-0000_00_1f.3.analog-stereo
+
+ alen ~   19:27  ❯
+
+---
+
+im currently wearing buds, so i can use my buds microphone right?? When i'm not wearing buds it switches to speaker one right
+
+---
+
+My audio seems to be not working rn?? neither on laptop nor on buds
