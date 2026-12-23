@@ -1,0 +1,34 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "01MAHT1HHCT8NFBFQEDWSZJ1D5",
+  "session_id": "3f54a286-055e-49cd-b19d-2c1b9520e72a",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-23T15:59:13.488496914Z",
+  "branch": "feat/tansen",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    "android/playback/build.gradle.kts",
+    "android/playback/src/main/kotlin/org/ytm/app/playback/PlaybackService.kt"
+  ],
+  "agent": "Antigravity",
+  "model": "gemini-4-neon-medium",
+  "turn_id": "91933bf2f544",
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 1
+  }
+}
