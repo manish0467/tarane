@@ -105,4 +105,17 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/* --title "Tarane ${GITHUB_REF_NAME#v}" --notes-file "${{ steps.v.outputs.notes }}" --verify-tag
+        run: |
+          notes_file=$(mktemp "$RUNNER_TEMP/release-notes.XXXXXXXX.md")
+          cp "${{ steps.v.outputs.notes }}" "$notes_file"
+          generated=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq '.body' 2>/dev/null || true)
+          if [ -n "$generated" ]; then
+            contribs=$(printf '%s\n' "$generated" | grep -oE '@[A-Za-z0-9-]+' | grep -vxF "@${GITHUB_REPOSITORY_OWNER}" | sort -u || true)
+            if [ -n "$contribs" ]; then
+              {
+                printf '\n### Thanks to our contributors\n\n'
+                printf 'Huge thanks to %s for contributing to this release! See [CONTRIBUTORS.md](https://github.com/%s/blob/main/CONTRIBUTORS.md).\n' "$(printf '%s\n' "$contribs" | paste -sd ', ' -)" "$GITHUB_REPOSITORY"
+              } >> "$notes_file"
+            fi
+          fi
+          gh release create "$GITHUB_REF_NAME" out/* --title "Tarane ${GITHUB_REF_NAME#v}" --notes-file "$notes_file" --verify-tag
