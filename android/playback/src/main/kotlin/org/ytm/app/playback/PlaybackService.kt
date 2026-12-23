@@ -54,6 +54,8 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var liveLyrics: LiveLyrics
     private lateinit var youtubeHistory: YouTubeHistory
     private lateinit var dj: DjVoice
+    private lateinit var resumeStore: PlaybackResumeStore
+    private var resumeSaveJob: Job? = null
     private var roomLock: PowerManager.WakeLock? = null
     private var roomActive = false
     private var emptyRoomNotification = false
@@ -97,7 +99,26 @@ class PlaybackService : MediaLibraryService() {
         return super.onUpdateNotificationAsync(session, startInForegroundRequired || roomActive)
     }
 
+    private fun savePlaybackStateAsync() {
+        if (!::resumeStore.isInitialized || !::engine.isInitialized) return
+        if (JamControls.status.value.guest) return
+        val snapshot = resumeStore.capture(engine)
+        resumeSaveJob?.cancel()
+        resumeSaveJob = scope.launch(Dispatchers.IO) {
+            resumeStore.save(snapshot)
+        }
+    }
+
+    private fun savePlaybackStateSync() {
+        if (!::resumeStore.isInitialized || !::engine.isInitialized) return
+        if (JamControls.status.value.guest) return
+        resumeSaveJob?.cancel()
+        val snapshot = resumeStore.capture(engine)
+        resumeStore.save(snapshot)
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
+        savePlaybackStateSync()
         if (!roomActive) super.onTaskRemoved(rootIntent)
     }
 
@@ -127,8 +148,18 @@ class PlaybackService : MediaLibraryService() {
             .build()
         val players = PlayerSwitch(player(true), player(false))
         engine = players.player
+        resumeStore = PlaybackResumeStore(this)
+        val restored = resumeStore.load()
+        if (restored != null) {
+            // Restore paused in STATE_IDLE so the queue and timestamp appear immediately
+            // without fetching streams or logging history until the user taps Play.
+            engine.setMediaItems(restored.items.map { it.toMediaItem() }, restored.index, restored.positionMs)
+        }
         val queue = SongQueue(engine, music, scope)
         activeQueue = queue
+        if (restored != null) {
+            queue.repeatMode = restored.repeatMode
+        }
         jam = JamSession(engine, queue, music, scope, ::roomChanged, getSystemService(android.media.AudioManager::class.java))
         JamControls.session = jam
         engine.addListener(jam)
@@ -144,6 +175,28 @@ class PlaybackService : MediaLibraryService() {
         liveLyrics = LiveLyrics(this, engine, queue, music, scope).also { it.start() }
         dj = DjVoice(this, engine, music, scope)
         engine.addListener(dj)
+        // Persist the active queue and timestamp on state transitions so reopening resumes where the user left off.
+        engine.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                        Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_REPEAT_MODE_CHANGED,
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                        Player.EVENT_POSITION_DISCONTINUITY,
+                    )
+                ) {
+                    savePlaybackStateAsync()
+                }
+            }
+        })
+        scope.launch {
+            while (currentCoroutineContext().isActive) {
+                delay(10_000)
+                if (engine.isPlaying) savePlaybackStateAsync()
+            }
+        }
         // The home-screen widget follows the song, its cover and play/pause.
         engine.addListener(object : Player.Listener {
             private var widget: Job? = null
@@ -366,6 +419,7 @@ class PlaybackService : MediaLibraryService() {
         session.takeIf { controllerInfo.uid == applicationInfo.uid || controllerInfo.isTrusted || controllerInfo.packageName in CARS }
 
     override fun onDestroy() {
+        savePlaybackStateSync()
         activeQueue = null
         youtubeHistory.close()
         dj.release()

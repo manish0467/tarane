@@ -20,4 +20,5 @@ dependencies {
     // Live lyrics show only while the app itself is out of sight.
     implementation("androidx.lifecycle:lifecycle-process:2.11.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

@@ -137,8 +137,11 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     private fun update() {
         val p = player ?: return
         val playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playerError == null
+        val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+            ?: p.currentMediaItem?.mediaMetadata?.durationMs?.coerceAtLeast(0L)
+            ?: 0L
         mutable.value = Playing(List(p.mediaItemCount, p::getMediaItemAt), p.currentMediaItemIndex,
-            playing, p.shuffleModeEnabled, p.repeatMode, p.duration.coerceAtLeast(0), p.playerError != null,
+            playing, p.shuffleModeEnabled, p.repeatMode, duration, p.playerError != null,
             position(), advancing = p.isPlaying)
         // Playing again, from wherever it was started, brings the mini player back.
         if (playing) dismissedState.value = false
