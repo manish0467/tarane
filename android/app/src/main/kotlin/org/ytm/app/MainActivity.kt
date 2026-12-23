@@ -28,9 +28,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import org.ytm.app.core.Motion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
@@ -55,6 +57,8 @@ import org.ytm.app.core.glassSurface
 import org.ytm.app.core.pressable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.AccessibilityManager
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
@@ -74,9 +78,20 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import org.ytm.app.core.FeedbackController
+import org.ytm.app.core.FeedbackMessage
+import org.ytm.app.core.LocalFeedback
+import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.LocalSelectionChrome
+import org.ytm.app.core.SelectionChromeController
+import org.ytm.app.core.LocalTabReselect
+import org.ytm.app.core.Shapes
 import androidx.compose.foundation.isSystemInDarkTheme
 import org.ytm.app.core.ThemeMode
 import org.ytm.app.core.rememberArtColors
@@ -109,12 +124,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import org.ytm.app.account.AccountButton
 import org.ytm.app.account.SignInOffer
@@ -136,8 +156,8 @@ class MainActivity : ComponentActivity() {
     private var screenTimeoutMinutes: Int? = null
     private var screenTimeoutJob: Job? = null
 
-    /** A launcher shortcut's destination (search, library), until the app has gone there. */
-    private var shortcut by mutableStateOf<String?>(null)
+    /** A launcher shortcut's destination URI (ytm-app://search, library, downloads, playlist/<id>), until handled. */
+    private var shortcut by mutableStateOf<Uri?>(null)
 
     /** Songs another app asked for with a tarane://play or tarane://queue link, until they are being played. */
     private var songRequest by mutableStateOf<SongRequest?>(null)
@@ -146,7 +166,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.action != Intent.ACTION_VIEW) return
         val songs = intent.dataString?.let(SongLink::parse)
         when {
-            intent.data?.scheme == "ytm-app" -> shortcut = intent.data?.host
+            intent.data?.scheme == "ytm-app" -> shortcut = intent.data
             songs != null -> songRequest = songs
             else -> invitation = intent.dataString?.let(::jamCode)
         }
@@ -237,24 +257,30 @@ private enum class Tab(val route: String, val title: String) {
     SEARCH("search", "Search"),
     LIBRARY("library", "Library"),
     DOWNLOADS("downloads", "Downloads"),
-    AI("ai-mix", "AI BETA"),
+    AI("ai-mix", "AI"),
 }
 
 @Composable
 private fun App(
     music: MusicRepository,
     invitation: String?,
-    shortcut: String?,
+    shortcut: Uri?,
     shortcutTaken: () -> Unit,
     consumed: () -> Unit,
 ) {
     val model: PlayerModel = viewModel()
     val jamSheet by model.jamSheet.collectAsStateWithLifecycle()
+    val feedback = remember { FeedbackController() }
+    val tabReselect = remember { MutableSharedFlow<String>(extraBufferCapacity = 1) }
+    val pins by music.homeLayout.pins.collectAsStateWithLifecycle()
+    val appContext = LocalContext.current
+    LaunchedEffect(pins) { withContext(Dispatchers.IO) { AppShortcuts.sync(appContext, pins) } }
     LaunchedEffect(invitation) {
         invitation?.let { model.showJam(it); consumed() }
     }
-    jamSheet?.let { JamSheet(model, it) }
-    val appContext = LocalContext.current
+    CompositionLocalProvider(LocalFeedback provides feedback) {
+        jamSheet?.let { JamSheet(model, it) }
+    }
     // Opening Tarane, or coming back to it, looks for an update when the last answer is a few hours old.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { org.ytm.app.update.Updater.checkIfDue(appContext) }
     val nav = rememberNavController()
@@ -274,22 +300,106 @@ private fun App(
         selected = tab
     }
 
-    LaunchedEffect(shortcut) {
-        when (shortcut) {
-            "search" -> nav.navigate(Tab.SEARCH.route) { launchSingleTop = true }
-            "library" -> nav.navigate(Tab.LIBRARY.route) { launchSingleTop = true }
+    fun detail(kind: CollectionKind, id: String) {
+        nav.navigate("collection/${kind.name}/${Uri.encode(id)}")
+    }
+
+    fun switchTab(tabRoute: String, reselectIfActive: Boolean = false) {
+        val startId = nav.graph.findStartDestination().id
+        when {
+            // Tapping the active root tab scrolls to top (or focuses Search on second tap).
+            route == tabRoute -> if (reselectIfActive) tabReselect.tryEmit(tabRoute)
+            // The tab you're in: back to its first page (Home from a playlist or Settings).
+            tabRoute == selected -> {
+                if (!nav.popBackStack(tabRoute, inclusive = false)) {
+                    nav.navigate(tabRoute) {
+                        popUpTo(startId) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            }
+            // Start destination: save the leaving tab's stack and return directly to Home without recreating it.
+            tabRoute == Tab.HOME.route -> {
+                val popped = nav.popBackStack(startId, inclusive = false, saveState = true)
+                if (!popped && nav.currentDestination?.route != Tab.HOME.route) {
+                    nav.navigate(Tab.HOME.route) {
+                        popUpTo(startId) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+            // Another tab: save the current tab's stack and restore where you left off.
+            else -> nav.navigate(tabRoute) {
+                popUpTo(startId) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
+    fun openShortcutTab(tabRoute: String) {
+        val startId = nav.graph.findStartDestination().id
+        if (tabRoute == Tab.HOME.route) {
+            val popped = nav.popBackStack(startId, inclusive = false, saveState = false)
+            if (!popped && nav.currentDestination?.route != Tab.HOME.route) {
+                nav.navigate(Tab.HOME.route) {
+                    popUpTo(startId) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        } else {
+            nav.navigate(tabRoute) {
+                popUpTo(startId) { saveState = false }
+                launchSingleTop = true
+                restoreState = false
+            }
+        }
+    }
+
+    LaunchedEffect(shortcut, entry != null) {
+        if (entry == null) return@LaunchedEffect
+        val uri = shortcut ?: return@LaunchedEffect
+        when (uri.host) {
+            "home" -> openShortcutTab(Tab.HOME.route)
+            "search" -> openShortcutTab(Tab.SEARCH.route)
+            "library" -> openShortcutTab(Tab.LIBRARY.route)
+            "downloads" -> openShortcutTab(Tab.DOWNLOADS.route)
+            "playlist" -> uri.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }?.let { detail(CollectionKind.PLAYLIST, it) }
+            "song" -> {
+                val trackId = uri.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+                val pinned = music.homeLayout.pins.value
+                    .mapNotNull { (it.target as? Target.Song)?.track }
+                    .firstOrNull { it.id == trackId }
+                if (pinned != null) {
+                    model.play(listOf(pinned), 0)
+                } else {
+                    val title = uri.getQueryParameter("t").orEmpty().trim()
+                    val artist = uri.getQueryParameter("a").orEmpty().trim()
+                    val query = "$title $artist".trim()
+                    if (query.isNotEmpty()) {
+                        model.playRequested(
+                            SongRequest(
+                                label = null,
+                                songs = listOf(WantedSong(query = query, title = title.ifEmpty { null }, artist = artist.ifEmpty { null })),
+                            ),
+                        )
+                    }
+                }
+            }
             else -> return@LaunchedEffect
         }
         shortcutTaken()
     }
 
     val snackbars = remember { SnackbarHostState() }
-    LaunchedEffect(model, snackbars) {
-        model.messages.collectLatest { message -> snackbars.showSnackbar(message) }
-    }
-
-    fun detail(kind: CollectionKind, id: String) {
-        nav.navigate("collection/${kind.name}/${Uri.encode(id)}")
+    val accessibility = LocalAccessibilityManager.current
+    val jamOpen = jamSheet != null
+    LaunchedEffect(model, feedback, snackbars, jamOpen, accessibility) {
+        if (jamOpen) return@LaunchedEffect
+        merge(model.messages.map { FeedbackMessage(it) }, feedback.messages).collectLatest { msg ->
+            snackbars.showFeedback(msg, accessibility)
+        }
     }
 
     fun target(target: Target) {
@@ -304,10 +414,10 @@ private fun App(
     // Only the destinations the app really has, checked again here.
     fun openHelpDestination(id: String) {
         when (id) {
-            "home" -> nav.navigate(Tab.HOME.route)
-            "search" -> nav.navigate(Tab.SEARCH.route)
-            "library", "saved-sessions" -> nav.navigate(Tab.LIBRARY.route)
-            "downloads" -> nav.navigate(Tab.DOWNLOADS.route)
+            "home" -> switchTab(Tab.HOME.route)
+            "search" -> switchTab(Tab.SEARCH.route)
+            "library", "saved-sessions" -> switchTab(Tab.LIBRARY.route)
+            "downloads" -> switchTab(Tab.DOWNLOADS.route)
             "settings", "account" -> nav.navigate("settings")
             "replay" -> nav.navigate("replay")
             "history" -> nav.navigate("history")
@@ -321,7 +431,6 @@ private fun App(
     val edit by model.edit.collectAsStateWithLifecycle()
     val accountRevision by music.accountRevision.collectAsStateWithLifecycle()
     LaunchedEffect(accountRevision) { model.closePlaylistEdit() }
-    edit?.let { SongPlaylistDialog(music, it, model::closePlaylistEdit) }
     val preferences by music.settings.values.collectAsStateWithLifecycle()
     val aiRoute = route in setOf(Tab.AI.route, "ai-search", "sing-search", "about-song", "ask")
     LaunchedEffect(route, preferences?.aiEnabled) {
@@ -338,8 +447,12 @@ private fun App(
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+    val selectionChrome = remember { SelectionChromeController() }
     CompositionLocalProvider(
         LocalSongActions provides model,
+        LocalFeedback provides feedback,
+        LocalTabReselect provides tabReselect,
+        LocalSelectionChrome provides selectionChrome,
         org.ytm.app.core.LocalHomeLayout provides music.homeLayout,
         LocalOpenTarget provides ::target,
         LocalAboutSong provides if (preferences?.aiAbout == true) ({ track: Track ->
@@ -353,6 +466,7 @@ private fun App(
         LocalPlayableOffline provides playableOffline,
         LocalDownloadNotificationPermission provides requestNotifications,
     ) {
+        edit?.let { SongPlaylistDialog(music, it, model::closePlaylistEdit) }
         val haze = rememberHazeState()
         val online by music.isOnline.collectAsStateWithLifecycle()
         val slow by music.isSlow.collectAsStateWithLifecycle()
@@ -520,11 +634,19 @@ private fun App(
                             .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (!immersive) SnackbarHost(snackbars)
+                        if (!immersive) SnackbarHost(snackbars) { data ->
+                            Snackbar(
+                                snackbarData = data,
+                                shape = Shapes.small,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                actionColor = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         // No connection: say so, and point at what still plays.
                         if (!online) Row(
                             Modifier.height(40.dp).glassSurface(CircleShape, tint = Color(0xFFFFB347))
-                                .pressable { nav.navigate(Tab.DOWNLOADS.route) { launchSingleTop = true } }
+                                .pressable { switchTab(Tab.DOWNLOADS.route) }
                                 .padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -542,18 +664,13 @@ private fun App(
                                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                         MiniPlayer(model, sheet, cover, showJamShortcut = !aiRoute) { sheet.open() }
-                        FloatingTabBar(tabs, selected) { tab ->
-                            when {
-                                route == tab.route -> {}
-                                // The tab you're in: back to its first page (Home from a playlist or Settings).
-                                tab.route == selected -> if (!nav.popBackStack(tab.route, inclusive = false)) nav.navigate(tab.route)
-                                // Another tab: where you left it.
-                                else -> nav.navigate(tab.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            }
+                        val chromeMotion = LocalGlass.current.motion
+                        AnimatedVisibility(
+                            visible = !selectionChrome.active,
+                            enter = expandVertically(Motion.defaultSpatial(chromeMotion), expandFrom = Alignment.Bottom) + fadeIn(Motion.fastEffects()),
+                            exit = shrinkVertically(Motion.defaultSpatial(chromeMotion), shrinkTowards = Alignment.Bottom) + fadeOut(Motion.fastEffects()),
+                        ) {
+                            FloatingTabBar(tabs, selected) { tab -> switchTab(tab.route, reselectIfActive = true) }
                         }
                     }
                   }
@@ -581,11 +698,65 @@ private fun App(
                 // Others' Jam messages pop up at the top; their voice notes play as they come.
                 JamChatBubbles({ model.showJam() }, Modifier.fillMaxSize())
                 if (immersive) Box(Modifier.fillMaxSize()) {
-                    SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                    SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            shape = Shapes.small,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            actionColor = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 // Floats inside the Haze box so its frosted card blurs the active screen underneath.
                 org.ytm.app.update.UpdateDialog()
             }
         }
     }
+}
+
+internal const val ACTIONLESS_SNACKBAR_DURATION_MS = 2_000L
+
+/**
+ * Auto-dismiss timeout for actionless confirmations (e.g. "Added to queue"); returns null when an
+ * action like "Undo" is present so Material 3's [SnackbarDuration.Short] (4 s) applies instead.
+ */
+internal fun snackbarAutoDismissMillis(
+    msg: FeedbackMessage,
+    accessibility: AccessibilityManager? = null,
+): Long? {
+    if (msg.actionLabel != null) return null
+    val recommended = accessibility?.calculateRecommendedTimeoutMillis(
+        originalTimeoutMillis = ACTIONLESS_SNACKBAR_DURATION_MS,
+        containsIcons = false,
+        containsText = true,
+        containsControls = false,
+    ) ?: ACTIONLESS_SNACKBAR_DURATION_MS
+    return recommended.takeIf { it < Long.MAX_VALUE }
+}
+
+internal suspend fun SnackbarHostState.showFeedback(
+    msg: FeedbackMessage,
+    accessibility: AccessibilityManager? = null,
+) {
+    currentSnackbarData?.dismiss()
+    val autoDismissMs = snackbarAutoDismissMillis(msg, accessibility)
+    val result = coroutineScope {
+        val autoDismiss = autoDismissMs?.let { timeoutMs ->
+            launch {
+                delay(timeoutMs)
+                currentSnackbarData?.dismiss()
+            }
+        }
+        try {
+            showSnackbar(
+                message = msg.text,
+                actionLabel = msg.actionLabel,
+                duration = SnackbarDuration.Short,
+            )
+        } finally {
+            autoDismiss?.cancel()
+        }
+    }
+    if (result == SnackbarResult.ActionPerformed) msg.onAction?.invoke()
 }

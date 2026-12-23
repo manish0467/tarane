@@ -28,5 +28,6 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_now_playing_info" />
         </receiver>
+        <receiver android:name=".WidgetActionReceiver" android:exported="false" />
     </application>
 </manifest>

@@ -128,6 +128,7 @@ class PlaybackService : MediaLibraryService() {
         val players = PlayerSwitch(player(true), player(false))
         engine = players.player
         val queue = SongQueue(engine, music, scope)
+        activeQueue = queue
         jam = JamSession(engine, queue, music, scope, ::roomChanged, getSystemService(android.media.AudioManager::class.java))
         JamControls.session = jam
         engine.addListener(jam)
@@ -365,6 +366,7 @@ class PlaybackService : MediaLibraryService() {
         session.takeIf { controllerInfo.uid == applicationInfo.uid || controllerInfo.isTrusted || controllerInfo.packageName in CARS }
 
     override fun onDestroy() {
+        activeQueue = null
         youtubeHistory.close()
         dj.release()
         liveLyrics.stop()
@@ -380,6 +382,17 @@ class PlaybackService : MediaLibraryService() {
         crossfader.release()
         engine.release()
         super.onDestroy()
+    }
+
+    internal companion object {
+        @Volatile private var activeQueue: Player? = null
+
+        /** Handles widget transport buttons directly on the live session player when the service is running. */
+        fun handleWidgetTransport(action: String): Boolean {
+            val player = activeQueue ?: return false
+            WidgetActionReceiver.applyTransport(player, action)
+            return true
+        }
     }
 }
 

@@ -17,7 +17,6 @@ import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.format.DateUtils
-import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.runtime.Composable
@@ -32,6 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.ytm.app.core.GlassButton
 import org.ytm.app.core.GlassIconButton
+import org.ytm.app.core.LocalFeedback
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -233,6 +233,7 @@ internal object JamRecapCard {
 @Composable
 private fun rememberShareRecap(model: PlayerModel, jamId: String): Pair<Boolean, () -> Unit> {
     val context = LocalContext.current
+    val feedback = LocalFeedback.current
     val scope = rememberCoroutineScope()
     var making by remember { mutableStateOf(false) }
     return making to {
@@ -241,10 +242,10 @@ private fun rememberShareRecap(model: PlayerModel, jamId: String): Pair<Boolean,
             scope.launch {
                 try {
                     val recap = JamRecapCard.recap(model.plays, jamId)
-                    if (recap == null || recap.songs.isEmpty()) Toast.makeText(context, "Nothing played in this Jam yet", Toast.LENGTH_SHORT).show()
+                    if (recap == null || recap.songs.isEmpty()) feedback.show("Nothing played in this Jam yet")
                     else JamRecapCard.share(context, recap)
                 } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { Toast.makeText(context, "Couldn't make the recap", Toast.LENGTH_SHORT).show() }
+                catch (_: Exception) { feedback.show("Couldn't make the recap") }
                 finally { making = false }
             }
         }

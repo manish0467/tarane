@@ -1,6 +1,8 @@
 package org.ytm.app.search
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import org.ytm.app.core.Motion
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,9 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import org.ytm.app.core.Artwork
 import org.ytm.app.core.GlassChip
@@ -30,12 +34,16 @@ import org.ytm.app.core.pressable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,6 +55,7 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,18 +65,32 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,6 +101,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -87,7 +111,9 @@ import org.ytm.app.core.chromePadding
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.LoadingRow
+import org.ytm.app.core.LocalChromePadding
 import org.ytm.app.core.LocalHideExplicit
+import org.ytm.app.core.LocalTabReselect
 import org.ytm.app.core.MessageRow
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
@@ -253,13 +279,105 @@ fun SearchScreen(
     // The page opens on Browse; tapping the search box swaps Browse for recent searches and brings the keyboard up.
     var focused by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val list = rememberLazyListState()
+    val tabReselect = LocalTabReselect.current
+    val currentResults by rememberUpdatedState(state.results)
+    var headingHeightPx by remember { mutableFloatStateOf(0f) }
+    var collapsePx by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(tabReselect, list) {
+        tabReselect.collectLatest { route ->
+            if (route == "search") {
+                val scrolled = list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0 || collapsePx > 0f
+                if (scrolled) {
+                    collapsePx = 0f
+                    list.animateScrollToItem(0)
+                } else {
+                    if (currentResults != null) model.backToQuery()
+                    collapsePx = 0f
+                    runCatching { focus.requestFocus() }
+                    keyboard?.show()
+                }
+            }
+        }
+    }
     // Back from results returns to the search box; Back from the box puts Browse back.
     BackHandler(enabled = state.results != null) { model.backToQuery() }
     BackHandler(enabled = state.results == null && focused) { focusManager.clearFocus(); model.edit("") }
 
-    LazyColumn(contentPadding = chromePadding()) {
-        item { ScreenHeading("Search") }
-        item {
+    val searching = focused || state.query.isNotBlank() || state.results != null
+    LaunchedEffect(searching) { if (searching) collapsePx = 0f }
+    val headerNestedScroll = remember(searching) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (searching || source != NestedScrollSource.UserInput || available.y >= 0f || headingHeightPx <= 0f) {
+                    return Offset.Zero
+                }
+                val previous = collapsePx
+                val next = (previous - available.y).coerceIn(0f, headingHeightPx)
+                val consumed = previous - next
+                collapsePx = next
+                return Offset(0f, consumed)
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (searching || source != NestedScrollSource.UserInput || available.y <= 0f || collapsePx <= 0f) {
+                    return Offset.Zero
+                }
+                val previous = collapsePx
+                val next = (previous - available.y).coerceIn(0f, headingHeightPx)
+                val used = previous - next
+                collapsePx = next
+                return Offset(0f, used)
+            }
+        }
+    }
+    val chrome = LocalChromePadding.current
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val listPadding = remember(chrome, ime, density) {
+        object : PaddingValues {
+            override fun calculateLeftPadding(layoutDirection: LayoutDirection) = 0.dp
+            override fun calculateTopPadding() = 4.dp
+            override fun calculateRightPadding(layoutDirection: LayoutDirection) = 0.dp
+            override fun calculateBottomPadding(): Dp {
+                val imeBottom = with(density) { ime.getBottom(this).toDp() }
+                return searchListBottomPadding(chrome.calculateBottomPadding(), imeBottom)
+            }
+        }
+    }
+    val hideExplicit = LocalHideExplicit.current
+    val readyResults = (state.results as? LoadState.Ready)?.value
+
+    val showHeaderDivider by remember(list) {
+        derivedStateOf { list.canScrollBackward || collapsePx > 2f }
+    }
+    Column(Modifier.fillMaxSize().imePadding().nestedScroll(headerNestedScroll)) {
+        // Pinned Search header: large heading collapses 1:1 with scroll (exitUntilCollapsed), while query & filters stay pinned.
+        Column(Modifier.fillMaxWidth().background(glass.page.copy(alpha = 0.96f)).padding(top = chrome.calculateTopPadding())) {
+            AnimatedVisibility(visible = !searching) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clipToBounds()
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            val full = placeable.height
+                            val collapsed = collapsePx.coerceIn(0f, full.toFloat()).roundToInt()
+                            val shownHeight = (full - collapsed).coerceAtLeast(0)
+                            layout(placeable.width, shownHeight) {
+                                placeable.placeRelative(0, -collapsed)
+                            }
+                        }
+                        .graphicsLayer {
+                            val progress = if (headingHeightPx > 0f) (collapsePx / headingHeightPx).coerceIn(0f, 1f) else 0f
+                            alpha = 1f - progress
+                        },
+                ) {
+                    Box(Modifier.fillMaxWidth().onSizeChanged { if (it.height > 0) headingHeightPx = it.height.toFloat() }) {
+                        ScreenHeading("Search")
+                    }
+                }
+            }
             TextField(
                 value = state.query,
                 onValueChange = model::edit,
@@ -297,64 +415,98 @@ fun SearchScreen(
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit(state.query) }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 8.dp)
                     .border(1.dp, glass.hairlineStrong, CircleShape).focusRequester(focus)
                     .onFocusChanged { focused = it.isFocused },
             )
-        }
-        if (!online) {
-            offlineResults(state.query, onPhone, localMatches)
-            return@LazyColumn
-        }
-        // Where to search, once you're searching.
-        if (focused || state.query.isNotBlank() || state.results != null) item {
-            val scopes = listOf(SearchScope.EVERYWHERE to "All", SearchScope.LIBRARY to "Library")
-            PillSegmentedControl(scopes.map { it.second }, scopes.indexOfFirst { it.first == state.scope },
-                Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, top = 12.dp)) { model.scope(scopes[it].first) }
-        }
-        when (val results = state.results) {
-            LoadState.Loading -> item { LoadingRow() }
-            is LoadState.Failed -> {
-                item { MessageRow(results.message) { model.search() } }
-                // A weak connection: what's on the phone still plays.
-                if (localMatches.isNotEmpty()) onPhoneSongs(localMatches)
+            if (online && searching) {
+                val scopes = listOf(SearchScope.EVERYWHERE to "All", SearchScope.LIBRARY to "Library")
+                PillSegmentedControl(
+                    scopes.map { it.second },
+                    scopes.indexOfFirst { it.first == state.scope },
+                    Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, bottom = 8.dp),
+                ) { model.scope(scopes[it].first) }
             }
-            is LoadState.Ready -> if (results.value.scope == SearchScope.EVERYWHERE) results(results.value, state.filter, model, onTarget, state.soundtracks, state.lyrics)
-                else scopedResults(results.value, onTarget)
-            null -> when (val suggestions = state.suggestions) {
-                LoadState.Loading -> item { LoadingRow() }
-                is LoadState.Failed -> item { MessageRow("Suggestions unavailable. You can still search.") }
-                is LoadState.Ready -> {
-                    items(suggestions.value.terms) { term ->
-                        QueryRow(term.text, Icons.Filled.Search, { submit(term.text) }) {
-                            // Searches for the suggestion, like the row, so the suggestions give way to results.
-                            IconButton(onClick = { submit(term.text) }) {
-                                Icon(Icons.AutoMirrored.Filled.CallMade, contentDescription = "Search “${term.text}”",
-                                    Modifier.rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                    if (suggestions.value.hits.isNotEmpty()) item {
-                        CardShelf("Top suggestions", suggestions.value.hits, onTarget, radioOnTap = true)
+            if (online && readyResults != null && readyResults.scope == SearchScope.EVERYWHERE) {
+                val trackGroups = mapOf(
+                    Filter.SONGS to readyResults.tracks, Filter.VIDEOS to readyResults.videos, Filter.EPISODES to readyResults.episodes,
+                )
+                val cardGroups = mapOf(
+                    Filter.ALBUMS to readyResults.albums, Filter.ARTISTS to readyResults.artists, Filter.PLAYLISTS to readyResults.playlists,
+                    Filter.COMMUNITY to readyResults.community, Filter.PODCASTS to readyResults.podcasts,
+                )
+                val available = Filter.entries.filter { kind ->
+                    kind == Filter.ALL || kind == Filter.SOUNDTRACKS || kind == Filter.LYRICS ||
+                        trackGroups[kind]?.visibleSongIndices(hideExplicit)?.isNotEmpty() == true || cardGroups[kind]?.isNotEmpty() == true
+                }
+                if (available.size > 2) LazyRow(
+                    Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = Dimens.gutter, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(available) { kind ->
+                        GlassChip(kind.title, state.filter == kind) { model.filter(kind) }
                     }
                 }
-                null -> if (state.query.isBlank()) {
-                    if (!focused) browse(moods, openBrowse) { model.loadMoods() }
-                    else if (recent.isEmpty()) item {
-                        MessageRow("Search songs, artists, albums, playlists and podcasts. Your searches will show up here.")
-                    } else {
-                        item {
-                            Row(Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gap, top = 18.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Text("Recent searches", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = glass.ink)
-                                TextButton(onClick = model::forgetAll) { Text("Clear") }
+            }
+            if (showHeaderDivider) {
+                HorizontalDivider(thickness = 1.dp, color = glass.hairline)
+            }
+        }
+
+        LazyColumn(
+            state = list,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = listPadding,
+        ) {
+            if (!online) {
+                offlineResults(state.query, onPhone, localMatches)
+                return@LazyColumn
+            }
+            when (val results = state.results) {
+                LoadState.Loading -> item { LoadingRow() }
+                is LoadState.Failed -> {
+                    item { MessageRow(results.message) { model.search() } }
+                    // A weak connection: what's on the phone still plays.
+                    if (localMatches.isNotEmpty()) onPhoneSongs(localMatches)
+                }
+                is LoadState.Ready -> if (results.value.scope == SearchScope.EVERYWHERE) results(results.value, state.filter, model, onTarget, state.soundtracks, state.lyrics)
+                    else scopedResults(results.value, onTarget)
+                null -> when (val suggestions = state.suggestions) {
+                    LoadState.Loading -> item { LoadingRow() }
+                    is LoadState.Failed -> item { MessageRow("Suggestions unavailable. You can still search.") }
+                    is LoadState.Ready -> {
+                        items(suggestions.value.terms) { term ->
+                            QueryRow(term.text, Icons.Filled.Search, { submit(term.text) }) {
+                                // Searches for the suggestion, like the row, so the suggestions give way to results.
+                                IconButton(onClick = { submit(term.text) }) {
+                                    Icon(Icons.AutoMirrored.Filled.CallMade, contentDescription = "Search “${term.text}”",
+                                        Modifier.rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
-                        items(recent.take(6)) { query ->
-                            QueryRow(query, Icons.Filled.History, { submit(query) }) {
-                                IconButton(onClick = { model.forget(query) }) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Remove “$query” from recent searches",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (suggestions.value.hits.isNotEmpty()) item {
+                            CardShelf("Top suggestions", suggestions.value.hits, onTarget, radioOnTap = true)
+                        }
+                    }
+                    null -> if (state.query.isBlank()) {
+                        if (!focused) browse(moods, openBrowse) { model.loadMoods() }
+                        else if (recent.isEmpty()) item {
+                            MessageRow("Search songs, artists, albums, playlists and podcasts. Your searches will show up here.")
+                        } else {
+                            item {
+                                Row(Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gap, top = 18.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Recent searches", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = glass.ink)
+                                    TextButton(onClick = model::forgetAll) { Text("Clear") }
+                                }
+                            }
+                            items(recent.take(6)) { query ->
+                                QueryRow(query, Icons.Filled.History, { submit(query) }) {
+                                    IconButton(onClick = { model.forget(query) }) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Remove “$query” from recent searches",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
@@ -364,6 +516,14 @@ fun SearchScreen(
         }
     }
 }
+
+/**
+ * Bottom content padding for the search list inside an [imePadding] container:
+ * keeps clearing the floating chrome when the keyboard is closed or shorter than the chrome,
+ * and leaves breathing room above the keyboard when it is open.
+ */
+internal fun searchListBottomPadding(chromeBottom: Dp, imeBottom: Dp, extra: Dp = 16.dp): Dp =
+    (chromeBottom - imeBottom).coerceAtLeast(0.dp) + extra
 
 /** Offline: the songs on the phone that match [query], or all of them while nothing is typed. */
 private fun androidx.compose.foundation.lazy.LazyListScope.offlineResults(query: String, onPhone: List<Track>, matches: List<Track>) {
@@ -428,23 +588,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.results(
         Filter.ALBUMS to found.albums, Filter.ARTISTS to found.artists, Filter.PLAYLISTS to found.playlists,
         Filter.COMMUNITY to found.community, Filter.PODCASTS to found.podcasts,
     )
-    stickyHeader(key = "filters") {
-        // Only kinds that have results get a pill; they stay under the search box while results scroll.
-        val hideExplicit = LocalHideExplicit.current
-        val available = Filter.entries.filter { kind ->
-            kind == Filter.ALL || kind == Filter.SOUNDTRACKS || kind == Filter.LYRICS ||
-                tracks[kind]?.visibleSongIndices(hideExplicit)?.isNotEmpty() == true || cards[kind]?.isNotEmpty() == true
-        }
-        if (available.size > 2) LazyRow(
-            Modifier.fillMaxWidth().background(LocalGlass.current.page.copy(alpha = 0.94f)),
-            contentPadding = PaddingValues(horizontal = Dimens.gutter, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(available) { kind ->
-                GlassChip(kind.title, filter == kind) { model.filter(kind) }
-            }
-        }
-    }
     if (filter == Filter.SOUNDTRACKS) {
         soundtrackResults(found.query, soundtracks, model, onTarget)
         return

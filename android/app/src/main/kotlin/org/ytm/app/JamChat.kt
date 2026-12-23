@@ -8,7 +8,6 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -224,7 +223,7 @@ internal object JamVoice {
 @Composable
 internal fun JamChatPanel(room: JamStatus) {
     val glass = LocalGlass.current
-    val context = LocalContext.current
+    val feedback = org.ytm.app.core.LocalFeedback.current
     val messages by JamControls.messages.collectAsStateWithLifecycle()
     val playing by JamVoice.playing.collectAsStateWithLifecycle()
     val recording by JamVoice.recording.collectAsStateWithLifecycle()
@@ -264,7 +263,7 @@ internal fun JamChatPanel(room: JamStatus) {
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = Color.White) }
             else TalkButton(room.canChat, recording) { granted ->
-                if (!granted) Toast.makeText(context, "Tarane needs the microphone for voice notes", Toast.LENGTH_SHORT).show()
+                if (!granted) feedback.show("Tarane needs the microphone for voice notes")
             }
         }
     }
@@ -275,6 +274,7 @@ internal fun JamChatPanel(room: JamStatus) {
 private fun TalkButton(enabled: Boolean, recording: Boolean, denied: (Boolean) -> Unit) {
     val glass = LocalGlass.current
     val context = LocalContext.current
+    val feedback = org.ytm.app.core.LocalFeedback.current
     val tick = rememberTick()
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (!granted) denied(false) }
     Box(
@@ -289,14 +289,14 @@ private fun TalkButton(enabled: Boolean, recording: Boolean, denied: (Boolean) -
                     }
                     tick()
                     if (!JamVoice.start(context)) {
-                        Toast.makeText(context, "Couldn't start recording", Toast.LENGTH_SHORT).show()
+                        feedback.show("Couldn't start recording")
                         return@detectTapGestures
                     }
                     val released = tryAwaitRelease()
                     tick()
                     // Past 30 seconds it already went by itself.
                     if (JamVoice.recording.value && !JamVoice.stop(send = released) && released) {
-                        Toast.makeText(context, "Hold the mic while you talk", Toast.LENGTH_SHORT).show()
+                        feedback.show("Hold the mic while you talk")
                     }
                 })
             },

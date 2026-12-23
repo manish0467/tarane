@@ -113,11 +113,20 @@ class OfflineEdits internal constructor(private val app: Application, private va
     internal suspend fun sendAll(): Boolean {
         val client = music.client()
         var playlists = false
+        var likes = false
         for (edit in withContext(Dispatchers.IO) { dao.all() }) {
             try {
                 when (edit.kind) {
-                    EditKind.LIKE -> client.like(edit.videoId, true)
-                    EditKind.UNLIKE -> client.like(edit.videoId, false)
+                    EditKind.LIKE -> {
+                        client.like(edit.videoId, true)
+                        music.markLiked(edit.videoId, true)
+                        likes = true
+                    }
+                    EditKind.UNLIKE -> {
+                        client.like(edit.videoId, false)
+                        music.markLiked(edit.videoId, false)
+                        likes = true
+                    }
                     EditKind.ADD -> {
                         // Already in the playlist (added again elsewhere since): left as it is.
                         client.addToPlaylist(checkNotNull(edit.playlistId), listOf(bare(edit.videoId)), DuplicatePolicy.SKIP)
@@ -137,6 +146,7 @@ class OfflineEdits internal constructor(private val app: Application, private va
             withContext(Dispatchers.IO) { dao.delete(edit) }
         }
         if (playlists) music.playlistsChanged()
+        if (likes) music.likedSongsChanged()
         return true
     }
 

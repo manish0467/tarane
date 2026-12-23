@@ -1,8 +1,16 @@
 package org.ytm.app.collection
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.runtime.derivedStateOf
+import org.ytm.app.core.DetailTopBar
+import org.ytm.app.core.FeedbackMessage
+import org.ytm.app.core.GlassChip
+import org.ytm.app.core.LocalFeedback
+import uniffi.ytm_ffi.DuplicatePolicy
 import uniffi.ytm_ffi.PlaylistRemoval
 import org.ytm.app.core.LocalDownloadedSongs
-import org.ytm.app.core.TrackSelectionBar
+import org.ytm.app.core.TrackSelectionTopBar
 import org.ytm.app.core.toggleSelection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -98,8 +106,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.ytm.app.core.isLikedMusicPlaylist
 import org.ytm.app.core.Artwork
 import org.ytm.app.core.CardShelf
 import org.ytm.app.core.LoadState
@@ -182,13 +192,21 @@ private class CollectionViewModel(
     private var moved = false
 
     private var skipOwnSaveRefresh = false
+    private val isLikedMusic = kind == CollectionKind.PLAYLIST && isLikedMusicPlaylist(id)
 
     init {
         viewModelScope.launch {
-            var previous: Pair<Pair<Long, Pair<Boolean, String?>>, Long>? = null
-            music.libraryRevision.collect { revision ->
+            var previous: Triple<Pair<Long, Pair<Boolean, String?>>, Long, Long>? = null
+            // Only Liked Music reloads when songs are liked/unliked; other collections observe playlistRevision.
+            val revisions = if (isLikedMusic) {
+                music.libraryRevision
+            } else {
+                music.playlistRevision.map { (browse, playlists) -> Triple(browse, playlists, 0L) }
+            }
+            revisions.collect { revision ->
                 val skip = skipOwnSaveRefresh && previous?.first == revision.first &&
-                    previous?.second?.plus(1) == revision.second
+                    previous?.second?.plus(1) == revision.second &&
+                    previous?.third == revision.third
                 skipOwnSaveRefresh = false
                 previous = revision
                 if (!skip) refresh()
@@ -229,7 +247,10 @@ private class CollectionViewModel(
                     }
                 }
             }
-            (content as? LoadState.Ready)?.value?.let { holdSorts(it.sorts) }
+            (content as? LoadState.Ready)?.value?.let { loaded ->
+                holdSorts(loaded.sorts)
+                if (isLikedMusic) music.markLiked(loaded.tracks.map { it.id })
+            }
             mutable.value = CollectionState(content = content, hasMore = cursor != null)
         }
     }
@@ -273,7 +294,7 @@ private class CollectionViewModel(
                 }
                 is LoadState.Failed -> {
                     mutable.value = mutable.value.copy(preparing = false)
-                    messages.tryEmit(result.message)
+                    messages.tryEmit(FeedbackMessage(result.message))
                 }
                 LoadState.Loading -> Unit
             }
@@ -301,7 +322,7 @@ private class CollectionViewModel(
                 val result = load { music.client().moveInPlaylist(id, setId, before) }
                 if (result is LoadState.Failed) {
                     // The page no longer matches the playlist: show it as it is.
-                    messages.tryEmit(result.message)
+                    messages.tryEmit(FeedbackMessage(result.message))
                     refresh()
                 }
             }
@@ -315,7 +336,7 @@ private class CollectionViewModel(
             saving.withLock { }
             if (moved) {
                 moved = false
-                messages.tryEmit("Order saved")
+                messages.tryEmit(FeedbackMessage("Order saved"))
                 music.playlistsChanged()
             }
         }
@@ -327,7 +348,7 @@ private class CollectionViewModel(
         viewModelScope.launch {
             when (val result = load { music.client().sortPlaylist(id, choice.token) }) {
                 is LoadState.Ready -> music.playlistsChanged()
-                is LoadState.Failed -> messages.tryEmit(result.message)
+                is LoadState.Failed -> messages.tryEmit(FeedbackMessage(result.message))
                 LoadState.Loading -> Unit
             }
         }
@@ -349,11 +370,13 @@ private class CollectionViewModel(
             when (val result = load { music.client().playlistMore(current) }) {
                 is LoadState.Ready -> {
                     replaceCursor(result.value.continuation)
+                    val moreTracks = result.value.entries.map { it.track }
+                    if (isLikedMusic) music.markLiked(moreTracks.map { it.id })
                     mutable.update { latest ->
                         val current = (latest.content as? LoadState.Ready)?.value ?: details
                         latest.copy(
                             content = LoadState.Ready(current.copy(
-                                tracks = current.tracks + result.value.entries.map { it.track },
+                                tracks = current.tracks + moreTracks,
                                 setIds = current.setIds + result.value.entries.map { it.setVideoId },
                             )),
                             hasMore = cursor != null,
@@ -367,26 +390,47 @@ private class CollectionViewModel(
         }
     }
 
-    val messages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages = kotlinx.coroutines.flow.MutableSharedFlow<FeedbackMessage>(extraBufferCapacity = 4)
 
     private var saveJob: Job? = null
     private val removing = mutableSetOf<String>()
 
-    fun removeSong(track: Track, setId: String) {
+    fun removeSong(track: Track, setId: String, feedback: org.ytm.app.core.FeedbackController) {
         val details = (state.value.content as? LoadState.Ready)?.value ?: return
         if (kind != CollectionKind.PLAYLIST || !details.editable || setId !in details.setIds || !removing.add(setId)) return
+        val account = music.accountRevision.value
         viewModelScope.launch {
             try {
                 when (val result = load { music.client().removeFromPlaylist(id, listOf(PlaylistRemoval(track.id, setId))) }) {
                     is LoadState.Ready -> {
                         music.playlistsChanged()
-                        messages.tryEmit("Removed from playlist")
+                        feedback.show("Removed “${track.title}”", "Undo") {
+                            reAddSong(music, id, track, account, feedback)
+                        }
                     }
-                    is LoadState.Failed -> messages.tryEmit(result.message)
+                    is LoadState.Failed -> messages.tryEmit(FeedbackMessage(result.message))
                     LoadState.Loading -> Unit
                 }
             } finally {
                 removing.remove(setId)
+            }
+        }
+    }
+
+    private fun reAddSong(
+        music: MusicRepository,
+        playlistId: String,
+        track: Track,
+        account: Long,
+        feedback: org.ytm.app.core.FeedbackController,
+    ) {
+        // Use application scope so Undo still works after leaving this playlist screen.
+        music.scope.launch {
+            if (music.accountRevision.value != account) return@launch
+            when (val result = load { music.client().addToPlaylist(playlistId, listOf(track), DuplicatePolicy.SKIP) }) {
+                is LoadState.Ready -> music.playlistsChanged()
+                is LoadState.Failed -> feedback.show(result.message)
+                LoadState.Loading -> Unit
             }
         }
     }
@@ -410,9 +454,9 @@ private class CollectionViewModel(
                             skipOwnSaveRefresh = true
                         }
                         music.playlistsChanged()
-                        messages.tryEmit(if (saved) "Saved to your library" else "Removed from your library")
+                        messages.tryEmit(FeedbackMessage(if (saved) "Saved to your library" else "Removed from your library"))
                     }
-                    is LoadState.Failed -> messages.tryEmit(result.message)
+                    is LoadState.Failed -> messages.tryEmit(FeedbackMessage(result.message))
                     LoadState.Loading -> Unit
                 }
             } finally {
@@ -435,7 +479,7 @@ private class CollectionViewModel(
                     (mutable.value.content as? LoadState.Ready)?.value?.let {
                         mutable.value = mutable.value.copy(content = LoadState.Ready(it.copy(subscribed = !wanted)))
                     }
-                    messages.tryEmit(result.message)
+                    messages.tryEmit(FeedbackMessage(result.message))
                 }
                 LoadState.Loading -> Unit
             }
@@ -489,12 +533,13 @@ fun CollectionScreen(
     val details = (state.content as? LoadState.Ready)?.value
     var find by rememberSaveable { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val feedback = LocalFeedback.current
     val playlistKey = id.takeIf { kind == CollectionKind.PLAYLIST }
     val export = if (playlistKey != null) org.ytm.app.core.rememberPlaylistExporter(music, details?.title.orEmpty()) {
         music.playlistTracks(id)
     } else null
-    LaunchedEffect(model) {
-        model.messages.collect { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() }
+    LaunchedEffect(model, feedback) {
+        model.messages.collect { feedback.show(it.text, it.actionLabel, it.onAction) }
     }
     val shareTarget = when (kind) {
         CollectionKind.ALBUM -> Target.Album(id)
@@ -508,7 +553,8 @@ fun CollectionScreen(
     val bottom = LocalChromePadding.current.calculateBottomPadding() + 16.dp
     var selected by remember(model, details == null, state.editing) { mutableStateOf(emptySet<Int>()) }
     val downloaded = LocalDownloadedSongs.current
-    val selectedDownloads = selected.mapNotNull { details?.tracks?.getOrNull(it)?.id }.toSet().intersect(downloaded)
+    val selectedTracks = selected.sorted().mapNotNull { details?.tracks?.getOrNull(it) }
+    val selectedDownloads = selectedTracks.map { it.id }.toSet().intersect(downloaded)
     val removals = selected.mapNotNull { index ->
         val track = details?.tracks?.getOrNull(index) ?: return@mapNotNull null
         val setId = details.setIds.getOrNull(index) ?: return@mapNotNull null
@@ -521,7 +567,7 @@ fun CollectionScreen(
         }
     } else null
     Box(Modifier.fillMaxSize().background(page)) {
-        LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottom + if (selected.isEmpty()) 0.dp else 104.dp)) {
+        LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottom)) {
             when (val result = state.content) {
                 LoadState.Loading -> item {
                     Column(Modifier.statusBarsPadding().padding(top = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -594,18 +640,23 @@ fun CollectionScreen(
                     if (needle.isNotEmpty() && visible.isEmpty()) item { MessageRow("No songs match “$needle”.") }
                     if (visible.isNotEmpty()) {
                         if (kind == CollectionKind.ARTIST) item { SectionHeader(loaded.tracksTitle) }
-                        items(visible, key = { index -> loaded.setIds.getOrNull(index) ?: "track-$index" }) { index ->
+                        items(
+                            visible,
+                            key = { index -> loaded.setIds.getOrNull(index) ?: "track-$index" },
+                            contentType = { "track" },
+                        ) { index ->
                             val setId = loaded.setIds.getOrNull(index)
-                            val canSwipeRemove = kind == CollectionKind.PLAYLIST && loaded.editable && id != LIKED_MUSIC
+                            val isLikedMusic = kind == CollectionKind.PLAYLIST && isLikedMusicPlaylist(id)
+                            val canSwipeRemove = kind == CollectionKind.PLAYLIST && loaded.editable && !isLikedMusic
                             TrackRow(
                                 loaded.tracks, index,
                                 playlist = playlist,
                                 playlistKey = playlistKey,
                                 editablePlaylist = id.takeIf { kind == CollectionKind.PLAYLIST && loaded.editable },
                                 setId = setId,
-                                swipeToLike = kind == CollectionKind.PLAYLIST && id != LIKED_MUSIC,
+                                swipeToLike = kind == CollectionKind.PLAYLIST && !isLikedMusic,
                                 swipeToRemove = setId?.takeIf { canSwipeRemove }?.let { rowId ->
-                                    { model.removeSong(loaded.tracks[index], rowId) }
+                                    { model.removeSong(loaded.tracks[index], rowId, feedback) }
                                 },
                                 number = if (kind == CollectionKind.ALBUM) index + 1 else null,
                                 selected = if (selected.isEmpty()) null else index in selected,
@@ -632,11 +683,35 @@ fun CollectionScreen(
                 }
             }
         }
-        GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back",
-            Modifier.statusBarsPadding().padding(start = Dimens.gap, top = 4.dp),
-            onClick = { if (selected.isEmpty()) onBack() else selected = emptySet() })
-        TrackSelectionBar(selected.size, selectedDownloads, music, { selected = emptySet() },
-            Modifier.align(Alignment.BottomCenter).padding(bottom = bottom - 16.dp), remove = remove)
+        val headerCollapsed by remember(list) {
+            derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 520 }
+        }
+        BackHandler(enabled = state.editing) { model.finishEditing() }
+        BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+        if (selectedTracks.isNotEmpty()) {
+            val isLikedMusic = kind == CollectionKind.PLAYLIST && isLikedMusicPlaylist(id)
+            TrackSelectionTopBar(
+                tracks = selectedTracks,
+                downloads = selectedDownloads,
+                music = music,
+                clear = { selected = emptySet() },
+                containerColor = page,
+                canLike = !isLikedMusic,
+                remove = remove,
+            )
+        } else {
+            DetailTopBar(
+                title = if (state.editing) "Edit order" else details?.title.orEmpty(),
+                collapsed = headerCollapsed || state.editing,
+                onBack = { if (state.editing) model.finishEditing() else onBack() },
+                containerColor = page,
+                backIcon = Icons.AutoMirrored.Filled.ArrowBack,
+                backDescription = if (state.editing) "Finish editing" else "Back",
+                trailing = if (state.editing) ({
+                    GlassChip("Done", selected = true) { model.finishEditing() }
+                }) else null,
+            )
+        }
     }
 }
 

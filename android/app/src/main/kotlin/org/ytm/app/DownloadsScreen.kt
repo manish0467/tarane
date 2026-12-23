@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -64,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.ytm.app.core.Artwork
 import org.ytm.app.core.CoverMosaic
@@ -78,6 +80,7 @@ import org.ytm.app.core.PlayButton
 import org.ytm.app.core.LoadState
 import org.ytm.app.core.LocalDownloadNotificationPermission
 import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.LocalTabReselect
 import org.ytm.app.core.MessageRow
 import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
@@ -103,6 +106,13 @@ internal fun DownloadsScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val glass = LocalGlass.current
+    val list = rememberLazyListState()
+    val tabReselect = LocalTabReselect.current
+    androidx.compose.runtime.LaunchedEffect(tabReselect, list) {
+        tabReselect.collectLatest { route ->
+            if (route == "downloads") list.animateScrollToItem(0)
+        }
+    }
     val requestNotifications = LocalDownloadNotificationPermission.current
     val settings by music.settings.values.collectAsStateWithLifecycle()
     var message by remember { mutableStateOf<String?>(null) }
@@ -130,7 +140,7 @@ internal fun DownloadsScreen(
     val mixKept = mixIds?.count { it in downloadedIds || it in cached } ?: 0
     val played = cached - downloadedIds
 
-    LazyColumn(contentPadding = chromePadding()) {
+    LazyColumn(state = list, contentPadding = chromePadding()) {
         item {
             val limit = (settings?.storageLimitMb ?: 2048) * 1048576L
             ScreenHeading("Downloads", if (done.isEmpty()) "Nothing saved yet"

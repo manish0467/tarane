@@ -3,19 +3,19 @@ package org.ytm.app.core
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Shader
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -23,13 +23,27 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.min
 import kotlin.random.Random
 
@@ -72,12 +86,45 @@ val LocalGlass = staticCompositionLocalOf {
     )
 }
 
-/** Motion shared by every screen: the website's ease-out (0.16, 1, 0.3, 1) and three durations. */
+/** Motion shared by every screen: M3 Expressive physics springs plus legacy durations for fades. */
 object Motion {
     val easeOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
     const val QUICK = 200
     const val STANDARD = 350
     const val SLOW = 700
+
+    private val fastSpatialSpring = spring<Any>(dampingRatio = 0.6f, stiffness = 800f)
+    private val fastSpatialReduced = spring<Any>(dampingRatio = 1.0f, stiffness = 800f)
+    private val defaultSpatialSpring = spring<Any>(dampingRatio = 0.8f, stiffness = 380f)
+    private val defaultSpatialReduced = spring<Any>(dampingRatio = 1.0f, stiffness = 380f)
+    private val slowSpatialSpring = spring<Any>(dampingRatio = 0.8f, stiffness = 200f)
+    private val slowSpatialReduced = spring<Any>(dampingRatio = 1.0f, stiffness = 200f)
+    private val fastEffectsSpring = spring<Any>(dampingRatio = 1.0f, stiffness = 3800f)
+    private val defaultEffectsSpring = spring<Any>(dampingRatio = 1.0f, stiffness = 1600f)
+    private val slowEffectsSpring = spring<Any>(dampingRatio = 1.0f, stiffness = 800f)
+
+    /** Spatial springs for position, size, and shape; critically damped when reduced motion is on. */
+    @Suppress("UNCHECKED_CAST")
+    fun <T> fastSpatial(motion: Boolean = true): FiniteAnimationSpec<T> =
+        (if (motion) fastSpatialSpring else fastSpatialReduced) as FiniteAnimationSpec<T>
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T> defaultSpatial(motion: Boolean = true): FiniteAnimationSpec<T> =
+        (if (motion) defaultSpatialSpring else defaultSpatialReduced) as FiniteAnimationSpec<T>
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T> slowSpatial(motion: Boolean = true): FiniteAnimationSpec<T> =
+        (if (motion) slowSpatialSpring else slowSpatialReduced) as FiniteAnimationSpec<T>
+
+    /** Effects springs for color and opacity: always damping 1.0 (no overshoot). */
+    @Suppress("UNCHECKED_CAST")
+    fun <T> fastEffects(): FiniteAnimationSpec<T> = fastEffectsSpring as FiniteAnimationSpec<T>
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T> defaultEffects(): FiniteAnimationSpec<T> = defaultEffectsSpring as FiniteAnimationSpec<T>
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T> slowEffects(): FiniteAnimationSpec<T> = slowEffectsSpring as FiniteAnimationSpec<T>
 }
 
 /**
@@ -112,20 +159,215 @@ class SmoothCornerShape(private val radius: Dp, private val smoothing: Float = 0
     }
 }
 
-/** Scales to 0.97 while pressed, as the website's buttons do. */
-fun Modifier.pressScale(interaction: MutableInteractionSource, pressed: Float = 0.97f): Modifier = composed {
-    val down by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (down) pressed else 1f, tween(Motion.QUICK, easing = Motion.easeOut), label = "press")
-    graphicsLayer { scaleX = scale; scaleY = scale }
+/** Scales to [pressed] while pressed, implemented as a lightweight [Modifier.Node] with zero idle coroutines. */
+fun Modifier.pressScale(interaction: MutableInteractionSource, pressed: Float = 0.97f): Modifier =
+    this then InteractionPressScaleElement(interaction, pressed)
+
+/** [clickable] with press scale, M3 state-layer ripple/focus indication, and optional light haptic tick. */
+fun Modifier.pressable(enabled: Boolean = true, haptic: Boolean = false, onClick: () -> Unit): Modifier =
+    if (!haptic) {
+        this then PointerPressScaleElement(enabled = enabled, pressed = 0.97f, hapticRef = null) then
+            Modifier.clickable(enabled = enabled, onClick = onClick)
+    } else {
+        val ref = HapticClickRef(onClick)
+        this then PointerPressScaleElement(enabled = enabled, pressed = 0.97f, hapticRef = ref) then
+            Modifier.clickable(enabled = enabled, onClick = ref::invoke)
+    }
+
+private class HapticClickRef(private val onClick: () -> Unit) {
+    var trigger: (() -> Unit)? = null
+    fun invoke() {
+        trigger?.invoke()
+        onClick()
+    }
 }
 
-/** [clickable] with the press scale and a light haptic tick. */
-fun Modifier.pressable(enabled: Boolean = true, haptic: Boolean = false, onClick: () -> Unit): Modifier = composed {
-    val interaction = remember { MutableInteractionSource() }
-    val haptics = LocalHapticFeedback.current
-    pressScale(interaction).clickable(interaction, indication = null, enabled = enabled) {
-        if (haptic) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        onClick()
+private class PointerPressScaleElement(
+    private val enabled: Boolean,
+    private val pressed: Float,
+    private val hapticRef: HapticClickRef?,
+) : ModifierNodeElement<PointerPressScaleNode>() {
+    override fun create() = PointerPressScaleNode(enabled, pressed, hapticRef)
+
+    override fun update(node: PointerPressScaleNode) {
+        node.update(enabled, pressed, hapticRef)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "pressableScale"
+        properties["enabled"] = enabled
+        properties["pressed"] = pressed
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PointerPressScaleElement) return false
+        return enabled == other.enabled && pressed == other.pressed && hapticRef === other.hapticRef
+    }
+
+    override fun hashCode(): Int {
+        var result = enabled.hashCode()
+        result = 31 * result + pressed.hashCode()
+        result = 31 * result + (hapticRef?.let(System::identityHashCode) ?: 0)
+        return result
+    }
+}
+
+private class PointerPressScaleNode(
+    private var enabled: Boolean,
+    private var pressed: Float,
+    private var hapticRef: HapticClickRef?,
+) : Modifier.Node(), PointerInputModifierNode, DrawModifierNode, CompositionLocalConsumerModifierNode {
+    override val shouldAutoInvalidate: Boolean get() = false
+
+    private var scaleAnim: Animatable<Float, *>? = null
+    private var animJob: Job? = null
+    private var isDown = false
+
+    override fun onAttach() {
+        bindHaptic()
+    }
+
+    override fun onDetach() {
+        animJob?.cancel()
+        animJob = null
+        isDown = false
+    }
+
+    override fun onReset() {
+        animJob?.cancel()
+        animJob = null
+        isDown = false
+        scaleAnim = null
+    }
+
+    fun update(enabled: Boolean, pressed: Float, hapticRef: HapticClickRef?) {
+        val wasEnabled = this.enabled
+        this.enabled = enabled
+        this.pressed = pressed
+        this.hapticRef = hapticRef
+        bindHaptic()
+        if (wasEnabled && !enabled && isDown) setPressed(false)
+    }
+
+    private fun bindHaptic() {
+        hapticRef?.trigger = {
+            if (isAttached) {
+                currentValueOf(LocalHapticFeedback).performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+    }
+
+    private fun setPressed(down: Boolean) {
+        if (isDown == down) return
+        isDown = down
+        if (!isAttached) return
+        val anim = scaleAnim ?: Animatable(1f).also { scaleAnim = it }
+        val target = if (down) pressed else 1f
+        val motion = currentValueOf(LocalGlass).motion
+        animJob?.cancel()
+        animJob = coroutineScope.launch {
+            anim.animateTo(target, Motion.fastSpatial(motion)) {
+                invalidateDraw()
+            }
+            invalidateDraw()
+        }
+    }
+
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        if (!enabled) return
+        if (pass == PointerEventPass.Initial) {
+            when (pointerEvent.type) {
+                PointerEventType.Press -> setPressed(true)
+                PointerEventType.Release, PointerEventType.Exit -> setPressed(false)
+            }
+        } else if (pass == PointerEventPass.Final && isDown && pointerEvent.type == PointerEventType.Move) {
+            if (pointerEvent.changes.any { it.isConsumed }) setPressed(false)
+        }
+    }
+
+    override fun onCancelPointerInput() {
+        setPressed(false)
+    }
+
+    override fun ContentDrawScope.draw() {
+        val s = scaleAnim?.value ?: 1f
+        if (s == 1f) {
+            drawContent()
+        } else {
+            scale(s, s) { this@draw.drawContent() }
+        }
+    }
+}
+
+private data class InteractionPressScaleElement(
+    private val interaction: InteractionSource,
+    private val pressed: Float,
+) : ModifierNodeElement<InteractionPressScaleNode>() {
+    override fun create() = InteractionPressScaleNode(interaction, pressed)
+
+    override fun update(node: InteractionPressScaleNode) {
+        node.update(interaction, pressed)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "pressScale"
+        properties["pressed"] = pressed
+    }
+}
+
+private class InteractionPressScaleNode(
+    private var interaction: InteractionSource,
+    private var pressed: Float,
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+    override val shouldAutoInvalidate: Boolean get() = false
+
+    private var scaleAnim: Animatable<Float, *>? = null
+    private var collectJob: Job? = null
+    private var animJob: Job? = null
+
+    override fun onAttach() {
+        startCollecting()
+    }
+
+    override fun onDetach() {
+        collectJob?.cancel()
+        animJob?.cancel()
+        collectJob = null
+        animJob = null
+    }
+
+    fun update(interaction: InteractionSource, pressed: Float) {
+        val changed = this.interaction !== interaction
+        this.interaction = interaction
+        this.pressed = pressed
+        if (changed && isAttached) startCollecting()
+    }
+
+    private fun startCollecting() {
+        collectJob?.cancel()
+        collectJob = coroutineScope.launch {
+            var count = 0
+            interaction.interactions.collect { event ->
+                when (event) {
+                    is PressInteraction.Press -> count++
+                    is PressInteraction.Release, is PressInteraction.Cancel -> count = (count - 1).coerceAtLeast(0)
+                }
+                val anim = scaleAnim ?: Animatable(1f).also { scaleAnim = it }
+                val target = if (count > 0) pressed else 1f
+                val motion = currentValueOf(LocalGlass).motion
+                animJob?.cancel()
+                animJob = coroutineScope.launch {
+                    anim.animateTo(target, Motion.fastSpatial(motion)) { invalidateDraw() }
+                    invalidateDraw()
+                }
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val s = scaleAnim?.value ?: 1f
+        if (s == 1f) drawContent() else scale(s, s) { this@draw.drawContent() }
     }
 }
 

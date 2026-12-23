@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -69,8 +68,11 @@ import androidx.media3.common.MediaItem
 import kotlinx.coroutines.launch
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.EqualizerBars
+import org.ytm.app.core.LocalFeedback
 import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.Motion
 import org.ytm.app.core.Shapes
+import org.ytm.app.core.edgeSafeHorizontalDrag
 import org.ytm.app.core.rememberTick
 import kotlin.math.roundToInt
 
@@ -85,6 +87,7 @@ private val ROW = 64.dp
 @Composable
 internal fun InlineQueue(model: PlayerModel, state: Playing, modifier: Modifier = Modifier) {
     val glass = LocalGlass.current
+    val feedback = LocalFeedback.current
     val list = rememberLazyListState()
     val current = state.current
     val upcoming = state.queue.withIndex().drop(state.index + 1)
@@ -132,7 +135,9 @@ internal fun InlineQueue(model: PlayerModel, state: Playing, modifier: Modifier 
                 }
                 // Clear everything after the song playing, last first so the indices hold.
                 if (upcoming.isNotEmpty() && !jam.guest && selection.isEmpty()) TextButton(onClick = {
-                    model.removeFromQueue(upcoming.map { it.value.mediaId }.toSet())
+                    model.clearUpcomingQueue { removed, gen ->
+                        feedback.show("Cleared upcoming queue", "Undo") { model.restoreQueueItems(removed, gen) }
+                    }
                 }, modifier = Modifier.padding(end = 8.dp, top = 8.dp)) { Text("Clear") }
             }
         }
@@ -175,6 +180,7 @@ private fun QueueHeading(title: String) {
 private fun QueueRow(model: PlayerModel, state: Playing, index: Int, item: MediaItem, playing: Boolean, playingNow: Boolean,
     selected: Boolean? = null, select: (() -> Unit)? = null) {
     val glass = LocalGlass.current
+    val feedback = LocalFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val tick = rememberTick()
@@ -221,26 +227,33 @@ private fun QueueRow(model: PlayerModel, state: Playing, index: Int, item: Media
                     else if (playing) { tick(); model.toggle() }
                     else model.jump(indexNow())
                 }
-                .then(if (!editable) Modifier else Modifier.pointerInput(item.mediaId) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            val past = swipe.value
-                            scope.launch {
-                                when {
-                                    past < -width * 0.35f -> { tick(); swipe.animateTo(-width, tween(160)); model.remove(indexNow()) }
-                                    past > width * 0.35f -> {
-                                        tick()
-                                        swipe.animateTo(0f, tween(200))
-                                        val from = indexNow()
-                                        if (from > playingIndex + 1) model.move(from, playingIndex + 1)
+                .then(if (!editable) Modifier else Modifier.edgeSafeHorizontalDrag(
+                    key = item.mediaId,
+                    onDragEnd = {
+                        val past = swipe.value
+                        scope.launch {
+                            when {
+                                past < -width * 0.35f -> {
+                                    tick()
+                                    swipe.animateTo(-width, tween(160))
+                                    model.removeQueueItem(item.mediaId) { removed, gen ->
+                                        val title = removed.second.mediaMetadata.title?.toString().orEmpty()
+                                        val label = if (title.isNotBlank()) "Removed “$title”" else "Removed from queue"
+                                        feedback.show(label, "Undo") { model.restoreQueueItems(listOf(removed), gen) }
                                     }
-                                    else -> swipe.animateTo(0f, tween(200))
                                 }
+                                past > width * 0.35f -> {
+                                    tick()
+                                    swipe.animateTo(0f, Motion.defaultSpatial(glass.motion))
+                                    val from = indexNow()
+                                    if (from > playingIndex + 1) model.move(from, playingIndex + 1)
+                                }
+                                else -> swipe.animateTo(0f, Motion.defaultSpatial(glass.motion))
                             }
-                        },
-                        onDragCancel = { scope.launch { swipe.animateTo(0f) } },
-                    ) { change, delta -> change.consume(); scope.launch { swipe.snapTo(swipe.value + delta) } }
-                })
+                        }
+                    },
+                    onDragCancel = { scope.launch { swipe.animateTo(0f, Motion.defaultSpatial(glass.motion)) } },
+                ) { delta -> scope.launch { swipe.snapTo(swipe.value + delta) } })
                 .padding(start = Dimens.gutter, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.gap),

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- High-contrast floating circular badge over large album artwork in vertical widgets. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#33FFFFFF">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/widget_bg" />
+            <stroke android:width="1dp" android:color="@color/widget_stroke" />
+        </shape>
+    </item>
+</ripple>

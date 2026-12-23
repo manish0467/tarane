@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
 import org.ytm.app.core.GlassChip
 import org.ytm.app.core.GlassIconButton
+import org.ytm.app.core.LocalFeedback
 import org.ytm.app.core.LocalGlass
+import org.ytm.app.core.LocalTabReselect
 import org.ytm.app.core.QuickPicksGrid
 import org.ytm.app.core.SkeletonRows
 import org.ytm.app.core.SkeletonShelf
@@ -59,6 +62,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.ytm.app.core.CardShelf
 import org.ytm.app.core.chromePadding
@@ -158,7 +162,18 @@ fun HomeScreen(
     val hideExplicit = LocalHideExplicit.current
     val state by model.state.collectAsStateWithLifecycle()
     val glass = LocalGlass.current
+    val feedback = LocalFeedback.current
+    val tabReselect = LocalTabReselect.current
     val list = rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(tabReselect, list) {
+        tabReselect.collectLatest { route ->
+            if (route == "home") list.animateScrollToItem(0)
+        }
+    }
+    fun hideSection(title: String) {
+        music.homeLayout.hide(title)
+        feedback.show("Hidden “$title”", "Undo") { music.homeLayout.restore(title) }
+    }
     val loaded = (state.content as? LoadState.Ready)?.value
     val recent by model.recent.collectAsStateWithLifecycle()
     val memories by model.memories.collectAsStateWithLifecycle()
@@ -224,16 +239,25 @@ fun HomeScreen(
                 }
             }
             if (memories.isNotEmpty() && "Listening memories" !in hidden) item(key = "on-this-day") {
-                OnThisDayCard(memories) { music.homeLayout.hide("Listening memories") }
+                OnThisDayCard(memories) { hideSection("Listening memories") }
             }
             if (offline && onPhone.isNotEmpty()) {
                 item { OfflineMixCard(onPhone, online, openOfflineMix) }
                 item { QuickPicksGrid("On this phone", onPhone.take(24)) }
             }
             if ((pins.isNotEmpty() || recents.isNotEmpty()) && "Jump back in" !in hidden) item(key = "jump-back-in") {
-                HomeSectionHeader("Jump back in", { music.homeLayout.hide("Jump back in") }, openHistory)
-                CardShelf("Pinned", pins, onTarget, header = {})
-                QuickPicksGrid("Recent", recents, rows = 2, header = {})
+                Column(Modifier.fillMaxWidth()) {
+                    HomeSectionHeader("Jump back in", { hideSection("Jump back in") }, openHistory)
+                    if (pins.isNotEmpty()) {
+                        CardShelf("Pinned", pins, onTarget, header = {})
+                    }
+                    if (pins.isNotEmpty() && recents.isNotEmpty()) {
+                        Spacer(Modifier.height(14.dp))
+                    }
+                    if (recents.isNotEmpty()) {
+                        QuickPicksGrid("Recent", recents, rows = 2, header = {})
+                    }
+                }
             }
             when (val result = state.content) {
                 LoadState.Loading -> item { Column { SkeletonRows(4); SkeletonShelf(); SkeletonShelf() } }
@@ -250,12 +274,12 @@ fun HomeScreen(
                         when (val kind = shelf.kind) {
                             is ShelfKind.Cards -> if (kind.cards.isNotEmpty()) item {
                                 CardShelf(shelf.title, kind.cards, onTarget, header = {
-                                    HomeSectionHeader(shelf.title, { music.homeLayout.hide(shelf.title) })
+                                    HomeSectionHeader(shelf.title, { hideSection(shelf.title) })
                                 })
                             }
                             is ShelfKind.Songs -> if (kind.tracks.visibleSongIndices(hideExplicit).isNotEmpty()) item {
                                 QuickPicksGrid(shelf.title, kind.tracks, header = {
-                                    HomeSectionHeader(shelf.title, { music.homeLayout.hide(shelf.title) })
+                                    HomeSectionHeader(shelf.title, { hideSection(shelf.title) })
                                 })
                             }
                         }
@@ -271,8 +295,11 @@ fun HomeScreen(
 
 @Composable
 private fun HomeSectionHeader(title: String, hide: () -> Unit, history: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, top = 18.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter - 6.dp, top = 18.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1)
         if (history != null) GlassChip("History", selected = false, onClick = history)
         HomeSectionMenu(hide)

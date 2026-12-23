@@ -3,6 +3,7 @@ package org.ytm.app
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,7 +51,6 @@ import androidx.media3.common.MediaItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import org.ytm.app.core.SmoothCornerShape
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -242,7 +242,8 @@ internal fun SharedCover(song: MediaItem, layer: CoverLayer, sheet: PlayerSheet)
         Modifier
             .layout { measurable, constraints ->
                 // Now Playing's size once known, so the image is decoded at the size it's seen largest.
-                val side = layer.full?.width?.roundToInt() ?: (constraints.maxWidth * 0.86f).roundToInt()
+                val side = layer.full?.width?.roundToInt()?.takeIf { it > 0 }
+                    ?: (constraints.maxWidth * 0.86f).roundToInt().coerceAtLeast(1)
                 val placeable = measurable.measure(Constraints.fixed(side, side))
                 layout(side, side) { placeable.place(0, 0) }
             }
@@ -250,13 +251,17 @@ internal fun SharedCover(song: MediaItem, layer: CoverLayer, sheet: PlayerSheet)
                 val mini = layer.mini
                 val full = layer.full ?: mini
                 val header = layer.header ?: full
-                if (mini == null || full == null || header == null) {
+                if (mini == null || full == null || header == null || size.width <= 0f) {
                     alpha = 0f
                     return@graphicsLayer
                 }
                 val e = sheet.progress
                 val p = layer.panel().coerceIn(0f, 1f)
                 val rect = lerp(mini, lerp(full, header, p), e)
+                if (rect.width <= 0f) {
+                    alpha = 0f
+                    return@graphicsLayer
+                }
                 // How much the cover is in its big slot, for the effects only that slot has.
                 val big = e * (1f - p)
                 val swipe = layer.swipe() * big
@@ -273,10 +278,10 @@ internal fun SharedCover(song: MediaItem, layer: CoverLayer, sheet: PlayerSheet)
                     (1f - (abs(swipe) / 1400f).coerceAtMost(0.4f)) *
                     (1f - (abs(miniSwipe) / 600f).coerceAtMost(0.5f)) *
                     (1f - miniDrop / PlayerMotion.MINI_DISMISS_FADE.toPx()).coerceIn(0f, 1f)
-                // Corners and shadow are what the slot would show, undone by the scale so they read true.
+                // Corners and shadow use RoundedCornerShape (hardware Outline.Rounded) so sheet drags stay locked at 60/120fps.
                 val corner = (PlayerMotion.MINI_CORNER.toPx() * (1f - e) +
                     (PlayerMotion.FULL_CORNER.toPx() * (1f - p) + PlayerMotion.HEADER_CORNER.toPx() * p) * e) / scale
-                shape = SmoothCornerShape(corner.toDp())
+                shape = RoundedCornerShape(corner.coerceAtLeast(0f))
                 clip = true
                 shadowElevation = PlayerMotion.FULL_SHADOW.toPx() * big
             },

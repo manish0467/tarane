@@ -3,7 +3,6 @@ package org.ytm.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -40,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -49,11 +49,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import org.ytm.app.core.Dimens
+import org.ytm.app.core.FeedbackMessage
 import org.ytm.app.core.GlassButton
 import org.ytm.app.core.GlassIconButton
 import org.ytm.app.core.GlowButton
+import org.ytm.app.core.LocalFeedback
 import org.ytm.app.core.LocalGlass
 import org.ytm.app.core.Shapes
 import org.ytm.app.core.glassFill
@@ -70,6 +75,14 @@ internal fun JamSheet(model: PlayerModel, invitation: String) {
     val room by model.jam.collectAsStateWithLifecycle()
     val online by model.online.collectAsStateWithLifecycle()
     val glass = LocalGlass.current
+    val feedback = LocalFeedback.current
+    val sheetSnackbars = remember { SnackbarHostState() }
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(model, feedback, sheetSnackbars, accessibility) {
+        merge(model.messages.map { FeedbackMessage(it) }, feedback.messages).collectLatest { msg ->
+            sheetSnackbars.showFeedback(msg, accessibility)
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = model::closeJam,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -79,6 +92,7 @@ internal fun JamSheet(model: PlayerModel, invitation: String) {
             Box(Modifier.padding(top = 10.dp, bottom = 4.dp).size(36.dp, 4.dp).background(glass.hairlineStrong, CircleShape))
         },
     ) {
+        Box(Modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 // A soft glow of the accent behind the header, like the account card.
@@ -99,6 +113,16 @@ internal fun JamSheet(model: PlayerModel, invitation: String) {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = glass.inkDim,
                     modifier = Modifier.fillMaxWidth().glassFill(Shapes.small).padding(12.dp))
             }
+        }
+        SnackbarHost(sheetSnackbars, Modifier.align(Alignment.BottomCenter).padding(12.dp)) { data ->
+            Snackbar(
+                snackbarData = data,
+                shape = Shapes.small,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                actionColor = MaterialTheme.colorScheme.primary,
+            )
+        }
         }
     }
 }
@@ -195,6 +219,7 @@ private fun Lobby(model: PlayerModel, invitation: String, online: Boolean) {
 private fun Room(model: PlayerModel, room: JamStatus, invitation: String) {
     val glass = LocalGlass.current
     val context = LocalContext.current
+    val feedback = LocalFeedback.current
     if (room.you.isNotEmpty()) {
         // The code, big enough to read out across a room.
         Column(Modifier.fillMaxWidth().glassFill(Shapes.card, strong = true).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -204,7 +229,7 @@ private fun Room(model: PlayerModel, room: JamStatus, invitation: String) {
                     color = glass.ink, letterSpacing = 0.18.em, maxLines = 1)
                 GlassIconButton(Icons.Filled.ContentCopy, "Copy room code", size = 40.dp) {
                     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Jam code", room.code))
-                    Toast.makeText(context, "Room code copied", Toast.LENGTH_SHORT).show()
+                    feedback.show("Room code copied")
                 }
             }
             GlowButton("Invite friends", Icons.Filled.Share, Modifier.fillMaxWidth()) {

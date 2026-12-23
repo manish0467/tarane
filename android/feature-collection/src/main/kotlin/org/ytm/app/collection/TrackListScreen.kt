@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -24,6 +27,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import org.ytm.app.core.DetailTopBar
 import org.ytm.app.core.Dimens
 import org.ytm.app.core.GlassButton
 import org.ytm.app.core.GlassIconButton
@@ -50,7 +54,7 @@ enum class TrackList(val title: String, val empty: String) {
 private class TrackListViewModel(private val music: MusicRepository, private val list: TrackList) : ViewModel() {
     val state = MutableStateFlow<LoadState<List<Track>>>(LoadState.Loading)
 
-    init { viewModelScope.launch { music.libraryRevision.collect { refresh() } } }
+    init { viewModelScope.launch { music.playlistRevision.collect { refresh() } } }
 
     fun refresh() {
         state.value = LoadState.Loading
@@ -70,9 +74,13 @@ fun TrackListScreen(music: MusicRepository, list: TrackList, back: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val hideExplicit = LocalHideExplicit.current
     val actions = LocalSongActions.current
+    val listState = rememberLazyListState()
+    val collapsed by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 80 }
+    }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(contentPadding = chromePadding()) {
-            item { Spacer(Modifier.height(48.dp)) }
+        LazyColumn(state = listState, contentPadding = chromePadding()) {
+            item { Spacer(Modifier.height(52.dp)) }
             item { ScreenHeading(list.title) }
             when (val result = state) {
                 LoadState.Loading -> item { Column { SkeletonRows(8) } }
@@ -94,7 +102,6 @@ fun TrackListScreen(music: MusicRepository, list: TrackList, back: () -> Unit) {
                 }
             }
         }
-        GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back",
-            Modifier.statusBarsPadding().padding(start = Dimens.gap, top = 4.dp), onClick = back)
+        DetailTopBar(list.title, collapsed = collapsed, onBack = back)
     }
 }

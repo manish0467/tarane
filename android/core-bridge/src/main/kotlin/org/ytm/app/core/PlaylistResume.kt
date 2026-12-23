@@ -1,7 +1,6 @@
 package org.ytm.app.core
 
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -12,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,7 +73,7 @@ fun PlaylistResumeButton(
     if (index == null && loadMore == null || index != null && (index !in visible || index == visible.firstOrNull())) return
     var busy by remember(key) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
+    val feedback = LocalFeedback.current
     val actions = LocalSongActions.current
     val hideExplicit = LocalHideExplicit.current
     GlassButton(if (busy) "Finding your place…" else "Resume playlist", Icons.Filled.PlayArrow,
@@ -90,9 +88,9 @@ fun PlaylistResumeButton(
                         val list = result.value
                         val at = bookmark.find(list)?.takeIf { it in list.visibleSongIndices(hideExplicit) }
                         if (at != null) actions.playPlaylist(list, at, key, null, ordered = true)
-                        else Toast.makeText(context, "That song is no longer in the playlist.", Toast.LENGTH_SHORT).show()
+                        else feedback.show("That song is no longer in the playlist.")
                     }
-                    is LoadState.Failed -> Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                    is LoadState.Failed -> feedback.show(result.message)
                     LoadState.Loading -> Unit
                 }
             } finally {
