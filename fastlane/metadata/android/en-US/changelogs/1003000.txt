@@ -1,0 +1,5 @@
+- Resume playback across app restarts with your queue, track, and position preserved
+- Adaptive Now Playing widget (compact, bar, expanded, and vertical) with dynamic Material You colors and working controls
+- Dynamic launcher shortcuts from pinned Home items and updated static shortcut icons
+- Multi-select top bar with bulk Like, Queue, Playlist, and Download actions
+- Redesigned Add to playlist sheet, refined Search keyboard handling, gestures, and faster navigation
