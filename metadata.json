@@ -3,7 +3,7 @@
   "checkpoint_id": "01MAHT1EWV7VVKHMEMT15F2GKC",
   "strategy": "manual-commit",
   "branch": "feat/tansen",
-  "checkpoints_count": 20,
+  "checkpoints_count": 21,
   "files_touched": [
     "PRIVACY.md",
     "ROADMAP.md",
@@ -48,6 +48,12 @@
       "transcript": "/2/full.jsonl",
       "content_hash": "/2/content_hash.txt",
       "prompt": "/2/prompt.txt"
+    },
+    {
+      "metadata": "/3/metadata.json",
+      "transcript": "/3/full.jsonl",
+      "content_hash": "/3/content_hash.txt",
+      "prompt": ""
     }
   ],
   "redaction": {
