@@ -1,0 +1,5 @@
+@[agent-skills#852:docs(antigravity): update setup guide for agy 1.5.28] what do i do here
+
+---
+
+Take the suggestion (recommended): Change 1.5.28 → 1.6.3 in docs/antigravity-setup.md (and optionally the PR title), push to docs/update-antigravity-setup, and leave a quick comment thanking @nucliweb and pinging @addyosmani that it's ready to merge.
