@@ -37,6 +37,16 @@ a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px
 a:hover { color: var(--amber); }
 :focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: 4px; }
 .dim { color: var(--mute); }
+.trailer { max-width: 56rem; padding: 0 var(--gutter); margin: 3rem auto; }
+.trailer video { display: block; width: 100%; height: auto; border-radius: 1.5rem; border: 1px solid var(--line); }
+.updates { margin: 3rem auto; padding: 2rem var(--gutter); max-width: 48rem; background: var(--raised); border-radius: 24px; }
+.updates p { color: var(--lilac); }
+.updates fieldset { border: 0; padding: 0; margin: 0 0 1.25rem; min-width: 0; }
+.updates label { display: inline-block; margin: .5rem 1rem .5rem 0; }
+.updates .mail-address { display: block; margin-right: 0; }
+.updates input { accent-color: var(--amber); }
+.updates input[type=email] { display: block; margin-top: .4rem; padding: .8rem; width: 100%; border: 1px solid var(--lilac); background: var(--night); color: var(--paper); border-radius: .75rem; font: inherit; }
+.updates button { cursor: pointer; border: 0; font-family: inherit; }
 
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 1rem; top: 1rem; background: var(--paper); color: var(--night); padding: 0.5rem 0.75rem; z-index: 20; }

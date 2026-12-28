@@ -14,8 +14,8 @@
       var inRooms = live.listeners || 0;
       var listening = typeof live.listening === 'number' ? live.listening : null;
 
-      if (listening !== null && listening > 0) {
-        document.getElementById('now-text').textContent = plural(listening, 'person', 'people') + ' listening now';
+      if (listening !== null && listening >= 0) {
+        document.getElementById('now-text').textContent = plural(listening, 'listener', 'listeners') + ' now';
         document.getElementById('now').hidden = false;
       }
       document.getElementById('live').textContent = rooms > 0

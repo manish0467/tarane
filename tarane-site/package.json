@@ -1,0 +1,16 @@
+{
+  "name": "tarane-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "check": "wrangler deploy --dry-run"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "1.2.2"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "wrangler": "4.177.0"
+  }
+}

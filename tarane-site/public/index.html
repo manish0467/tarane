@@ -55,8 +55,9 @@
           <span class="sung">Play it, sing along,</span>
           <span class="dim">pass it on.</span>
         </h1>
-        <p class="lede">A music player for Android with YouTube Music and Spotify profiles, lyrics that keep time,
-          offline downloads and local files, and rooms where friends hear the same song at once.</p>
+        <p class="lede">A music player for Android with timed lyrics, offline playlists and rooms
+          where friends hear the same song at once. Spotify profiles, local files and speaker casting
+          are previews of the next version.</p>
         <div class="actions">
           <a class="cta" id="download" href="/download"><span>Download APK</span><span class="cta-arrow" aria-hidden="true">↓</span></a>
           <span class="file"><span id="file">Android 8.0 or newer</span>
@@ -91,7 +92,7 @@
 
     <!-- Numbers that are true of the app, not vanity metrics. -->
     <section class="stats" aria-label="Tarane in numbers">
-      <div><b>0<small>&nbsp;ads</small></b><span>No analytics either</span></div>
+      <div><b>0<small>&nbsp;ads</small></b><span>In the Tarane interface</span></div>
       <div><b>10<small>-band</small></b><span>Equalizer with presets</span></div>
       <div><b>3<small>×</small></b><span>Downloads at once</span></div>
       <div><b>6<small>&nbsp;letters</small></b><span>All a room code needs</span></div>
@@ -191,21 +192,42 @@
       <ul id="new-list"></ul>
     </section>
 
+    <section class="trailer" aria-label="Tarane in 30 seconds">
+      <video controls playsinline preload="none" width="1280" height="720"
+             aria-label="Silent illustrated tour: timed lyrics, offline listening, Jam rooms and equalizer"
+             src="/tarane.mp4" poster="/tarane.webp"></video>
+    </section>
+    <section class="updates" id="updates" aria-labelledby="updates-title">
+      <h2 id="updates-title">Get the next drop</h2>
+      <p>Choose one email about the next beta or stable release. Sign up twice for both.
+        Confirm by email. Each link lets you unsubscribe. <a href="/privacy/#email">Privacy details</a></p>
+      <form id="mail-form" action="/api/mail" method="post">
+        <fieldset>
+          <legend>Notify me about</legend>
+          <label><input type="radio" name="topic" value="beta" required> Beta testing</label>
+          <label><input type="radio" name="topic" value="stable" required> Stable release</label>
+          <label class="mail-address">Email address
+            <input type="email" autocomplete="email" name="email" maxlength="254" required>
+          </label>
+        </fieldset>
+        <button type="submit" class="cta">Request confirmation</button>
+      </form>
+      <p id="mail-result" role="status"></p>
+    </section>
     <section class="faq" id="faq" aria-labelledby="faq-title">
       <h2 id="faq-title">Questions</h2>
       <dl>
         <div>
           <dt>Why isn't it on the Play Store?</dt>
-          <dd>The Play Store doesn't take apps that play YouTube Music outside Google's own apps, so Tarane comes from here
-            instead. It's signed with the same key every time, and it updates itself.</dd>
+          <dd>We distribute signed APKs through GitHub Releases and this website. Tarane asks before installing updates.</dd>
         </div>
         <div>
           <dt>Do I need a Google or Spotify account?</dt>
-          <dd>No. Everything plays without one, including local audio files on your phone. Signing in lets you keep separate YouTube Music and Spotify profiles for your own libraries, likes and playlists.</dd>
+          <dd>You can start signed out. Some services and tracks require an account. The development build also supports separate Spotify profiles and local audio.</dd>
         </div>
         <div>
           <dt>Are there ads?</dt>
-          <dd>No ads, no analytics and no account of its own. <a href="/privacy/">What it sends, and to whom.</a></dd>
+          <dd>Tarane adds no ads of its own. Playback automatically contributes to the <a href="/privacy/">live listener count</a> using a temporary random ID.</dd>
         </div>
         <div>
           <dt>Which APK should I pick?</dt>
@@ -246,11 +268,15 @@
     <p>Tarane is free software under the GNU GPL v3.0. It's built on
       <a href="https://github.com/grapedjuice/ytm-rs">ytm-rs</a> by grapedjuice.</p>
     <p>
-      <a href="/privacy/">Privacy</a>
+      <a href="https://github.com/manish0467/tarane">Source code</a> ·
+      <a href="/privacy/">Privacy</a> · <a href="#updates">Email updates</a> ·
+      <a href="https://github.com/manish0467/tarane/security/policy">Security</a> ·
+      <a href="/fonts/LICENSE-inter.txt">Inter licence</a>
     </p>
     <p class="fine">Tarane isn't affiliated with YouTube or Google.</p>
   </footer>
 
   <script src="/main.js" defer></script>
+  <script src="/mail.js" defer></script>
 </body>
 </html>

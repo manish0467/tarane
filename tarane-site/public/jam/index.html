@@ -4,18 +4,138 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Listen together in Tarane</title>
-  <meta name="description" content="You've been invited to a Tarane room: everyone in it hears the same song at the same moment.">
-  <meta name="theme-color" content="#1E1030">
+  <meta name="description" content="You've been invited to a Tarane Jam room: everyone in it hears the same song at the same moment.">
+  <meta name="theme-color" content="#120B1C">
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <meta property="og:title" content="Listen together in Tarane">
-  <meta property="og:description" content="You've been invited to a room. Open it in Tarane to hear the same song at the same moment.">
+  <meta property="og:description" content="Join this live Tarane Jam room to hear the same song in sync, react live, and vote on the queue.">
   <meta property="og:image" content="https://tarane.gettarane.workers.dev/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="/fonts/inter_extrabold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
+  <style>
+    .jam-card {
+      width: min(460px, 100%);
+      margin: 18px auto 0;
+      padding: 20px;
+      border-radius: 24px;
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.03));
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      text-align: left;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+    }
+    .jam-status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .jam-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      background: rgba(250, 45, 72, 0.18);
+      color: #ff7a8f;
+      border: 1px solid rgba(250, 45, 72, 0.35);
+    }
+    .jam-pill.idle {
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.72);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+    .jam-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #fa2d48;
+      box-shadow: 0 0 10px #fa2d48;
+      animation: jamPulse 1.6s infinite;
+    }
+    .jam-pill.idle .jam-dot {
+      background: rgba(255, 255, 255, 0.5);
+      box-shadow: none;
+      animation: none;
+    }
+    @keyframes jamPulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.55; }
+    }
+    .jam-track {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px;
+      border-radius: 16px;
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .jam-art {
+      width: 64px;
+      height: 64px;
+      border-radius: 12px;
+      object-fit: cover;
+      background: rgba(255, 255, 255, 0.08);
+      flex-shrink: 0;
+    }
+    .jam-meta { min-width: 0; flex: 1; }
+    .jam-title {
+      font-weight: 700;
+      font-size: 16px;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .jam-artist {
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.7);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .jam-eq {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 20px;
+      padding-right: 4px;
+    }
+    .jam-eq span {
+      width: 3px;
+      border-radius: 2px;
+      background: #ff5a79;
+      animation: eqBar 0.85s ease-in-out infinite alternate;
+    }
+    .jam-eq span:nth-child(2) { animation-delay: 0.2s; }
+    .jam-eq span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes eqBar {
+      from { height: 5px; }
+      to { height: 20px; }
+    }
+    .jam-eq[hidden], .jam-card[hidden] { display: none; }
+    .jam-copy {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: rgba(255, 255, 255, 0.85);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+  </style>
 </head>
 <body>
   <header class="bar">
@@ -26,12 +146,31 @@
   </header>
 
   <main class="invite">
-    <h1>You're invited to listen together</h1>
+    <h1>Listen together in Tarane</h1>
     <p class="code" id="code" aria-live="polite"></p>
     <p class="lede" id="what">Everyone in the room hears the same song at the same moment.</p>
+
+    <section class="jam-card" id="previewCard" hidden>
+      <div class="jam-status-row">
+        <span class="jam-pill idle" id="statusPill">
+          <span class="jam-dot"></span>
+          <span id="statusText">Checking live room…</span>
+        </span>
+        <button class="jam-copy" id="copyCode" type="button">Copy code</button>
+      </div>
+      <div class="jam-track" id="trackBox">
+        <img class="jam-art" id="trackArt" src="/icon.svg" alt="">
+        <div class="jam-meta">
+          <div class="jam-title" id="trackTitle">Waiting for the host</div>
+          <div class="jam-artist" id="trackArtist">Open in Tarane to join live</div>
+        </div>
+        <div class="jam-eq" id="eqBars" hidden><span></span><span></span><span></span></div>
+      </div>
+    </section>
+
     <div class="actions" id="actions" hidden>
-      <a class="button" id="open" href="/">Open in Tarane</a>
-      <a class="bar-link" href="/download">Install Tarane (APK)</a>
+      <a class="button" id="open" href="/">Join in Tarane</a>
+      <a class="bar-link" href="/download">Download Tarane Free (APK)</a>
       <a class="bar-link" href="/#install">More install options</a>
     </div>
     <p class="lede" id="after" hidden>After installing, open this link again and you'll go straight into the room.</p>
@@ -40,17 +179,74 @@
   <script>
     (function () {
       var ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-      var raw = (new URLSearchParams(location.search).get('c') || '').trim().toUpperCase();
+      var qCode = (new URLSearchParams(location.search).get('c') || '').trim().toUpperCase();
+      var pathMatch = location.pathname.match(/\/jam\/([A-Za-z0-9]{6})\/?$/);
+      var raw = qCode || (pathMatch ? pathMatch[1].toUpperCase() : '');
       var ok = raw.length === 6 && raw.split('').every(function (ch) { return ALPHABET.indexOf(ch) >= 0; });
       if (!ok) {
         document.getElementById('code').textContent = '';
         document.getElementById('what').textContent = 'This link is missing its room code. Ask whoever sent it for the link again.';
         return;
       }
+
+      document.title = 'Join Room ' + raw + ' · Tarane Jam';
       document.getElementById('code').textContent = 'Room ' + raw;
       document.getElementById('open').href = 'tarane://jam/' + raw;
       document.getElementById('actions').hidden = false;
       document.getElementById('after').hidden = false;
+      document.getElementById('previewCard').hidden = false;
+
+      document.getElementById('copyCode').addEventListener('click', function () {
+        var btn = this;
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(raw).then(function () {
+            btn.textContent = 'Copied!';
+            setTimeout(function () { btn.textContent = 'Copy code'; }, 1800);
+          });
+        }
+      });
+
+      function renderPreview(data) {
+        var pill = document.getElementById('statusPill');
+        var statusText = document.getElementById('statusText');
+        var titleEl = document.getElementById('trackTitle');
+        var artistEl = document.getElementById('trackArtist');
+        var eq = document.getElementById('eqBars');
+
+        if (!data || !data.active) {
+          pill.className = 'jam-pill idle';
+          statusText.textContent = 'Room not live right now';
+          titleEl.textContent = 'Room ' + raw;
+          artistEl.textContent = 'Ask the host to start the Jam, or open in Tarane';
+          eq.hidden = true;
+          return;
+        }
+
+        var count = data.listeners || 0;
+        pill.className = 'jam-pill';
+        statusText.textContent = 'Live · ' + count + (count === 1 ? ' listener' : ' listeners');
+
+        if (data.track && data.track.title) {
+          titleEl.textContent = data.track.title;
+          artistEl.textContent = data.track.artist || 'Playing in room';
+          eq.hidden = !data.playing;
+        } else {
+          titleEl.textContent = 'Room ' + raw + ' is live';
+          artistEl.textContent = 'Waiting for the host to pick the next track';
+          eq.hidden = true;
+        }
+
+      }
+
+      function poll() {
+        fetch('/api/jam/' + raw, { cache: 'no-store' })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(renderPreview)
+          .catch(function () { renderPreview(null); });
+      }
+
+      poll();
+      setInterval(poll, 8000);
     })();
   </script>
 </body>

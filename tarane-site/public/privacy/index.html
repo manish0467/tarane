@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy Policy · Tarane</title>
-  <meta name="description" content="What Tarane sends, to whom, and when. It has no account of its own, no ads and no analytics.">
+  <meta name="description" content="What Tarane sends, to whom, and when. Manage release emails and request deletion.">
   <meta name="theme-color" content="#1E1030">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/inter_extrabold.woff2" as="font" type="font/woff2" crossorigin>
@@ -21,19 +21,27 @@
 
   <main class="doc">
     <h1>Privacy Policy</h1>
-    <p>Tarane has no account of its own, no ads and no analytics. The app talks only to the services below, and
-      only for the features that need them.</p>
+    <p>Tarane adds no ads and requires no Tarane account. The next build removes automatic
+      sign-in reporting. Check your version in Settings → About.</p>
+    <h2 id="email">Optional email updates</h2>
+    <p>Request one beta invitation or stable release notice at a time. Cloudflare uses your IP for rate limiting.
+      Neon stores your address, choice, random link token and request, confirmation and sending times.
+      Our mail provider processes the address and message for delivery. Confirm each notice by email.
+      Use the removal link for that notice or <a href="mailto:alenboshdev@gmail.com">email us</a>.
+      Daily cleanup removes unconfirmed requests after seven days, confirmed requests after 90 days or
+      seven days after a send attempt, whichever comes first. Provider logs and backups may expire later.</p>
 
-    <h2>Always</h2>
+    <h2>Listening and discovery</h2>
     <ul>
       <li><strong>YouTube Music and Google</strong> (<code>music.youtube.com</code>, <code>youtube.com</code>,
         <code>youtubei.googleapis.com</code>, <code>googlevideo.com</code>, <code>googleusercontent.com</code>,
         <code>accounts.google.com</code>): browsing, search, playback, downloads, and your library, likes and
         playlists. Your sign-in itself stays on your phone.</li>
-      <li><strong>Tarane's sign-up list</strong> (on Neon, <code>neon.tech</code>), when you sign in with
+      <li><strong>Sign-in reporting through version 1.3.0</strong> (on Neon, <code>neon.tech</code>), when you sign in with
         Google: the account's email address, name and YouTube handle, and the app's version, so Tarane's developer
         knows who uses it. The phone remembers the last recorded email and app version to skip duplicate
-        requests. Nothing about what you play or search is sent. To have your entry deleted, email
+        requests. The next build stops these reports. Updating leaves older records intact.
+        We never use them for release emails. To have your entry deleted, email
         <a href="mailto:alenboshdev@gmail.com">alenboshdev@gmail.com</a>.</li>
       <li><strong>MusicBrainz</strong> (<code>musicbrainz.org</code>), when you choose Soundtracks in Search
         or open About this song. Tarane sends the name you searched for to find soundtrack albums, or the
@@ -44,8 +52,11 @@
         lyrics: that one word, to show its meaning. Nothing else about you or the song is sent.</li>
       <li><strong>SponsorBlock</strong> (<code>sponsor.ajay.app</code>): the first four characters of a hash of the
         video's ID, to find non-music parts of music videos to skip. It never learns which video is playing.</li>
-      <li><strong>Listening now</strong> (<code>jam.gettarane.workers.dev</code>, on Cloudflare), while music plays:
-        about every four minutes, a random ID made up by the app, and a signal when playback stops.
+      <li><strong>Listening now</strong> (<code>jam.gettarane.workers.dev</code>, on Cloudflare) is automatic
+        during all playback, including signed-out use and local files. There is no opt-out switch.
+        Tarane sends a random ID and a stop flag at playback start, about every four minutes while
+        playing, and on pause or stop. The development build uses a fresh ID when playback resumes.
+        The counter receives no account or song details. Cloudflare can see your IP address.
         The relay keeps active IDs in memory and expires them after ten minutes without a ping. It stores
         aggregate peak counts, and this website shows the current count.</li>
     </ul>
@@ -53,25 +64,36 @@
     <h2>Only when you use them</h2>
     <ul>
       <li><strong>YouTube watch history</strong> sends songs you play to your signed-in YouTube account
-        when you enable it in Settings › Playback. It is off by default.</li>
+        when you enable it in Settings › Account in the development build. It is off by default.</li>
       <li><strong>Last.fm</strong> (<code>ws.audioscrobbler.com</code>) and <strong>ListenBrainz</strong>
         (<code>api.listenbrainz.org</code>), after you connect an account: the songs you play (title, artist, album,
         length and when you played them).</li>
-      <li><strong>Google Drive</strong> (<code>googleapis.com</code>), after you connect it in Settings › Sync:
+      <li><strong>Google Drive in earlier builds</strong> (<code>googleapis.com</code>), after you connect it in Settings › Sync:
         your play history and Jams (what Replay, History and Jam stats are made from) and the listening sessions you
         save as playlists, in Tarane's hidden folder in your own Drive, so your other phones have them too. Tarane can't see anything else in your Drive. Disconnect
-        in Settings to stop, and choose there to delete it from Drive as well.</li>
-      <li><strong>Spotify</strong> (<code>spotify.com</code>), when you add a Spotify profile or bring playlists over,
+        in Settings to stop, and choose there to delete it from Drive as well. The development build disables this sync.</li>
+      <li><strong>Artist links and posts in the development build:</strong> when enabled, Wikidata receives
+        the artist name. Live posts use Instagram or your configured bridge to fetch the artist’s feed.</li>
+      <li><strong>Discord Rich Presence in the development build:</strong> when enabled and connected,
+        Discord receives the current title and artist at <code>gateway.discord.gg</code>.</li>
+      <li><strong>Wi-Fi remote:</strong> anyone with the link on your network can see track details,
+        lyrics and queue entries and control playback and volume. Use trusted networks only:
+        HTTP is unencrypted. Browsers may fetch artwork from its host. Turning off the remote
+        invalidates the link. Crash logs stay local unless shared.</li>
+      <li><strong>Spotify</strong> (<code>spotify.com</code>, <code>api-partner.spotify.com</code>), when you add a Spotify profile or bring playlists over,
         to read your Spotify Home, Search, recommendations, Liked Songs and playlists. It also downloads a public
         key file from <code>code.thetadev.de</code>. Audio playback is matched and streamed via YouTube Music.</li>
       <li><strong>Wi-Fi speaker cast (DLNA / UPnP)</strong>, when you cast from Now Playing: discovers and controls
-        speakers only on your local Wi-Fi network. Nothing is sent to external servers.</li>
-      <li><strong>Local audio files &amp; custom covers</strong> stay strictly on your phone and are never uploaded.</li>
+        speakers on your local network. Speakers may fetch media from the streaming service.</li>
+      <li><strong>Local audio files</strong> play on your phone. Exported backups include history and
+        custom covers. Your chosen storage provider can access exported files.</li>
       <li><strong>Listen together</strong> (<code>jam.gettarane.workers.dev</code>, on Cloudflare), while you're in
         a room: the room code, the name you show in the room, the queue and the play state; what you send in it
         (reactions, votes, chat and voice notes), passed on to the others in the room and not kept; and whether
         your phone is on a call (only that: not who with), so the room can pause or carry on. No music and no
-        account details. A room's data is deleted when it ends; only counts of rooms and people are kept.</li>
+        account details. Anyone with the room code can preview the current song title, artist, playback
+        status and participant count without joining. A room's data is deleted when it ends; only counts
+        of rooms and people are kept.</li>
     </ul>
 
     <h2>On by default, with a switch</h2>

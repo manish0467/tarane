@@ -7,6 +7,10 @@
   "compatibility_date": "2026-09-01",
   "workers_dev": true,
   "preview_urls": false,
+  "ratelimits": [
+    { "name": "MAIL_LIMIT", "namespace_id": "383041", "simple": { "limit": 5, "period": 60 } }
+  ],
+  "triggers": { "crons": ["23 3 * * *"] },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
