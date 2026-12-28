@@ -3,7 +3,7 @@
   "checkpoint_id": "01MAX3S40K3CX3PTS2MK8RHVVX",
   "strategy": "manual-commit",
   "branch": "feat/tarane-release-readiness",
-  "checkpoints_count": 61,
+  "checkpoints_count": 62,
   "files_touched": [
     "NOTICE",
     "PRIVACY.md",
@@ -111,6 +111,12 @@
       "transcript": "/4/full.jsonl",
       "content_hash": "/4/content_hash.txt",
       "prompt": "/4/prompt.txt"
+    },
+    {
+      "metadata": "/5/metadata.json",
+      "transcript": "/5/full.jsonl",
+      "content_hash": "/5/content_hash.txt",
+      "prompt": "/5/prompt.txt"
     }
   ],
   "redaction": {
