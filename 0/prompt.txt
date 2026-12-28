@@ -1,0 +1,25 @@
+i have codex account with this email on this laptop, i used codex(chatgpt) desktop for coding, can i bring over my chats from there to another codex account, the settings, the memories, permisions. Just investigate, no implememtations
+
+---
+
+so to sum it all up its possible
+
+---
+
+But I did coding on the app version, not the terminal version. So how is the data actually saved on my laptop? Like, isn't those saved in the ChatGPT servers like online?
+
+---
+
+cAN YOU PULL OUT THE LAST CHAT I HAD THERE AND SEE FOR YOURSELF IF IT WORKS
+
+---
+
+can you create copy of these somewhere safe, so my codex settings dont get messed up when i sign in with new codex account
+
+---
+
+i have logged into my new codex account
+
+---
+
+pull out the copy of yt-shorts named one chat and store it in home directory
