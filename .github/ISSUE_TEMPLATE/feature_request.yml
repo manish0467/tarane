@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest a change to Tarane
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change and alternatives
+      description: Mention offline use, accessibility, or privacy trade-offs if relevant.
+    validations:
+      required: true

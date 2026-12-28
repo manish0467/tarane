@@ -1,0 +1,12 @@
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["**/*.md", "docs/**"]
+android:
+  - changed-files:
+      - any-glob-to-any-file: ["android/**"]
+rust:
+  - changed-files:
+      - any-glob-to-any-file: ["crates/**", "server/**", "Cargo.*"]
+website:
+  - changed-files:
+      - any-glob-to-any-file: ["tarane-site/**"]

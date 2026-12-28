@@ -1,11 +1,10 @@
 <div align="center">
-  <img src="docs/icon.png" alt="Tarane app icon" width="96">
-  <h1>Tarane</h1>
-  <p><strong>YouTube Music for Android, in a small native app.</strong></p>
+  <img src="docs/press/banner.png" alt="Tarane — a music player for Android">
   <p>
     <a href="https://tarane.gettarane.workers.dev">Website</a> ·
     <a href="https://github.com/manish0467/tarane/releases/latest">Download</a> ·
-    <a href="PRIVACY.md">Privacy</a>
+    <a href="PRIVACY.md">Privacy</a> · <a href="SECURITY.md">Security</a> ·
+    <a href="docs/distribution.md">Verify an APK</a> · <a href="CHANGELOG.md">Changes</a>
   </p>
   <p>
     <a href="https://github.com/manish0467/tarane/releases">
@@ -15,9 +14,16 @@
 </div>
 
 Tarane plays YouTube Music on Android with a Kotlin and Jetpack Compose interface over a
-Rust core. It has no ads and no account of its own. If you sign in with Google, your email,
-name and YouTube handle are added to Tarane's sign-up list ([Privacy](PRIVACY.md)); nothing
-about what you play or search is sent.
+Rust core. No Tarane account is required. **Version 1.3.0** reports Google sign-ins to the
+developer and counts listening sessions automatically. The development build removes sign-in
+reports. Playback still contributes automatically to the website count using a temporary
+random ID. [Privacy and deletion requests](PRIVACY.md).
+
+<p align="center">
+  <img width="29%" src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" alt="Tarane Android screenshot 1">
+  <img width="29%" src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" alt="Tarane Android screenshot 2">
+  <img width="29%" src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" alt="Tarane Android screenshot 3">
+</p>
 
 ## Features
 
@@ -52,7 +58,7 @@ C3:F1:1E:13:70:0B:02:91:96:A3:88:D5:3D:C4:CC:CE:15:69:6B:95:34:7C:F3:E1:60:1E:F6
 
 ## Building from source
 
-You need JDK 21, the Android SDK (platform 37.2, NDK 27.2.12479018), the Rust toolchain and
+You need JDK 21, Python 3 for release notices, the Android SDK (platform 37.2, NDK 27.2.12479018), the Rust toolchain and
 `cargo-ndk`:
 
 ```sh
@@ -71,7 +77,8 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cd android && ./gradlew testDebugUnitTest
 ```
 
-Release signing and publishing: [docs/android/RELEASE.md](docs/android/RELEASE.md).
+[Release builds](docs/android/RELEASE.md) · [Known issues](KNOWN_ISSUES.md) ·
+[Contribute](CONTRIBUTING.md) · [Translations](TRANSLATING.md) · [Press kit](docs/press/README.md)
 
 ## Layout
 
@@ -99,4 +106,6 @@ Tarane isn't made by, or connected with, YouTube or Google.
 
 ## License & Brand
 
-Source code is licensed under [GPL-3.0](LICENSE) (see [NOTICE](NOTICE)), like ytm-rs. The **Tarane** and **Tansen** names, icon, and `app.tarane` identity are covered by [TRADEMARK.md](TRADEMARK.md).
+Source code is licensed under [GPL-3.0-only](LICENSE). See [NOTICE](NOTICE) and
+[third-party components](THIRD_PARTY.md). The **Tarane** and **Tansen** names,
+icon and `app.tarane` identity are covered by [TRADEMARK.md](TRADEMARK.md).

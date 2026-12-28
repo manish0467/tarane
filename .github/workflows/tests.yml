@@ -3,11 +3,12 @@ name: Tests
 # The Rust tests and clippy, and an Android debug build with its unit tests,
 # on every pull request and on main. Not for changes to text only.
 on:
+  workflow_call:
   pull_request:
-    paths-ignore: ["**.md", "tarane-site/**"]
+    paths-ignore: ["**.md"]
   push:
     branches: [main]
-    paths-ignore: ["**.md", "tarane-site/**"]
+    paths-ignore: ["**.md"]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +20,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  website:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tarane-site
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm test
+      - run: npm run check
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: cargo install cargo-audit --locked --version 0.22.2
+      - run: |
+          cargo audit --deny warnings
+          cargo audit --deny warnings --no-fetch --file server/Cargo.lock
+          cargo audit --deny warnings --no-fetch --file server/smoke/Cargo.lock
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check --locked --manifest-path server/Cargo.toml --target wasm32-unknown-unknown
   rust:
     runs-on: ubuntu-latest
     steps:
@@ -55,5 +82,5 @@ jobs:
             target/bindgen
       - run: cargo install cargo-ndk --locked
       - uses: gradle/actions/setup-gradle@v5
-      - run: ./gradlew testDebugUnitTest assembleDebug
+      - run: ./gradlew testDebugUnitTest assembleDebug :app:generateReleaseNotices
         working-directory: android

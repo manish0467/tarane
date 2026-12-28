@@ -1,6 +1,39 @@
 # F-Droid
 
-F-Droid builds Tarane from this repository and signs it with its own key, so the F-Droid app
+The checked-in submission recipe targets the published 1.3.0 tag and retains its
+tracking disclosure. Retain `Tracking` when sign-in reporting is removed because
+the website listener count remains automatic. See [privacy](../../PRIVACY.md).
+
+## Optional self-hosted index
+
+The repository uses GitHub Pages with the Actions source. The `github-pages`
+environment allows `main` and version tags. It holds `FDROID_KEYSTORE_BASE64`
+(PKCS12), `FDROID_KEYSTORE_PASSWORD` (shared by store and key) and `FDROID_KEY_ALIAS`.
+Keep an encrypted offline backup of the keystore and its password. GitHub cannot
+export these secrets. The **index** certificate SHA-256, pinned in `scripts/sign-fdroid.sh`, is:
+
+```
+ADB60DB78702C75D3F52AEA9AA1AADFB9BD6195385A2275BDC94D162DA6F76BD
+```
+
+The [APK signer](../../CODE_SIGNING.md) is separate. Check the index fingerprint
+before trusting `https://manish0467.github.io/tarane/fdroid/repo` after publication.
+The repository variable `FDROID_PAGES=true` enables publication on stable tag pushes.
+Set it to `false` to pause automatic publication. Manual publication is restricted to
+`main`. Only use the workflow that calls `scripts/sign-fdroid.sh`; older revisions
+incorrectly reused the APK key.
+
+The stable workflow calls `fdroid-repo.yml` directly because releases created with
+`GITHUB_TOKEN` do not normally trigger a second release event. Only the universal APK
+is indexed to avoid four packages with the same version code. Its first run requires
+a stable release with the new notice assets. Verify the signed index with a clean
+client before advertising its URL.
+
+The local rehearsal used the verified 1.3.0 universal APK to test signing and
+index integrity in isolation. It lacks the new notice files, so the publication
+workflow rejects it. Keep that check enabled.
+
+If accepted in F-Droid's catalogue, F-Droid builds Tarane from this repository and signs it with its own key, so the F-Droid app
 and the GitHub APKs can't update each other: someone switching has to uninstall first.
 
 ## What the repository already has
@@ -40,4 +73,4 @@ and the GitHub APKs can't update each other: someone switching has to uninstall 
 ## Anti-features F-Droid will show
 
 - **NonFreeNet:** the app depends on YouTube Music, and optional features on other services.
-- **Tracking:** Google sign-in sends the account's email, name and handle to the sign-up list.
+- **Tracking:** playback automatically contributes to the website count. Version 1.3.0 also reports Google sign-ins.

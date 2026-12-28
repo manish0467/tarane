@@ -1,11 +1,8 @@
 name: F-Droid Repository
 
-# Builds and publishes a self-hosted F-Droid repository on GitHub Pages whenever
-# a release is published (or triggered manually). Users can add the repo URL to
-# Droid-ify, Neo Store, or F-Droid for automatic updates.
+# Sign only in the github-pages environment. The caller never handles this key.
 on:
-  release:
-    types: [published]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -19,68 +16,53 @@ concurrency:
 
 jobs:
   build-repo:
+    if: (github.event_name == 'push' && github.ref_type == 'tag' && !contains(github.ref_name, '-')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Install fdroidserver
         run: |
-          sudo apt-get update
-          sudo apt-get install -y fdroidserver apksigner
+          pipx install fdroidserver==2.4.6
+          find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1 >> "$GITHUB_PATH"
 
-      - name: Initialize F-Droid repo
-        env:
-          FDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          FDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          FDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          FDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          : "${FDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64 secret}"
-          mkdir -p fdroid-site/fdroid/repo
-          cd fdroid-site/fdroid
-          printf '%s' "$FDROID_KEYSTORE_BASE64" | base64 --decode > keystore.jks
-          cat > config.yml <<EOF
-          repo_url: "https://manish0467.github.io/tarane/fdroid/repo"
-          repo_name: "Tarane Official F-Droid Repo"
-          repo_icon: "icon.png"
-          repo_description: "Official signed releases of Tarane (YouTube Music & podcasts for Android)."
-          archive_older: 0
-          keystore: "keystore.jks"
-          keystorepass: "$FDROID_KEYSTORE_PASSWORD"
-          repo_keyalias: "$FDROID_KEY_ALIAS"
-          keypass: "$FDROID_KEY_PASSWORD"
-          EOF
-          cp ../../docs/icon.png icon.png
-
-      - name: Download latest release APKs
+      - name: Verify the latest stable universal APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --repo "${{ github.repository }}" \
-            --pattern "tarane-*-android-*.apk" \
-            --dir fdroid-site/fdroid/repo
+          tag=$(gh release view --json tagName --jq .tagName)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          [[ "$GITHUB_REF_TYPE" != tag || "$tag" == "$GITHUB_REF_NAME" ]] || exit 1
+          apk="tarane-${tag#v}-android-universal.apk"
+          gh release download "$tag" --pattern "$apk" --pattern SHA256SUMS.txt
+          expected=$(awk -v name="$apk" '$2 == name {print $1}' SHA256SUMS.txt)
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || exit 1
+          printf '%s  %s\n' "$expected" "$apk" | sha256sum --check
+          bash scripts/verify-apk.sh "$apk" "${tag#v}"
+          echo "APK=$apk" >> "$GITHUB_ENV"
 
-      - name: Copy Fastlane metadata and update index
-        run: |
-          mkdir -p fdroid-site/fdroid/metadata/app.tarane
-          cp -r fastlane/metadata/android/* fdroid-site/fdroid/metadata/app.tarane/
-          cd fdroid-site/fdroid
-          fdroid update --create-metadata --use-date-from-apk
-          rm -f keystore.jks config.yml
+      - name: Sign the index with its own repository key
+        env:
+          FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
+          FDROID_KEYSTORE_PASSWORD: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
+          FDROID_KEY_ALIAS: ${{ secrets.FDROID_KEY_ALIAS }}
+        run: bash scripts/sign-fdroid.sh "$APK" "$RUNNER_TEMP/pages"
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
-          path: fdroid-site
+          path: ${{ runner.temp }}/pages
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

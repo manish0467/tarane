@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Private security report
+    url: https://github.com/manish0467/tarane/security/advisories/new
+    about: Keep sensitive details out of public issues.
+  - name: Help and discussion
+    url: https://github.com/manish0467/tarane/discussions
+    about: Ask questions or share tips.
