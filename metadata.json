@@ -3,7 +3,7 @@
   "checkpoint_id": "01MAX3S40K3CX3PTS2MK8RHVVX",
   "strategy": "manual-commit",
   "branch": "feat/tarane-release-readiness",
-  "checkpoints_count": 7,
+  "checkpoints_count": 8,
   "files_touched": [
     "PRIVACY.md",
     "android/app/src/main/AndroidManifest.xml",
@@ -68,17 +68,23 @@
       "transcript": "/0/full.jsonl",
       "content_hash": "/0/content_hash.txt",
       "prompt": "/0/prompt.txt"
+    },
+    {
+      "metadata": "/1/metadata.json",
+      "transcript": "/1/full.jsonl",
+      "content_hash": "/1/content_hash.txt",
+      "prompt": ""
     }
   ],
   "redaction": {
-    "replacements": 38,
+    "replacements": 40,
     "layers": {
       "betterleaks": 0,
       "connection_string": 0,
       "credential_key": 0,
-      "credential_value": 0,
+      "credential_value": 1,
       "credentialed_uri": 0,
-      "entropy": 40,
+      "entropy": 41,
       "key_context": 0,
       "provider_token": 0,
       "shell_stdin": 0
