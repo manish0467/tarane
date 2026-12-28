@@ -52,6 +52,12 @@ import kotlin.random.Random
  * The app's theme provides it; components read it rather than Material's scheme where
  * Material has no matching role (hairlines, glass fills, the glow).
  */
+/** Interface visual style: crisp elevated New UI or translucent frosted Glass UI. */
+enum class UiStyle(val label: String) {
+    MODERN("New UI"),
+    GLASS("Glass UI"),
+}
+
 @Immutable
 data class Glass(
     val dark: Boolean,
@@ -74,6 +80,8 @@ data class Glass(
     val blur: Boolean = true,
     /** Whether ambient motion (drift, sheen) should run. */
     val motion: Boolean = true,
+    /** Active interface style chosen in Settings → Appearance. */
+    val style: UiStyle = UiStyle.MODERN,
 )
 
 val LocalGlass = staticCompositionLocalOf {

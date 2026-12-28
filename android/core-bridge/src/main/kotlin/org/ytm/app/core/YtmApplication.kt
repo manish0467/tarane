@@ -1,10 +1,16 @@
 package org.ytm.app.core
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.SystemClock
 import android.util.Log
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.imageLoader
+import coil.memory.MemoryCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,13 +44,44 @@ import kotlinx.coroutines.flow.drop
 /** Below this many kbps (Android's estimate) a connection counts as slow. */
 private const val SLOW_KBPS = 400
 
-class YtmApplication : Application() {
+class YtmApplication : Application(), ImageLoaderFactory {
     lateinit var music: MusicRepository
         private set
 
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .memoryCache {
+            // Cap decoded bitmap cache to 15% of app heap (down from Coil's 25% default).
+            MemoryCache.Builder(this)
+                .maxSizePercent(0.15)
+                .build()
+        }
+        .diskCache {
+            DiskCache.Builder()
+                .directory(File(cacheDir, "image_cache"))
+                .maxSizeBytes(64L * 1024L * 1024L)
+                .build()
+        }
+        .allowRgb565(true)
+        .crossfade(true)
+        .build()
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            runCatching { imageLoader.memoryCache?.trimMemory(level) }
+        }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::music.isInitialized) {
+            music.trimMemory()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        LocalCrashLog.install(this)
         music = MusicRepository(this)
+        // Older builds used this file only to deduplicate automatic sign-in reports.
+        music.applicationScope.launch(Dispatchers.IO) { deleteSharedPreferences("tarane_signups") }
         val connectivity = getSystemService(ConnectivityManager::class.java)
         // The callback says nothing when the app starts with no network at all (airplane mode),
         // so start from what the phone has now; the callback keeps it current from here.
@@ -71,8 +108,8 @@ class YtmApplication : Application() {
                 }
             },
         )
-        // Connected to Google Drive: sync now, and keep syncing in the background.
-        music.drive.schedule(this)
+        // Google Drive sync is disabled; cancel any legacy scheduled Drive workers.
+        music.drive.cancelScheduled(this)
     }
 }
 
@@ -91,6 +128,10 @@ class MusicRepository internal constructor(private val application: Application)
     val drive by lazy { DriveSync(application, plays, sessions, applicationScope) }
     /** Listening sessions saved as playlists, on the phone and in Drive when it's connected. */
     val sessions by lazy { SavedSessions(application) }
+    /** Custom covers designed for saved sessions and playlists. */
+    val playlistCovers by lazy { PlaylistCoverStore(application) }
+    /** Multiple isolated Google/YouTube Music account profiles. */
+    val profiles by lazy { AccountProfileStore(application) }
     /** Likes and playlist changes made offline, sent when there's a connection. */
     val edits by lazy { OfflineEdits(application, this) }
 
@@ -116,11 +157,10 @@ class MusicRepository internal constructor(private val application: Application)
      * cache holds whole, the latest played first. Offline search and lists read this.
      */
     val songsOnPhone: kotlinx.coroutines.flow.Flow<List<Track>> by lazy {
-        combine(downloads.rows, songCache.songs, plays.observeSince(0)) { rows, cached, played ->
+        combine(downloads.rows, songCache.songs, plays.observeLatestPerVideo(500)) { rows, cached, played ->
             val saved = rows.filter { it.status == DownloadStatus.DONE }.sortedByDescending { it.queuedAt }.map { it.track() }
             val ids = saved.mapTo(HashSet()) { it.id }
-            saved + played.sortedByDescending { it.playedAt }.distinctBy { it.videoId }
-                .filter { it.videoId in cached && it.videoId !in ids }.map { it.track() }
+            saved + played.filter { it.videoId in cached && it.videoId !in ids }.map { it.track() }
         }
     }
 
@@ -164,6 +204,19 @@ class MusicRepository internal constructor(private val application: Application)
         DownloadCheckWorker.schedule(application)
     }
     val equalizerBands = MutableStateFlow<List<EqualizerBand>>(emptyList())
+    val activeAudioOutput = MutableStateFlow(AudioOutputProfile.SPEAKER)
+    /** Non-intrusive prompt to switch to Mono audio when Bluetooth earbuds connect. */
+    val singleBudMonoPrompt = MutableStateFlow(false)
+    /** Non-intrusive tip when connected Bluetooth headphones support LDAC but Android chose a lower codec. */
+    val ldacCodecHint = MutableStateFlow(false)
+    /** Non-intrusive trigger when car Bluetooth audio connects and auto Car Mode is enabled. */
+    val carModeTrigger = MutableStateFlow(false)
+    /** Active LAN URL of the local Wi-Fi Web Remote server when enabled, else null. */
+    val wifiRemoteUrl = MutableStateFlow<String?>(null)
+    /** Persistent per-track timestamped bookmarks and synced lyrics timing offsets. */
+    val trackExtras = TrackExtrasStore(application)
+    /** Optional client for self-hosted instagrapi bridge showing artist Instagram posts. */
+    val artistInstagram = ArtistInstagramClient()
     var scrubbingMediaId: String? = null
 
     private val integrations = MutableStateFlow<ScrobbleAccounts?>(null)
@@ -175,6 +228,7 @@ class MusicRepository internal constructor(private val application: Application)
 
     private val openMutex = Mutex()
     @Volatile private var opened: YtmClient? = null
+    private val secondaryClients = java.util.concurrent.ConcurrentHashMap<String, YtmClient>()
 
     private val nativeEvents = MutableSharedFlow<ClientEvent>(extraBufferCapacity = 16)
     val events = nativeEvents.asSharedFlow()
@@ -219,27 +273,189 @@ class MusicRepository internal constructor(private val application: Application)
         val prefs = settings.read()
         client.setPodcasts(prefs.podcasts)
         client.setCountry(prefs.country)
+        val provider = if (profiles.activeProfile().provider == ProfileProvider.SPOTIFY) {
+            uniffi.ytm_ffi.MusicProvider.SPOTIFY
+        } else {
+            uniffi.ytm_ffi.MusicProvider.YOU_TUBE_MUSIC
+        }
+        client.setProvider(provider)
         return client
     }
 
-    private suspend fun open(): YtmClient =
-        opened ?: YtmClient.open(
+    /** Secure encrypted store for local integration tokens (e.g. Discord Rich Presence). */
+    private val localSecrets by lazy { AndroidSecrets(application, DEFAULT_PROFILE_ID) }
+
+    fun getDiscordToken(): String? =
+        localSecrets.get("discord_rpc_token")?.toString(Charsets.UTF_8)?.takeIf { it.isNotBlank() }
+
+    fun setDiscordToken(token: String?) {
+        val clean = token?.trim().orEmpty()
+        if (clean.isEmpty()) localSecrets.delete("discord_rpc_token")
+        else localSecrets.set("discord_rpc_token", clean.toByteArray(Charsets.UTF_8))
+    }
+
+    fun getInstagramBridgeToken(): String? =
+        localSecrets.get("instagram_bridge_token")?.toString(Charsets.UTF_8)?.takeIf { it.isNotBlank() }
+
+    fun setInstagramBridgeToken(token: String?) {
+        val clean = token?.trim().orEmpty()
+        if (clean.isEmpty()) localSecrets.delete("instagram_bridge_token")
+        else localSecrets.set("instagram_bridge_token", clean.toByteArray(Charsets.UTF_8))
+    }
+
+    private val igConnected = MutableStateFlow(false)
+    val instagramConnected = igConnected.asStateFlow()
+
+    fun refreshInstagramSessionState() {
+        igConnected.value = getInstagramSession() != null
+    }
+
+    fun getInstagramSession(): Pair<String, String>? {
+        val cookie = localSecrets.get("instagram_session_cookie")?.toString(Charsets.UTF_8)?.takeIf { it.isNotBlank() }
+            ?: return null
+        val csrf = localSecrets.get("instagram_session_csrf")?.toString(Charsets.UTF_8).orEmpty()
+        return cookie to csrf
+    }
+
+    fun saveInstagramSession(cookieHeader: String, csrfToken: String) {
+        localSecrets.set("instagram_session_cookie", cookieHeader.toByteArray(Charsets.UTF_8))
+        if (csrfToken.isNotBlank()) {
+            localSecrets.set("instagram_session_csrf", csrfToken.toByteArray(Charsets.UTF_8))
+        } else {
+            localSecrets.delete("instagram_session_csrf")
+        }
+        artistInstagram.clearCache()
+        igConnected.value = true
+    }
+
+    fun clearInstagramSession() {
+        localSecrets.delete("instagram_session_cookie")
+        localSecrets.delete("instagram_session_csrf")
+        artistInstagram.clearCache()
+        igConnected.value = false
+    }
+
+    suspend fun reloadClientForProxy() {
+        openMutex.withLock {
+            opened?.destroy()
+            opened = null
+            closeSecondaryClients()
+        }
+        networkChanged()
+    }
+
+    /**
+     * Returns a [YtmClient] bound to [profileId] without switching the active profile.
+     * Used by Android Auto to browse Spotify (or secondary YTM) profile libraries directly.
+     */
+    suspend fun clientForProfile(profileId: String): YtmClient {
+        if (profileId == profiles.activeId) return client()
+        val profile = profiles.state.value.profiles.firstOrNull { it.id == profileId }
+            ?: return client()
+        val existing = secondaryClients[profileId]
+        val resolved = existing ?: openMutex.withLock {
+            secondaryClients[profileId] ?: openProfileClient(profileId).also { secondaryClients[profileId] = it }
+        }
+        val prefs = settings.read()
+        resolved.setPodcasts(prefs.podcasts)
+        resolved.setCountry(prefs.country)
+        val provider = if (profile.provider == ProfileProvider.SPOTIFY) {
+            uniffi.ytm_ffi.MusicProvider.SPOTIFY
+        } else {
+            uniffi.ytm_ffi.MusicProvider.YOU_TUBE_MUSIC
+        }
+        resolved.setProvider(provider)
+        return resolved
+    }
+
+    private fun closeSecondaryClients(onlyId: String? = null) {
+        if (onlyId != null) {
+            secondaryClients.remove(onlyId)?.let { runCatching { it.destroy() } }
+            return
+        }
+        val entries = secondaryClients.values.toList()
+        secondaryClients.clear()
+        entries.forEach { runCatching { it.destroy() } }
+    }
+
+    /** Evicts idle secondary profile clients under memory pressure (re-opened on demand). */
+    fun trimMemory() {
+        if (secondaryClients.isEmpty()) return
+        applicationScope.launch(Dispatchers.IO) {
+            openMutex.withLock { closeSecondaryClients() }
+        }
+    }
+
+    private suspend fun open(): YtmClient {
+        opened?.let { return it }
+        return openProfileClient(profiles.activeId).also { opened = it }
+    }
+
+    private suspend fun openProfileClient(profileId: String): YtmClient {
+        val prefs = settings.read()
+        val route = when (prefs.proxyMode) {
+            ProxyMode.OFF -> ProxyRoute.Off
+            ProxyMode.CUSTOM -> prefs.proxyUrl.trim().takeIf { it.isNotEmpty() }?.let { ProxyRoute.Custom(it) } ?: ProxyRoute.System
+            ProxyMode.SYSTEM -> ProxyRoute.System
+        }
+        return YtmClient.open(
             config = ClientConfig(
-                dataDir = File(application.filesDir, "ytm").absolutePath,
-                cacheDir = File(application.cacheDir, "ytm").absolutePath,
+                dataDir = AccountProfileStore.dataDir(application, profileId).absolutePath,
+                cacheDir = AccountProfileStore.cacheDir(application, profileId).absolutePath,
                 downloadsDir = File(application.filesDir, "downloads").absolutePath,
                 locale = application.resources.configuration.locales[0].toLanguageTag(),
-                proxyRoute = ProxyRoute.System,
+                proxyRoute = route,
             ),
-            secrets = AndroidSecrets(application),
+            secrets = AndroidSecrets(application, profileId),
             web = browser,
             events = object : ClientEvents {
                 override fun onEvent(event: ClientEvent) {
-                    if (event == ClientEvent.SESSION_REJECTED) rejection.value = true
+                    if (event == ClientEvent.SESSION_REJECTED && profileId == profiles.activeId) {
+                        rejection.value = true
+                    }
                     nativeEvents.tryEmit(event)
                 }
             },
-        ).also { opened = it }
+        )
+    }
+
+    suspend fun switchProfile(profileId: String): Boolean {
+        if (!profiles.selectProfile(profileId)) return false
+        openMutex.withLock {
+            opened?.destroy()
+            opened = null
+            closeSecondaryClients(profileId)
+        }
+        sessionReplaced()
+        accountChanged()
+        return true
+    }
+
+    suspend fun createAndSwitchProfile(provider: ProfileProvider = ProfileProvider.YOUTUBE_MUSIC): AccountProfile {
+        val created = profiles.createProfile(provider)
+        openMutex.withLock {
+            opened?.destroy()
+            opened = null
+        }
+        sessionReplaced()
+        accountChanged()
+        return created
+    }
+
+    suspend fun removeProfile(profileId: String): Boolean {
+        val wasActive = profiles.activeId == profileId
+        openMutex.withLock { closeSecondaryClients(profileId) }
+        if (!profiles.removeProfile(profileId)) return false
+        if (wasActive) {
+            openMutex.withLock {
+                opened?.destroy()
+                opened = null
+            }
+            sessionReplaced()
+            accountChanged()
+        }
+        return true
+    }
 
     private val networks = MutableStateFlow(0L)
     val networkRevision = networks.asStateFlow()
@@ -254,11 +470,6 @@ class MusicRepository internal constructor(private val application: Application)
         revisions.update { it + 1 }
         // Changes made offline were the last account's: they aren't sent to another one.
         applicationScope.launch { edits.clear() }
-    }
-
-    /** Notes a new Google sign-in in Tarane's sign-up list, in the background. */
-    fun signedIn() {
-        applicationScope.launch { SignUps.record(application, client()) }
     }
 
     fun playlistsChanged() { playlistRevisions.update { it + 1 } }
@@ -290,7 +501,12 @@ class MusicRepository internal constructor(private val application: Application)
     }
 
     suspend fun signOut() {
-        client().signOut(SignInSite.GOOGLE)
+        val site = if (profiles.activeProfile().provider == ProfileProvider.SPOTIFY) {
+            SignInSite.SPOTIFY
+        } else {
+            SignInSite.GOOGLE
+        }
+        client().signOut(site)
         sessionReplaced()
         accountChanged()
     }
@@ -320,9 +536,9 @@ class MusicRepository internal constructor(private val application: Application)
 /** The YouTube Music playlist ID for Liked Music. */
 const val LIKED_MUSIC_PLAYLIST_ID = "LM"
 
-/** Whether [playlistId] refers to Liked Music (with or without YouTube's `VL` prefix). */
+/** Whether [playlistId] refers to Liked Music (with or without YouTube's `VL` prefix) or Spotify Liked Songs. */
 fun isLikedMusicPlaylist(playlistId: String): Boolean =
-    playlistId.removePrefix("VL") == LIKED_MUSIC_PLAYLIST_ID
+    playlistId.removePrefix("VL") == LIKED_MUSIC_PLAYLIST_ID || playlistId == "sp:liked"
 
 /** How a song is being streamed, as Stats for nerds shows it. */
 data class StreamDetails(

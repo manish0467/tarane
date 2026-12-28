@@ -16,6 +16,6 @@ Tarane plays YouTube Music on Android, with a Kotlin and Jetpack Compose interfa
 </ul>
 
 <b>Privacy</b>
-If you sign in with Google, the account's email address, name and YouTube handle are added to Tarane's sign-up list, so its developer knows who uses it. Nothing about what you play or search is sent. The full list of what the app sends, and to whom, is at https://tarane.gettarane.workers.dev/privacy/
+Google sign-in no longer adds you to a developer list. Playback automatically contributes to the website listener count using a temporary ID, without song or account details. For older builds, removal requests and service details see https://tarane.gettarane.workers.dev/privacy/
 
 Tarane is built on ytm-rs by grapedjuice and its contributors. It isn't made by, or connected with, YouTube or Google.

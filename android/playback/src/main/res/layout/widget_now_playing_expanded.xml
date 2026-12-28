@@ -68,6 +68,18 @@
             android:visibility="gone" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/widget_lyric"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/widget_lyric"
+        android:textSize="12sp"
+        android:textStyle="italic"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/widget_controls"
         android:layout_width="match_parent"

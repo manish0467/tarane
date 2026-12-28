@@ -108,8 +108,9 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         inForeground = true
     }
 
-    /** Keeps each song's row and the one notification up to date, a few times a second. */
+    /** Keeps each song's row up to date smoothly and throttles notification updates to ~1 Hz. */
     private suspend fun showProgress() {
+        var lastNotifyMs = 0L
         while (true) {
             delay(400)
             val now = running.value.values.toList()
@@ -117,7 +118,11 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             for ((row, progress) in now) {
                 if (downloads.active(row)) downloads.update(row) { it.copy(completed = progress.done, total = progress.total, error = null) }
             }
-            if (inForeground) notifications.notify(NOTIFICATION, notification(now, downloads.pending()))
+            val elapsed = android.os.SystemClock.elapsedRealtime()
+            if (inForeground && elapsed - lastNotifyMs >= 1_000L) {
+                lastNotifyMs = elapsed
+                notifications.notify(NOTIFICATION, notification(now, downloads.pending()))
+            }
         }
     }
 
@@ -136,6 +141,9 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val download = async {
             downloads.prepareStorage()
             val file = downloads.file(row)
+            if (!file.isFile && downloads.freeBytes() < MIN_FREE_STORAGE_BYTES) {
+                throw IllegalStateException("Not enough free storage on this phone")
+            }
             val loudness = if (file.isFile) row.loudness else {
                 music.client().downloadTrack(row.track(), file.absolutePath, object : DownloadProgress {
                     override fun progress(completed: ULong, total: ULong?) {
@@ -147,6 +155,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             ensureActive()
             downloads.finish(row, loudness)
             downloads.saveCover(row.videoId)
+            // Bundle synced lyrics alongside downloaded audio so karaoke works 100% offline.
+            runCatching { music.client().lyrics(row.videoId) }
         }
         val guard = launch {
             while (download.isActive) {
@@ -196,6 +206,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         const val NOTIFICATION = 5912
         /** Songs downloaded at once. */
         const val LANES = 3
+        /** Minimum free disk headroom before starting a new track download. */
+        const val MIN_FREE_STORAGE_BYTES = 64L * 1024L * 1024L
     }
 }
 

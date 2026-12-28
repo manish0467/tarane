@@ -43,7 +43,13 @@ internal enum class WidgetBucket { COMPACT, BAR, EXPANDED, VERTICAL }
  */
 class NowPlayingWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        invalidatePlacedCache()
         updateWidgets(context, manager, ids, last)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        invalidatePlacedCache()
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -64,6 +70,9 @@ class NowPlayingWidget : AppWidgetProvider() {
         val liked: Boolean,
         val cover: Bitmap?,
         val accentArgb: Int?,
+        val lyric: String? = null,
+        val prevLyric: String? = null,
+        val nextLyric: String? = null,
     )
 
     internal companion object {
@@ -95,6 +104,12 @@ class NowPlayingWidget : AppWidgetProvider() {
         private var ratingFetchedVideoId: String? = null
         private var ratingAccountRevision: Long = -1L
         private var ratingGeneration: Long = 0L
+        @Volatile private var placedCacheValue: Boolean = false
+        @Volatile private var placedCacheCheckedAtMs: Long = 0L
+
+        internal fun invalidatePlacedCache() {
+            placedCacheCheckedAtMs = 0L
+        }
 
         internal fun selectBucket(widthDp: Int, heightDp: Int): WidgetBucket = when {
             heightDp >= VERTICAL_MIN_HEIGHT_DP &&
@@ -136,6 +151,45 @@ class NowPlayingWidget : AppWidgetProvider() {
             ratingFetchedVideoId = videoId
             last?.takeIf { it.videoId == videoId }?.let { push(context, it.copy(liked = wanted)) }
             return previous
+        }
+
+        /** Latest snapshot for sibling widgets ([ArtworkPosterWidget], [GlassCapsuleWidget], [LiveLyricsWidget], [SmartMixesWidget]). */
+        internal fun currentSnapshot(): NowPlaying? = last
+
+        /** Updates the live synced lyric lines shown on Now Playing and Live Lyrics widgets. */
+        internal fun updateLyric(
+            context: Context,
+            videoId: String,
+            line: String?,
+            prevLine: String? = null,
+            nextLine: String? = null,
+        ) {
+            val clean = line?.trim()?.takeIf { it.isNotEmpty() && it != "♪" }
+            val cleanPrev = prevLine?.trim()?.takeIf { it.isNotEmpty() && it != "♪" }
+            val cleanNext = nextLine?.trim()?.takeIf { it.isNotEmpty() && it != "♪" }
+            val current = last ?: return
+            if (current.videoId != videoId) return
+            if (current.lyric == clean && current.prevLyric == cleanPrev && current.nextLyric == cleanNext) return
+            val updated = current.copy(lyric = clean, prevLyric = cleanPrev, nextLyric = cleanNext)
+            last = updated
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(ComponentName(context, NowPlayingWidget::class.java))
+            if (ids.isNotEmpty()) updateWidgets(context, manager, ids, updated)
+            TaraneWidgets.updateLyricsOnly(context, updated)
+        }
+
+        internal fun hasPlacedWidgets(context: Context): Boolean {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val lastCheck = placedCacheCheckedAtMs
+            if (lastCheck > 0L && now - lastCheck < 30_000L) {
+                return placedCacheValue
+            }
+            val manager = AppWidgetManager.getInstance(context)
+            val placed = manager.getAppWidgetIds(ComponentName(context, NowPlayingWidget::class.java)).isNotEmpty() ||
+                TaraneWidgets.hasLyricsWidgetPlaced(context)
+            placedCacheValue = placed
+            placedCacheCheckedAtMs = now
+            return placed
         }
 
         /** Restores the heart after a failed like mutation, if [videoId] is still the active track. */
@@ -184,16 +238,21 @@ class NowPlayingWidget : AppWidgetProvider() {
                 liked = likedValue == true,
                 cover = coverBitmap.takeIf { url == coverUrl },
                 accentArgb = coverAccent.takeIf { url == coverUrl && useCoverColors },
+                lyric = last?.takeIf { it.videoId == videoId }?.lyric,
+                prevLyric = last?.takeIf { it.videoId == videoId }?.prevLyric,
+                nextLyric = last?.takeIf { it.videoId == videoId }?.nextLyric,
             )
             last = snapshot
 
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, NowPlayingWidget::class.java))
+            val extraPlaced = TaraneWidgets.hasAnyPlaced(context)
             // Avoid network rating lookups and bitmap decoding when zero widgets are placed.
-            if (ids.isEmpty()) return
+            if (ids.isEmpty() && !extraPlaced) return
 
             // Text and controls first, so a slow cover or rating lookup never delays play/pause feedback.
-            updateWidgets(context, manager, ids, snapshot)
+            if (ids.isNotEmpty()) updateWidgets(context, manager, ids, snapshot)
+            if (extraPlaced) TaraneWidgets.updateAll(context, snapshot)
 
             val shouldFetchRating = music != null &&
                 ratingFetchedVideoId != videoId &&
@@ -260,6 +319,7 @@ class NowPlayingWidget : AppWidgetProvider() {
             likedValue = null
             ratingFetchedVideoId = null
             ratingGeneration++
+            WidgetArtRenderer.clear()
             push(context, null)
         }
 
@@ -268,6 +328,7 @@ class NowPlayingWidget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, NowPlayingWidget::class.java))
             if (ids.isNotEmpty()) updateWidgets(context, manager, ids, now)
+            TaraneWidgets.updateAll(context, now)
         }
 
         internal fun <K, V> buildResponsiveMap(
@@ -348,14 +409,34 @@ class NowPlayingWidget : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_controls, View.GONE)
                 if (bucket == WidgetBucket.EXPANDED || bucket == WidgetBucket.VERTICAL) {
                     views.setViewVisibility(R.id.widget_like, View.GONE)
+                    views.setViewVisibility(R.id.widget_lyric, View.GONE)
                 }
                 return views
             }
             views.setTextViewText(R.id.widget_title, now.title)
             views.setTextViewText(R.id.widget_artist, now.artist.orEmpty())
             views.setViewVisibility(R.id.widget_artist, if (now.artist.isNullOrEmpty()) View.GONE else View.VISIBLE)
+            if (bucket == WidgetBucket.EXPANDED || bucket == WidgetBucket.VERTICAL) {
+                val lyric = now.lyric
+                if (!lyric.isNullOrBlank()) {
+                    views.setTextViewText(R.id.widget_lyric, "“$lyric”")
+                    views.setViewVisibility(R.id.widget_lyric, View.VISIBLE)
+                } else {
+                    views.setViewVisibility(R.id.widget_lyric, View.GONE)
+                }
+            }
             if (now.cover != null) views.setImageViewBitmap(R.id.widget_cover, now.cover)
             else views.setImageViewResource(R.id.widget_cover, placeholder)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && now.accentArgb != null) {
+                // Subtle translucent cover-tinted dark frosted glass wash over the widget card.
+                val a = now.accentArgb
+                val r = (((a ushr 16) and 0xFF) * 0.24f + 12f).toInt().coerceIn(0, 255)
+                val g = (((a ushr 8) and 0xFF) * 0.24f + 12f).toInt().coerceIn(0, 255)
+                val b = ((a and 0xFF) * 0.24f + 18f).toInt().coerceIn(0, 255)
+                val glassTint = (0xCC shl 24) or (r shl 16) or (g shl 8) or b
+                views.setColorStateList(R.id.widget_root, "setBackgroundTintList", ColorStateList.valueOf(glassTint))
+            }
 
             views.setViewVisibility(R.id.widget_controls, View.VISIBLE)
             // Morph Play/Pause container between full pill (paused) and expressive squircle (playing).

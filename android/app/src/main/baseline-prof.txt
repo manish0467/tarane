@@ -1,0 +1,19 @@
+# Baseline Profile rules for Tarane hot startup, navigation, and playback paths.
+HSPLorg/ytm/app/MainActivity;->**(**)**
+HSPLorg/ytm/app/PlayerModel;->**(**)**
+HSPLorg/ytm/app/PlayerScreenKt;->**(**)**
+HSPLorg/ytm/app/PlayerSheet;->**(**)**
+HSPLorg/ytm/app/SettingsScreenKt;->**(**)**
+HSPLorg/ytm/app/core/YtmApplication;->**(**)**
+HSPLorg/ytm/app/core/MusicRepository;->**(**)**
+HSPLorg/ytm/app/core/PlaybackSettings;->**(**)**
+HSPLorg/ytm/app/core/ComponentsKt;->**(**)**
+HSPLorg/ytm/app/home/HomeScreenKt;->**(**)**
+HSPLorg/ytm/app/search/SearchScreenKt;->**(**)**
+HSPLorg/ytm/app/collection/LibraryScreenKt;->**(**)**
+HSPLorg/ytm/app/playback/PlaybackService;->**(**)**
+HSPLorg/ytm/app/playback/SongQueue;->**(**)**
+HSPLorg/ytm/app/playback/StreamSourcesKt;->**(**)**
+HSPLorg/ytm/app/playback/Crossfader;->**(**)**
+HSPLorg/ytm/app/playback/AudioDspProcessor;->**(**)**
+HSPLuniffi/ytm_ffi/YtmClient;->**(**)**

@@ -23,6 +23,13 @@ class OfflineQueueTest {
     }
 
     @Test
+    fun local_tracks_play_offline_including_repeated_entries() {
+        val mixed = listOf("local:9", "remote", "saved", "local:9")
+        assertEquals(listOf("local:9", "saved", "local:9") to 2, offlineQueue(mixed, 3, setOf("saved")) { it })
+        assertEquals(listOf("local:9", "local:9") to 0, offlineQueue(mixed, 0, emptySet()) { it })
+    }
+
+    @Test
     fun offline_with_nothing_on_the_phone_nothing_plays() {
         assertNull(queue(0, emptySet()))
     }

@@ -20,6 +20,9 @@ class UpdateReleaseTest {
         assertNull(versionCode("1.0"))
         assertNull(versionCode("v1.0.0-beta"))
         assertNull(versionCode("1.1000.0"))
+        assertNull(versionCode("1.3.901"))
+        assertNull(versionCode("2100.0.1"))
+        assertNull(versionCode("1.4.0-beta.1"))
     }
 
     @Test
@@ -44,6 +47,9 @@ class UpdateReleaseTest {
         assertNull(newer(release.copy(draft = true), installed = 1, abis = listOf("arm64-v8a")))
         assertNull(newer(release.copy(tag = "nightly"), installed = 1, abis = listOf("arm64-v8a")))
         assertNull(newer(release.copy(assets = listOf(sums)), installed = 1, abis = listOf("arm64-v8a")))
+        assertNull(newer(release.copy(assets = all - sums), 1, listOf("arm64-v8a")))
+        assertNull(newer(release.copy(assets = all + sums), 1, listOf("arm64-v8a")))
+        assertNull(newer(release.copy(tag = "v1.0.2"), 1, listOf("arm64-v8a")))
     }
 
     @Test
@@ -55,6 +61,7 @@ class UpdateReleaseTest {
         assertEquals("b".repeat(64), checksumFor(listing, "tarane-1.0.1-android-universal.apk"))
         assertNull(checksumFor(listing, "tarane-1.0.1-android-x86_64.apk"))
         assertNull(checksumFor("nothex  tarane.apk", "tarane.apk"))
+        assertNull(checksumFor("$a  tarane.apk\n$a  tarane.apk", "tarane.apk"))
     }
 
     @Test

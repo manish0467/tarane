@@ -15,7 +15,7 @@ internal data class Release(
 )
 
 /** A newer Tarane this phone can install: the APK for its ABI and the release's checksums. */
-internal data class Update(val version: String, val code: Long, val notes: String, val apk: Asset, val sums: Asset?)
+internal data class Update(val version: String, val code: Long, val notes: String, val apk: Asset, val sums: Asset)
 
 /**
  * A version `X.Y.Z` (a leading `v`, as in a tag, is allowed) as the app's version code: the
@@ -24,7 +24,8 @@ internal data class Update(val version: String, val code: Long, val notes: Strin
 internal fun versionCode(version: String): Long? {
     val match = Regex("""v?(\d{1,4})\.(\d{1,3})\.(\d{1,3})""").matchEntire(version.trim()) ?: return null
     val (major, minor, patch) = match.destructured.toList().map(String::toLong)
-    return major * 1_000_000 + minor * 1_000 + patch
+    if (patch > 900) return null
+    return (major * 1_000_000 + minor * 1_000 + patch).takeIf { it in 1..2_100_000_000L }
 }
 
 /** The release's APK for this phone: the first of its ABIs (best first) that has one, else the universal APK. */
@@ -39,16 +40,19 @@ internal fun newer(release: Release, installed: Long, abis: List<String>): Updat
     if (release.draft || release.prerelease) return null
     val code = versionCode(release.tag) ?: return null
     if (code <= installed) return null
-    val apk = pickApk(release.assets, abis) ?: return null
-    return Update(release.tag.trim().removePrefix("v"), code, release.notes.trim(), apk, release.assets.firstOrNull { it.name == SUMS })
+    val version = release.tag.trim().removePrefix("v")
+    val names = (abis + "universal").map { "tarane-$version-android-$it.apk" }
+    val apk = pickApk(release.assets.filter { it.name in names }, abis) ?: return null
+    val sums = release.assets.singleOrNull { it.name == SUMS } ?: return null
+    return Update(version, code, release.notes.trim(), apk, sums)
 }
 
 /** The lowercase SHA-256 that a `sha256sum` listing gives for [name], or null when it lists none. */
-internal fun checksumFor(sums: String, name: String): String? = sums.lineSequence().firstNotNullOfOrNull { line ->
+internal fun checksumFor(sums: String, name: String): String? = sums.lineSequence().mapNotNull { line ->
     val parts = line.trim().split(Regex("""\s+"""), limit = 2)
     if (parts.size == 2 && parts[1].removePrefix("*") == name && parts[0].matches(Regex("[0-9a-fA-F]{64}"))) parts[0].lowercase()
     else null
-}
+}.singleOrNull()
 
 /** A release from GitHub's REST API (`/repos/{owner}/{repo}/releases/latest`). */
 internal fun parseRelease(json: JSONObject): Release {

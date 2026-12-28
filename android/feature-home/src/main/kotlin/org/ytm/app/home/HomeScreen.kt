@@ -2,6 +2,7 @@ package org.ytm.app.home
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -74,7 +75,15 @@ import org.ytm.app.core.MusicRepository
 import org.ytm.app.core.ScreenHeading
 import org.ytm.app.core.LocalHideExplicit
 import org.ytm.app.core.visibleSongIndices
+import org.ytm.app.core.DaylistBuilder
+import org.ytm.app.core.DaylistMix
+import org.ytm.app.core.LocalNowPlayingColors
+import org.ytm.app.core.Shapes
+import org.ytm.app.core.glassFill
 import org.ytm.app.core.load
+import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.WbTwilight
 import uniffi.ytm_ffi.HomePage
 import uniffi.ytm_ffi.ShelfKind
 import uniffi.ytm_ffi.Target
@@ -94,6 +103,10 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
     val recent = MutableStateFlow<List<uniffi.ytm_ffi.Track>>(emptyList())
     /** "On this day": earlier days' listening from this phone's play log, offline too. */
     val memories = MutableStateFlow<List<org.ytm.app.core.Memory>>(emptyList())
+    /** Private on-device Daylist grouped by time of day & weekday/weekend. */
+    val daylist = MutableStateFlow<DaylistMix?>(null)
+    /** Top 9 most-replayed songs for the 3x3 Speed dial grid at the top of Home. */
+    val speedDial = MutableStateFlow<List<uniffi.ytm_ffi.Track>>(emptyList())
 
     init {
         viewModelScope.launch {
@@ -112,6 +125,14 @@ private class HomeViewModel(private val music: MusicRepository) : ViewModel() {
         if (params == null) viewModelScope.launch {
             memories.value = (load { org.ytm.app.core.OnThisDay.load(music.plays) } as? LoadState.Ready)?.value.orEmpty()
         }
+        if (params == null) viewModelScope.launch {
+            val allPlays = runCatching { music.plays.observeSince(0L).first() }.getOrDefault(emptyList())
+            daylist.value = DaylistBuilder.build(allPlays)
+        } else daylist.value = null
+        if (params == null) viewModelScope.launch {
+            val ranked = (load { org.ytm.app.core.SmartOffline.current(music) } as? LoadState.Ready)?.value.orEmpty()
+            speedDial.value = ranked.map { it.track }.distinctBy { it.id }.take(9)
+        } else speedDial.value = emptyList()
         if (params == null) viewModelScope.launch {
             recent.value = (load { music.client().history() } as? LoadState.Ready)?.value
                 .orEmpty().distinctBy { it.id }.take(12)
@@ -177,6 +198,9 @@ fun HomeScreen(
     val loaded = (state.content as? LoadState.Ready)?.value
     val recent by model.recent.collectAsStateWithLifecycle()
     val memories by model.memories.collectAsStateWithLifecycle()
+    val daylist by model.daylist.collectAsStateWithLifecycle()
+    val nowColors = LocalNowPlayingColors.current
+    val speedDialLocal by model.speedDial.collectAsStateWithLifecycle()
     val pins by music.homeLayout.pins.collectAsStateWithLifecycle()
     val hidden by music.homeLayout.hidden.collectAsStateWithLifecycle()
     val pinnedSongs = pins.mapNotNull { (it.target as? Target.Song)?.track?.id }.toSet()
@@ -191,9 +215,9 @@ fun HomeScreen(
     val top = LocalChromePadding.current.calculateTopPadding()
     LoadMoreWhenNearEnd(list, enabled = loaded?.continuation != null && !state.paging && state.pageError == null, load = model::more)
     Box(Modifier.fillMaxSize()) {
-        // The website's hero glow, in the playing song's colour, scrolling away with the page.
+        // Multi-color dynamic mesh hero backdrop reusing ArtAccent.mesh(bitmap), fading cleanly into the page.
         Box(
-            Modifier.fillMaxWidth().height(460.dp)
+            Modifier.fillMaxWidth().height(480.dp)
                 .graphicsLayer {
                     val first = list.firstVisibleItemIndex == 0
                     translationY = if (first) -list.firstVisibleItemScrollOffset.toFloat() else -size.height
@@ -201,14 +225,31 @@ fun HomeScreen(
                 // Drawn offscreen so the fade below can cut the glow's alpha, not paint over it.
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
+                    val mesh = nowColors?.mesh
+                    val a1 = if (glass.dark) 0.30f else 0.20f
+                    val a2 = if (glass.dark) 0.20f else 0.13f
+                    val c0 = mesh?.getOrNull(0) ?: glass.glow
+                    val c1 = mesh?.getOrNull(1) ?: glass.glow
+                    val c2 = mesh?.getOrNull(2) ?: glass.glow
+                    val c3 = mesh?.getOrNull(3) ?: glass.glow
                     drawRect(Brush.radialGradient(
-                        listOf(glass.glow.copy(alpha = if (glass.dark) 0.30f else 0.20f), Color.Transparent),
-                        center = Offset(size.width * 0.1f, 0f), radius = size.width * 0.85f,
+                        listOf(c0.copy(alpha = a1), Color.Transparent),
+                        center = Offset(size.width * 0.12f, 0f), radius = size.width * 0.85f,
                     ))
                     drawRect(Brush.radialGradient(
-                        listOf(glass.glow.copy(alpha = if (glass.dark) 0.14f else 0.10f), Color.Transparent),
-                        center = Offset(size.width * 0.95f, size.height * 0.15f), radius = size.width * 0.6f,
+                        listOf(c1.copy(alpha = a2), Color.Transparent),
+                        center = Offset(size.width * 0.90f, size.height * 0.14f), radius = size.width * 0.68f,
                     ))
+                    if (mesh != null && mesh.size >= 4) {
+                        drawRect(Brush.radialGradient(
+                            listOf(c2.copy(alpha = a2 * 0.7f), Color.Transparent),
+                            center = Offset(size.width * 0.30f, size.height * 0.42f), radius = size.width * 0.65f,
+                        ))
+                        drawRect(Brush.radialGradient(
+                            listOf(c3.copy(alpha = a2 * 0.6f), Color.Transparent),
+                            center = Offset(size.width * 0.82f, size.height * 0.48f), radius = size.width * 0.60f,
+                        ))
+                    }
                     // Fade to nothing well before the box ends, so the glow never shows an edge.
                     drawRect(Brush.verticalGradient(0f to Color.Black, 0.55f to Color.Black, 1f to Color.Transparent),
                         blendMode = BlendMode.DstIn)
@@ -230,11 +271,39 @@ fun HomeScreen(
             val chips = loaded?.chips.orEmpty()
             if (chips.isNotEmpty()) item(key = "mood-filters") {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = Dimens.gutter, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = Dimens.gutter, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(chips) { chip ->
                         GlassChip(chip.title, chip.selected) { model.refresh(chip.params) }
+                    }
+                }
+            }
+            daylist?.takeIf { it.tracks.isNotEmpty() && "Daylist" !in hidden }?.let { mix ->
+                item(key = "daylist-card") {
+                    val actions = org.ytm.app.core.LocalSongActions.current
+                    Row(
+                        Modifier.padding(horizontal = Dimens.gutter, vertical = 6.dp)
+                            .fillMaxWidth()
+                            .glassFill(Shapes.card)
+                            .clickable { actions.play(mix.tracks, 0) }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        androidx.compose.material3.Icon(
+                            Icons.Filled.WbTwilight,
+                            null,
+                            tint = glass.glow,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(mix.title, style = MaterialTheme.typography.titleMedium, color = glass.ink)
+                            Text(mix.subtitle, style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
+                        }
+                        org.ytm.app.core.GlassIconButton(Icons.Filled.PlayArrow, "Play Daylist", size = 38.dp) {
+                            actions.play(mix.tracks, 0)
+                        }
                     }
                 }
             }
@@ -244,6 +313,12 @@ fun HomeScreen(
             if (offline && onPhone.isNotEmpty()) {
                 item { OfflineMixCard(onPhone, online, openOfflineMix) }
                 item { QuickPicksGrid("On this phone", onPhone.take(24)) }
+            }
+            val speedDialTracks = (if (speedDialLocal.size >= 3) speedDialLocal else recents)
+                .distinctBy { it.title.trim().lowercase() to it.artists.firstOrNull()?.name?.trim()?.lowercase().orEmpty() }
+                .take(9)
+            if (speedDialTracks.size >= 3 && "Speed dial" !in hidden) item(key = "speed-dial") {
+                SpeedDialGrid(speedDialTracks) { hideSection("Speed dial") }
             }
             if ((pins.isNotEmpty() || recents.isNotEmpty()) && "Jump back in" !in hidden) item(key = "jump-back-in") {
                 Column(Modifier.fillMaxWidth()) {
@@ -296,7 +371,7 @@ fun HomeScreen(
 @Composable
 private fun HomeSectionHeader(title: String, hide: () -> Unit, history: (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter - 6.dp, top = 18.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter - 6.dp, top = 20.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -355,6 +430,56 @@ private fun OfflineMixCard(songs: List<uniffi.ytm_ffi.Track>, online: Boolean, o
         androidx.compose.foundation.layout.Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             org.ytm.app.core.PlayButton(songs, 0)
             org.ytm.app.core.GlassButton("Shuffle", Icons.Filled.Shuffle) { actions.playShuffled(songs) }
+        }
+    }
+}
+
+/** 3×3 cover-art grid of the user's most-replayed songs for instant one-tap playback. */
+@Composable
+private fun SpeedDialGrid(songs: List<uniffi.ytm_ffi.Track>, hide: () -> Unit) {
+    val glass = LocalGlass.current
+    val actions = org.ytm.app.core.LocalSongActions.current
+    Column(Modifier.fillMaxWidth()) {
+        HomeSectionHeader("Speed dial", hide)
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            songs.take(9).chunked(3).forEachIndexed { rowIdx, row ->
+                androidx.compose.foundation.layout.Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    row.forEachIndexed { colIdx, track ->
+                        val index = rowIdx * 3 + colIdx
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .aspectRatio(1f)
+                                .clip(org.ytm.app.core.Shapes.art)
+                                .pressable { actions.tap(songs, index) },
+                        ) {
+                            org.ytm.app.core.Artwork(track.thumbs, Modifier.fillMaxSize(), shape = androidx.compose.ui.graphics.RectangleShape)
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))))
+                                    .padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 7.dp),
+                            ) {
+                                Text(
+                                    track.title,
+                                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
     }
 }

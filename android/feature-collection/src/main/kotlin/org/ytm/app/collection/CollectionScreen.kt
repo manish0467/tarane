@@ -27,7 +27,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import org.ytm.app.core.ArtistInstagramFeed
+import org.ytm.app.core.ArtistInstagramPost
+import org.ytm.app.core.glassFill
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -533,6 +546,49 @@ fun CollectionScreen(
     val details = (state.content as? LoadState.Ready)?.value
     var find by rememberSaveable { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val settings by music.settings.values.collectAsStateWithLifecycle()
+    val showSocials = settings?.artistSocials != false
+    val showLiveInsta = settings?.artistInstagramPosts == true
+    val instaBridgeUrl = settings?.instagramBridgeUrl.orEmpty()
+    val igConnected by music.instagramConnected.collectAsStateWithLifecycle()
+    var artistSocials by remember(kind, details?.title, showSocials) { mutableStateOf<org.ytm.app.core.ArtistSocials?>(null) }
+    var instaFeed by remember(kind, details?.title, showLiveInsta, igConnected, instaBridgeUrl) {
+        mutableStateOf<ArtistInstagramFeed?>(null)
+    }
+    LaunchedEffect(kind, details?.title, showSocials, showLiveInsta, igConnected, instaBridgeUrl) {
+        val artistName = details?.title?.takeIf { kind == CollectionKind.ARTIST && it.isNotBlank() }
+        if (artistName == null) {
+            artistSocials = null
+            instaFeed = null
+            return@LaunchedEffect
+        }
+        val socials = if (showSocials || showLiveInsta) {
+            music.artistInstagram.fetchSocials(artistName)
+        } else {
+            null
+        }
+        artistSocials = if (showSocials) socials else null
+        if (!showLiveInsta) {
+            instaFeed = null
+            return@LaunchedEffect
+        }
+        val session = music.getInstagramSession()
+        val direct = if (session != null) {
+            music.artistInstagram.fetchDirectPosts(
+                artistName = artistName,
+                cookieHeader = session.first,
+                csrfToken = session.second,
+                knownHandle = socials?.instagramHandle,
+            )
+        } else null
+        instaFeed = direct ?: if (instaBridgeUrl.isNotBlank()) {
+            music.artistInstagram.fetch(
+                baseUrl = instaBridgeUrl,
+                artistName = artistName,
+                bearerToken = music.getInstagramBridgeToken(),
+            )
+        } else null
+    }
     val feedback = LocalFeedback.current
     val playlistKey = id.takeIf { kind == CollectionKind.PLAYLIST }
     val export = if (playlistKey != null) org.ytm.app.core.rememberPlaylistExporter(music, details?.title.orEmpty()) {
@@ -670,6 +726,28 @@ fun CollectionScreen(
                         item {
                             GlassButton("See all songs", Icons.AutoMirrored.Filled.ArrowForward,
                                 Modifier.padding(horizontal = Dimens.gutter, vertical = Dimens.gap)) { onTarget(Target.Playlist(top)) }
+                        }
+                    }
+                    if (kind == CollectionKind.ARTIST) {
+                        val openExternal: (String) -> Unit = { url ->
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(url),
+                                    ),
+                                )
+                            }
+                        }
+                        artistSocials?.takeUnless { it.isEmpty }?.let { socials ->
+                            item(key = "artist-socials") {
+                                ArtistSocialsSection(socials, openExternal)
+                            }
+                        }
+                        instaFeed?.takeIf { it.posts.isNotEmpty() }?.let { feed ->
+                            item(key = "artist-instagram") {
+                                ArtistInstagramSection(feed, openExternal)
+                            }
                         }
                     }
                     loaded.groups.filter { it.second.isNotEmpty() }.forEach { (title, cards) ->
@@ -912,4 +990,204 @@ private fun compact(n: ULong): String {
         v >= 1e3 -> "%.1fK".format(v / 1e3)
         else -> n.toString()
     }.replace(".0", "")
+}
+
+@Composable
+private fun ArtistSocialsSection(
+    socials: org.ytm.app.core.ArtistSocials,
+    onOpenUrl: (String) -> Unit,
+) {
+    val glass = LocalGlass.current
+    Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp)) {
+        Text(
+            "Official & socials",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = glass.ink,
+            modifier = Modifier.padding(horizontal = Dimens.gutter, vertical = 6.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = Dimens.gutter),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            socials.instagramUrl?.let { url ->
+                item(key = "ig") {
+                    GlassChip("Instagram · @${socials.instagramHandle}", selected = false) { onOpenUrl(url) }
+                }
+            }
+            socials.twitterUrl?.let { url ->
+                item(key = "x") {
+                    GlassChip("X · @${socials.twitterHandle}", selected = false) { onOpenUrl(url) }
+                }
+            }
+            socials.websiteUrl?.let { url ->
+                item(key = "web") {
+                    GlassChip("Official website", selected = false) { onOpenUrl(url) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistInstagramSection(feed: ArtistInstagramFeed, onOpenUrl: (String) -> Unit) {
+    val glass = LocalGlass.current
+    val instaGradient = remember {
+        Brush.linearGradient(listOf(Color(0xFFF58529), Color(0xFFDD2A7B), Color(0xFF8134AF)))
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Dimens.gutter, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(instaGradient)
+                    .padding(2.dp)
+                    .clip(CircleShape)
+                    .background(glass.page),
+                contentAlignment = Alignment.Center,
+            ) {
+                val pic = feed.profilePicUrl
+                if (!pic.isNullOrBlank()) {
+                    Artwork(
+                        thumbs = listOf(Thumb(pic, 0u, 0u)),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape,
+                    )
+                } else {
+                    Icon(Icons.Filled.PhotoCamera, null, Modifier.size(16.dp), tint = glass.ink)
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "On Instagram",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = glass.ink,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        "@${feed.username}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = glass.inkDim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (feed.isVerified) {
+                        Icon(
+                            Icons.Filled.Verified,
+                            contentDescription = "Verified",
+                            modifier = Modifier.size(13.dp),
+                            tint = Color(0xFF3897F0),
+                        )
+                    }
+                }
+            }
+            GlassChip("Profile", selected = false) { onOpenUrl(feed.profileUrl) }
+        }
+        val openReel = org.ytm.app.core.LocalOpenReel.current
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = Dimens.gutter),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(feed.posts, key = { it.id }) { post ->
+                ArtistInstagramCard(
+                    post,
+                    onClick = {
+                        if (post.isVideo && openReel != null) {
+                            openReel(post.url, feed.fullName, post.videoUrl)
+                        } else {
+                            onOpenUrl(post.url)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistInstagramCard(post: ArtistInstagramPost, onClick: () -> Unit) {
+    val glass = LocalGlass.current
+    Column(
+        modifier = Modifier
+            .width(176.dp)
+            .clip(Shapes.card)
+            .glassFill(Shapes.card)
+            .border(1.dp, glass.hairline, Shapes.card)
+            .clickable(onClick = onClick),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+            Artwork(
+                thumbs = listOf(Thumb(post.thumbnailUrl, 0u, 0u)),
+                modifier = Modifier.matchParentSize(),
+                shape = RectangleShape,
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.65f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.58f),
+                        ),
+                    ),
+            )
+            if (post.isVideo) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(5.dp),
+                ) {
+                    Icon(Icons.Filled.PlayArrow, "Reel", Modifier.size(14.dp), tint = Color.White)
+                }
+            }
+            if (post.likeCount > 0) {
+                Row(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.52f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Filled.Favorite, null, Modifier.size(11.dp), tint = Color(0xFFFF5A79))
+                    Text(
+                        compact(post.likeCount.toULong()),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                    )
+                }
+            }
+            Icon(
+                Icons.Filled.OpenInNew,
+                contentDescription = null,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(9.dp).size(13.dp),
+                tint = Color.White.copy(alpha = 0.78f),
+            )
+        }
+        if (post.caption.isNotBlank()) {
+            Text(
+                text = post.caption,
+                style = MaterialTheme.typography.bodySmall,
+                color = glass.inkDim,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+        }
+    }
 }

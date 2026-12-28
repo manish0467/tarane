@@ -15,6 +15,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -46,6 +48,10 @@ internal class Crossfader(
     private val volumeOf: (MediaItem) -> Float,
     /** Sets the active player's volume again; it reads [incoming] for the fade's share. */
     private val applyVolume: () -> Unit,
+    /** Analyze outro energy envelope to trigger fades on natural quiet dips. */
+    private val smartAutomix: () -> Boolean = { false },
+    /** Current short-term RMS energy (0..1) of the active player's audio stream. */
+    private val currentEnergy: () -> Float = { 1f },
 ) {
     /** How much of its own volume the active player plays at: 0 → 1 while a new song fades in. */
     var incoming = 1f
@@ -58,17 +64,38 @@ internal class Crossfader(
     private var outgoing: ExoPlayer? = null
     private var fading: Job? = null
     private var watch: Job? = null
+    private var lowEnergySinceMs: Long? = null
+    private var lastLowEnergySong: String? = null
+    private val watchActive = MutableStateFlow(false)
 
     private val attributes = AudioAttributes.DEFAULT
     /** While our own swap tells the listeners the song moved on, which isn't a skip. */
     private var swapping = false
 
+    fun notifyConfigChanged() {
+        refreshWatchState()
+    }
+
+    private fun refreshWatchState() {
+        val shouldWatch = (fadeMs() > 0L && players.active.isPlaying) || fading != null
+        watchActive.value = shouldWatch
+        if (!shouldWatch && fading == null) disarm()
+    }
+
     fun start() {
         players.player.addListener(activeEvents)
+        refreshWatchState()
         watch = scope.launch {
-            while (isActive) {
-                delay(if (nearEnd()) 100 else 500)
-                tick()
+            watchActive.collectLatest { active ->
+                if (!active) return@collectLatest
+                while (isActive) {
+                    tick()
+                    if (fadeMs() <= 0L && fading == null) {
+                        watchActive.value = false
+                        return@collectLatest
+                    }
+                    delay(if (nearEnd()) 100 else 500)
+                }
             }
         }
     }
@@ -83,7 +110,8 @@ internal class Crossfader(
     private fun nearEnd(): Boolean {
         val active = players.active
         val duration = active.duration
-        return duration != C.TIME_UNSET && duration - active.currentPosition < fadeMs() + 10_000
+        val extra = if (smartAutomix()) 18_000L else 10_000L
+        return duration != C.TIME_UNSET && duration - active.currentPosition < fadeMs() + extra
     }
 
     /** Where the fade into the next song starts in the playing one, or null for none. */
@@ -110,11 +138,34 @@ internal class Crossfader(
         val position = active.currentPosition
         val queue = ids(active)
         val ready = armed
+        val smart = smartAutomix()
+        val armWindow = if (smart) 16_000L else 8_000L
+        if (lastLowEnergySong != song.mediaId) {
+            lastLowEnergySong = song.mediaId
+            lowEnergySinceMs = null
+        }
+        val energy = currentEnergy()
+        val now = SystemClock.elapsedRealtime()
+        val lowStreakMs = if (smart && energy < SMART_AUTOMIX_QUIET_RMS) {
+            val since = lowEnergySinceMs ?: now.also { lowEnergySinceMs = it }
+            now - since
+        } else {
+            lowEnergySinceMs = null
+            0L
+        }
+        val earlyTrigger = ready != null && shouldTriggerSmartAutomix(
+            positionMs = position,
+            durationMs = active.duration,
+            baseFadeMs = fadeMs(),
+            rmsLevel = energy,
+            lowEnergyStreakMs = lowStreakMs,
+            smartAutomix = smart,
+        )
         when {
             ready != null && (ready.song != song.mediaId || ready.start != start || ready.queue != queue) -> disarm()
-            // Ready the next song a few seconds ahead, so it doesn't buffer when the fade starts.
-            ready == null && position < start && start - position < 8_000 -> arm(active, song, start, queue)
-            ready != null && position >= start -> begin(ready)
+            // Ready the next song ahead, so it doesn't buffer when the fade starts.
+            ready == null && position < start && start - position < armWindow -> arm(active, song, start, queue)
+            ready != null && (position >= start || earlyTrigger) -> begin(ready, effectiveSmartFadeMs(fadeMs(), energy, smart))
         }
     }
 
@@ -139,14 +190,14 @@ internal class Crossfader(
     private fun disarm() {
         if (armed == null) return
         armed = null
-        val standby = players.standby
+        val standby = players.standbyOrNull ?: return
         if (standby !== outgoing) {
             standby.stop()
             standby.clearMediaItems()
         }
     }
 
-    private fun begin(ready: Armed) {
+    private fun begin(ready: Armed, fadeDurationMs: Long = fadeMs()) {
         val out = players.active
         val into = players.standby
         // Not buffered in time, or something moved: this song ends as it always did.
@@ -166,7 +217,7 @@ internal class Crossfader(
         outgoing = out
         out.addListener(outgoingEvents)
         applyVolume()
-        val length = (fadeMs() / into.playbackParameters.speed.coerceAtLeast(0.25f)).toLong()
+        val length = (fadeDurationMs / into.playbackParameters.speed.coerceAtLeast(0.25f)).toLong().coerceAtLeast(500L)
         fading = scope.launch {
             val started = SystemClock.elapsedRealtime()
             while (isActive) {
@@ -201,20 +252,27 @@ internal class Crossfader(
             incoming = 1f
             applyVolume()
         }
+        refreshWatchState()
     }
 
     /** What the listener hears on the active player ends a fade early; a move there undoes readying. */
     private val activeEvents = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            refreshWatchState()
+        }
+
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (swapping) return
             // Paused mid-fade (by hand, a call, unplugged headphones): the old song goes now.
             if (!playWhenReady) { finish(); disarm() }
+            refreshWatchState()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (swapping) return
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || fading != null) finish()
             disarm()
+            refreshWatchState()
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -229,5 +287,41 @@ internal class Crossfader(
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = finish()
         override fun onPlaybackStateChanged(playbackState: Int) { if (playbackState == Player.STATE_ENDED) finish() }
         override fun onPlayerError(error: PlaybackException) = finish()
+    }
+}
+
+internal const val SMART_AUTOMIX_QUIET_RMS = 0.045f
+private const val SMART_AUTOMIX_STREAK_MS = 450L
+private const val SMART_AUTOMIX_EARLY_WINDOW_MS = 8_000L
+
+/**
+ * Decides whether Smart Automix should trigger a crossfade early on a quiet outro dip.
+ * Only fires inside the last `[baseFadeMs .. baseFadeMs + 8s]` of a track once RMS stays
+ * below [SMART_AUTOMIX_QUIET_RMS] for at least [SMART_AUTOMIX_STREAK_MS].
+ */
+internal fun shouldTriggerSmartAutomix(
+    positionMs: Long,
+    durationMs: Long,
+    baseFadeMs: Long,
+    rmsLevel: Float,
+    lowEnergyStreakMs: Long,
+    smartAutomix: Boolean,
+): Boolean {
+    if (!smartAutomix || baseFadeMs <= 0L || durationMs <= 0L) return false
+    val remaining = durationMs - positionMs
+    if (remaining <= baseFadeMs || remaining > baseFadeMs + SMART_AUTOMIX_EARLY_WINDOW_MS) return false
+    return rmsLevel < SMART_AUTOMIX_QUIET_RMS && lowEnergyStreakMs >= SMART_AUTOMIX_STREAK_MS
+}
+
+/**
+ * Computes the effective crossfade length for Smart Automix: when the outgoing track has already
+ * faded to a quiet tail, use a slightly tighter, crisper blend; when it's energetic, use the full fade.
+ */
+internal fun effectiveSmartFadeMs(baseFadeMs: Long, rmsLevel: Float, smartAutomix: Boolean): Long {
+    if (!smartAutomix || baseFadeMs <= 0L) return baseFadeMs
+    return if (rmsLevel < SMART_AUTOMIX_QUIET_RMS) {
+        (baseFadeMs * 0.75f).toLong().coerceAtLeast(1500L)
+    } else {
+        baseFadeMs
     }
 }

@@ -63,6 +63,7 @@ import org.ytm.app.core.ScreenHeading
 import org.ytm.app.core.Shapes
 import org.ytm.app.core.SkeletonRows
 import org.ytm.app.core.SpotifyTransferReport
+import org.ytm.app.core.chromePadding
 import org.ytm.app.core.glassFill
 import org.ytm.app.core.pressable
 import org.ytm.app.core.readableMessage
@@ -130,7 +131,7 @@ internal fun SpotifyTransferScreen(music: MusicRepository, close: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 120.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = chromePadding(extraBottom = 104.dp)) {
             item { GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = Dimens.gap, top = 4.dp), onClick = close) }
             item { ScreenHeading("Spotify", "Bring your playlists and Liked Songs to YouTube Music, as private playlists") }
             item {

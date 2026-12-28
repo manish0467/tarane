@@ -160,17 +160,42 @@ private class SearchViewModel(private val music: MusicRepository, private val hi
     val recent = history.entries.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     /** Explore's Moods & genres, for Browse; loaded once. */
     val moods = MutableStateFlow<LoadState<List<uniffi.ytm_ffi.MoodGroup>>?>(null)
+    val countries = MutableStateFlow<List<uniffi.ytm_ffi.Country>>(emptyList())
+    val activeCountry = MutableStateFlow(java.util.Locale.getDefault().country.ifBlank { "US" })
 
     fun loadMoods() {
         if (moods.value is LoadState.Ready || moods.value == LoadState.Loading) return
         moods.value = LoadState.Loading
-        viewModelScope.launch { moods.value = load { music.client().moods() } }
+        viewModelScope.launch {
+            val client = runCatching { music.client() }.getOrNull()
+            if (client != null) {
+                activeCountry.value = client.country()
+                if (countries.value.isEmpty()) countries.value = client.countries()
+            }
+            moods.value = load { music.client().moods() }
+        }
+    }
+
+    fun selectCountry(code: String?) {
+        viewModelScope.launch {
+            music.settings.country(code)
+            val client = music.client()
+            activeCountry.value = client.country()
+            moods.value = LoadState.Loading
+            moods.value = load { client.moods() }
+        }
     }
     private var request: Job? = null
 
     init {
         viewModelScope.launch {
             music.browseRevision.drop(1).collect {
+                runCatching { music.client() }.getOrNull()?.let { c ->
+                    activeCountry.value = c.country()
+                    if (countries.value.isEmpty()) countries.value = c.countries()
+                }
+                moods.value = null
+                loadMoods()
                 val state = mutable.value
                 if (state.results != null) search(state.query) else edit(state.query)
             }
@@ -251,6 +276,7 @@ fun SearchScreen(
     onTarget: (Target) -> Unit,
     aiSearchAction: (@Composable () -> Unit)? = null,
     singAction: (@Composable () -> Unit)? = null,
+    headerAction: (@Composable () -> Unit)? = null,
     openBrowse: (BrowseDestination) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -258,6 +284,17 @@ fun SearchScreen(
     val state by model.state.collectAsStateWithLifecycle()
     val recent by model.recent.collectAsStateWithLifecycle()
     val moods by model.moods.collectAsStateWithLifecycle()
+    val countries by model.countries.collectAsStateWithLifecycle()
+    val activeCountry by model.activeCountry.collectAsStateWithLifecycle()
+    val profilesState by music.profiles.state.collectAsStateWithLifecycle()
+    val isSpotify = profilesState.profiles.firstOrNull { it.id == profilesState.activeId }?.provider == org.ytm.app.core.ProfileProvider.SPOTIFY
+    val prefs by music.settings.values.collectAsStateWithLifecycle(initialValue = null)
+    val usingAutoCountry = prefs?.country == null
+    val activeCountryName = remember(countries, activeCountry) {
+        countries.firstOrNull { it.code.equals(activeCountry, ignoreCase = true) }?.name
+    }
+    var showRegionPicker by remember { mutableStateOf(false) }
+    var onDeviceScope by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.loadMoods() }
     val keyboard = LocalSoftwareKeyboardController.current
     val glass = LocalGlass.current
@@ -268,7 +305,7 @@ fun SearchScreen(
     val localMatches = remember(onPhone, state.query) { songsMatching(onPhone, state.query) }
     fun submit(text: String) {
         keyboard?.hide()
-        if (online) model.search(text)
+        if (online && !onDeviceScope) model.search(text)
     }
     val voice = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
@@ -374,7 +411,7 @@ fun SearchScreen(
                         },
                 ) {
                     Box(Modifier.fillMaxWidth().onSizeChanged { if (it.height > 0) headingHeightPx = it.height.toFloat() }) {
-                        ScreenHeading("Search")
+                        ScreenHeading("Search", action = headerAction)
                     }
                 }
             }
@@ -396,7 +433,7 @@ fun SearchScreen(
                             IconButton(onClick = {
                                 val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                                     .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                    .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search YouTube Music")
+                                    .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, if (isSpotify) "Search Spotify" else "Search music")
                                 runCatching { voice.launch(intent) }
                             }) { Icon(Icons.Filled.Mic, contentDescription = "Search by voice") }
                         }
@@ -415,19 +452,30 @@ fun SearchScreen(
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit(state.query) }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 8.dp)
+                modifier = Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, top = 2.dp, bottom = 10.dp)
                     .border(1.dp, glass.hairlineStrong, CircleShape).focusRequester(focus)
                     .onFocusChanged { focused = it.isFocused },
             )
             if (online && searching) {
-                val scopes = listOf(SearchScope.EVERYWHERE to "All", SearchScope.LIBRARY to "Library")
+                val scopeLabels = listOf("All", "Library", "On device")
+                val selectedIdx = when {
+                    onDeviceScope -> 2
+                    state.scope == SearchScope.LIBRARY -> 1
+                    else -> 0
+                }
                 PillSegmentedControl(
-                    scopes.map { it.second },
-                    scopes.indexOfFirst { it.first == state.scope },
+                    scopeLabels,
+                    selectedIdx,
                     Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, bottom = 8.dp),
-                ) { model.scope(scopes[it].first) }
+                ) { idx ->
+                    when (idx) {
+                        0 -> { onDeviceScope = false; model.scope(SearchScope.EVERYWHERE) }
+                        1 -> { onDeviceScope = false; model.scope(SearchScope.LIBRARY) }
+                        2 -> { onDeviceScope = true }
+                    }
+                }
             }
-            if (online && readyResults != null && readyResults.scope == SearchScope.EVERYWHERE) {
+            if (online && !onDeviceScope && readyResults != null && readyResults.scope == SearchScope.EVERYWHERE) {
                 val trackGroups = mapOf(
                     Filter.SONGS to readyResults.tracks, Filter.VIDEOS to readyResults.videos, Filter.EPISODES to readyResults.episodes,
                 )
@@ -463,6 +511,15 @@ fun SearchScreen(
                 offlineResults(state.query, onPhone, localMatches)
                 return@LazyColumn
             }
+            if (onDeviceScope) {
+                when {
+                    onPhone.isEmpty() -> item { MessageRow("No songs on this phone yet. Download some, or play them to the end, to search them here.") }
+                    state.query.isBlank() -> onPhoneSongs(onPhone, "On this phone · ${onPhone.size}", radioOnTap = false)
+                    localMatches.isEmpty() -> item { MessageRow("Nothing on this phone matches “${state.query.trim()}”.") }
+                    else -> onPhoneSongs(localMatches)
+                }
+                return@LazyColumn
+            }
             when (val results = state.results) {
                 LoadState.Loading -> item { LoadingRow() }
                 is LoadState.Failed -> {
@@ -490,7 +547,15 @@ fun SearchScreen(
                         }
                     }
                     null -> if (state.query.isBlank()) {
-                        if (!focused) browse(moods, openBrowse) { model.loadMoods() }
+                        if (!focused) browse(
+                            groups = moods,
+                            isSpotify = isSpotify,
+                            countryCode = activeCountry,
+                            countryName = activeCountryName,
+                            onOpenRegionPicker = { showRegionPicker = true },
+                            open = openBrowse,
+                            retry = { model.loadMoods() },
+                        )
                         else if (recent.isEmpty()) item {
                             MessageRow("Search songs, artists, albums, playlists and podcasts. Your searches will show up here.")
                         } else {
@@ -514,6 +579,15 @@ fun SearchScreen(
                 }
             }
         }
+    }
+    if (showRegionPicker) {
+        RegionPickerSheet(
+            countries = countries,
+            activeCode = activeCountry,
+            usingAuto = usingAutoCountry,
+            onSelect = model::selectCountry,
+            onDismiss = { showRegionPicker = false },
+        )
     }
 }
 

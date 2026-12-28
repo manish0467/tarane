@@ -51,7 +51,13 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Snooze
+import androidx.compose.material.icons.filled.BluetoothAudio
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
@@ -63,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import org.ytm.app.core.Corners
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.Crossfade
@@ -317,7 +324,14 @@ private fun ModeButton(image: ImageVector, label: String, on: Boolean, action: (
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLayer, close: () -> Unit) = NowPlayingTheme {
+internal fun PlayerScreen(
+    model: PlayerModel,
+    sheet: PlayerSheet,
+    layer: CoverLayer,
+    onOpenCarMode: () -> Unit = {},
+    onOpenStandByMode: () -> Unit = {},
+    close: () -> Unit,
+) = NowPlayingTheme {
     val state by model.state.collectAsStateWithLifecycle()
     val preferences by model.settings.values.collectAsStateWithLifecycle()
     val tapToToggle = preferences?.tapToToggle == true
@@ -332,6 +346,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
     val sleepUntil by model.sleepTimer.collectAsStateWithLifecycle()
     val sleepMinutes by model.sleepMinutes.collectAsStateWithLifecycle()
     val sleepSongs by model.sleepSongs.collectAsStateWithLifecycle()
+    val heatmapEntry by model.heatmap.collectAsStateWithLifecycle()
     val sleepFade by model.sleepFade.collectAsStateWithLifecycle()
     val jam by model.jam.collectAsStateWithLifecycle()
     var options by remember { mutableStateOf(false) }
@@ -371,17 +386,26 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
         onDispose { model.showLyrics(false) }
     }
     val response by model.lyrics.collectAsStateWithLifecycle()
-    val lyricAddOns = rememberLyricsAddOns(model)
+    val lyricAddOns = rememberLyricsAddOns(model, id)
     val syncedLyrics = (response?.takeIf { it.first == id }?.second as? LoadState.Ready)
         ?.value?.lines?.isNotEmpty() == true
     val lyricPosition = remember(song.mediaId) { mutableLongStateOf(model.position()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(song.mediaId, showingWords, syncedLyrics, state.advancing, state.position, lifecycle) {
+    val karaokeVisible = fullLyrics || mode == PlayerMode.LYRICS || cardLine != null
+    LaunchedEffect(song.mediaId, showingWords, karaokeVisible, syncedLyrics, state.advancing, state.position, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             lyricPosition.longValue = model.position()
             if (showingWords && syncedLyrics && state.advancing) {
-                // Both line changes and karaoke use Media3's clock, including seeks and playback speed.
-                while (true) withFrameNanos { lyricPosition.longValue = model.position() }
+                if (karaokeVisible) {
+                    // Word-by-word karaoke needs frame-accurate sync on Media3's clock.
+                    while (true) withFrameNanos { lyricPosition.longValue = model.position() }
+                } else {
+                    // Compact 1-line inline preview under the cover only needs 4 Hz updates (saves 120 Hz GPU/CPU wakeups).
+                    while (true) {
+                        delay(250)
+                        lyricPosition.longValue = model.position()
+                    }
+                }
             }
         }
     }
@@ -405,7 +429,21 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
     val density = LocalDensity.current
     var swipe by remember(song.mediaId) { mutableFloatStateOf(0f) }
     val swipeShown = animateFloatAsState(swipe, spring(stiffness = Spring.StiffnessMediumLow), label = "swipe")
-    val coverScale = animateFloatAsState(if (state.playing) 1f else PlayerMotion.PAUSED_SCALE, PlayerMotion.pauseSpring, label = "cover")
+    val playerPrefs by model.settings.values.collectAsStateWithLifecycle()
+    val animatedCanvasOn = (playerPrefs?.animatedCanvas ?: true) && glass.motion && state.playing
+    val breatheScale = if (animatedCanvasOn) {
+        val infinite = androidx.compose.animation.core.rememberInfiniteTransition(label = "canvasBreathe")
+        infinite.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.032f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(4200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+            ),
+            label = "breathe",
+        ).value
+    } else 1f
+    val coverScale = animateFloatAsState(if (state.playing) breatheScale else PlayerMotion.PAUSED_SCALE, PlayerMotion.pauseSpring, label = "cover")
     // The cover shrinking into the lyrics or queue header (1) and growing back (0).
     val panel = remember { Animatable(if (mode == PlayerMode.COVER) 0f else 1f) }
     LaunchedEffect(mode) { panel.animateTo(if (mode == PlayerMode.COVER) 0f else 1f, PlayerMotion.panelSpring()) }
@@ -482,11 +520,37 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                 }
             }
         })
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassIconButton(Icons.Filled.KeyboardArrowDown, "Close", size = 40.dp, onClick = close)
-            // "Playing from" the album: tap it to open the album.
-            Column(Modifier.weight(1f).then(if (openAlbum != null) Modifier.clip(CircleShape).clickable(onClick = openAlbum) else Modifier),
-                horizontalAlignment = Alignment.CenterHorizontally) {
+        var casting by remember { mutableStateOf(false) }
+        var abBookmarks by remember { mutableStateOf(false) }
+        val abState by org.ytm.app.playback.AbLoop.state.collectAsStateWithLifecycle()
+        val audioOutput by (context.applicationContext as org.ytm.app.core.YtmApplication)
+            .music.activeAudioOutput.collectAsStateWithLifecycle()
+        val outputIcon = when (audioOutput) {
+            org.ytm.app.core.AudioOutputProfile.BLUETOOTH -> Icons.Filled.BluetoothAudio
+            org.ytm.app.core.AudioOutputProfile.WIRED -> Icons.Filled.Headphones
+            else -> Icons.Filled.Cast
+        }
+        val outputDesc = when (audioOutput) {
+            org.ytm.app.core.AudioOutputProfile.BLUETOOTH -> "Bluetooth audio · Cast"
+            org.ytm.app.core.AudioOutputProfile.WIRED -> "Headphones · Cast"
+            else -> "Cast to Wi-Fi speaker"
+        }
+        Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp)) {
+            GlassIconButton(
+                Icons.Filled.KeyboardArrowDown,
+                "Close",
+                modifier = Modifier.align(Alignment.CenterStart),
+                size = 40.dp,
+                onClick = close,
+            )
+            // "Playing from" the album: tap it to open the album. Symmetric horizontal padding keeps it dead-center.
+            Column(
+                Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 104.dp)
+                    .then(if (openAlbum != null) Modifier.clip(CircleShape).clickable(onClick = openAlbum) else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text("PLAYING FROM", style = MaterialTheme.typography.labelSmall, color = glass.inkDim)
                 Text(song.mediaMetadata.albumTitle?.toString() ?: "Your queue", style = MaterialTheme.typography.labelLarge,
                     color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -494,7 +558,19 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                     SleepChip(sleepTimerLabel(until, sleepSongs, sleepFade < 1f)) { sleepPicker = true }
                 }
             }
-            GlassIconButton(Icons.Filled.MoreHoriz, "Playback options", size = 40.dp) { options = true }
+            Row(
+                modifier = Modifier.align(Alignment.CenterEnd),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassIconButton(
+                    icon = outputIcon,
+                    description = outputDesc,
+                    size = 40.dp,
+                    tint = if (audioOutput != org.ytm.app.core.AudioOutputProfile.SPEAKER) glass.glow else null,
+                ) { casting = true }
+                GlassIconButton(Icons.Filled.MoreHoriz, "Playback options", size = 40.dp) { options = true }
+            }
         }
         if (options) {
             val karaoke by org.ytm.app.playback.Karaoke.level.collectAsStateWithLifecycle()
@@ -563,13 +639,42 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                         }
                     }
                     HorizontalDivider(color = glass.hairline, modifier = Modifier.padding(bottom = 4.dp))
-                    ActionSheetRow(Icons.Filled.Speed, "Speed and pitch", { options = false; controls = AudioControls.SPEED })
+                    org.ytm.app.core.LocalAboutSong.current?.let { openAbout ->
+                        ActionSheetRow(
+                            Icons.Filled.Info,
+                            "About this song & artist",
+                            {
+                                options = false
+                                close()
+                                openAbout(song.toTrack())
+                            },
+                            subtitle = "Artist socials, Instagram posts & credits",
+                        )
+                    }
+                    ActionSheetRow(Icons.Filled.Speed, "Sound effects & speed", { options = false; controls = AudioControls.SPEED })
+                    ActionSheetRow(
+                        Icons.Filled.Repeat,
+                        if (abState.videoId == id && abState.active) "A–B loop (active) & bookmarks" else "A–B loop & bookmarks",
+                        { options = false; abBookmarks = true },
+                    )
                     ActionSheetRow(
                         Icons.Filled.Mic,
                         if (karaoke > 0f) "Karaoke · ${(karaoke * 100).toInt()}%" else "Karaoke",
                         { options = false; controls = AudioControls.KARAOKE },
                     )
                     ActionSheetRow(Icons.Filled.Radio, "Start radio", { options = false; model.radio(song.toTrack()) })
+                    ActionSheetRow(Icons.Filled.Cast, "Cast to Wi-Fi speaker", { options = false; casting = true })
+                    ActionSheetRow(Icons.Filled.DirectionsCar, "Driving mode", { options = false; onOpenCarMode() })
+                    ActionSheetRow(Icons.Filled.Nightlight, "StandBy / Desk clock", { options = false; onOpenStandByMode() })
+                    val bestPartMs = heatmapEntry?.takeIf { it.first == id }?.second?.bestPartMs?.toLong()?.takeIf { it > 0L }
+                    if (bestPartMs != null) {
+                        ActionSheetRow(Icons.Filled.Whatshot, "Jump to best part (${time(bestPartMs)})", {
+                            options = false
+                            tick()
+                            position = bestPartMs
+                            model.seek(bestPartMs)
+                        })
+                    }
                     ActionSheetRow(Icons.Filled.Snooze, "Snooze…", { options = false; snoozing = true })
                     ActionSheetRow(Icons.Filled.Lyrics, "Full-screen lyrics", { options = false; fullLyrics = true })
                     if (cardLyrics != null) {
@@ -600,6 +705,23 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                 }
             }
         }
+        if (casting) {
+            val musicRepo = (context.applicationContext as org.ytm.app.core.YtmApplication).music
+            LanCastSheet(music = musicRepo, model = model, currentSong = song, onDismiss = { casting = false })
+        }
+        if (abBookmarks) {
+            AbLoopBookmarksSheet(
+                videoId = id,
+                currentPositionMs = position,
+                extras = model.trackExtras,
+                onSeek = { targetMs ->
+                    position = targetMs
+                    model.seek(targetMs)
+                },
+                onMessage = { msg -> scope.launch { model.messages.emit(msg) } },
+                onDismiss = { abBookmarks = false },
+            )
+        }
         val openTarget = LocalOpenTarget.current
         val extras = song.mediaMetadata.extras
         val artistId = extras?.getStringArray("artistIds")?.firstOrNull { !it.isNullOrBlank() }
@@ -629,7 +751,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                 // Measure the title/artist row first, then fit the cover and optional lyric preview
                 // in the remaining space so the artist subtitle is never clipped when lyrics appear.
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().padding(bottom = 8.dp),
+                    Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -677,7 +799,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                             },
                     )
                     // The line being sung, between the cover and the title; tap for all the lyrics.
-                    LyricPreview(id, response, lyricPosition, Modifier.padding(top = 14.dp)) { mode = PlayerMode.LYRICS }
+                    LyricPreview(id, response, lyricPosition, offsetMs = lyricAddOns.offsetMs, modifier = Modifier.padding(top = 14.dp)) { mode = PlayerMode.LYRICS }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -750,6 +872,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(12.dp))
         val duration = state.duration
+        val activeHeatmap = heatmapEntry?.takeIf { it.first == id }?.second
         ThinSlider(
             fraction = if (duration > 0) (drag ?: position.toFloat()) / duration else 0f,
             enabled = duration > 0,
@@ -762,8 +885,32 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
             },
             // The song's own colour, lifted toward white to stand out on its cover-coloured backdrop.
             color = androidx.compose.ui.graphics.lerp(glass.glow, Color.White, 0.35f),
+            heatmap = activeHeatmap?.points?.takeIf { it.size >= 5 && duration > 0L },
         )
-        Row(Modifier.fillMaxWidth()) {
+        var showAudioInfo by remember { mutableStateOf(false) }
+        if (showAudioInfo) {
+            AudioInfoSheet(model = model, onDismiss = { showAudioInfo = false })
+        }
+        // Floating scrub timestamp bubble above the slider while dragging
+        Box(Modifier.fillMaxWidth()) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = drag != null && duration > 0L,
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                Box(
+                    Modifier.clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        time((drag ?: position.toFloat()).toLong()),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val times = MaterialTheme.typography.labelMedium
             Text(time(drag?.toLong() ?: position), style = times, color = glass.inkDim)
             Spacer(Modifier.weight(1f))
@@ -771,6 +918,20 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
             val back = prefs?.skipBackSeconds ?: 10
             val forward = prefs?.skipForwardSeconds ?: 10
             SkipButton("−${back}s", "Back $back seconds") { tick(); model.skip(-back) }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable { showAudioInfo = true }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                val badge = buildString {
+                    append(if (prefs?.quality == uniffi.ytm_ffi.StreamQuality.HIGH) "HQ" else "STD")
+                    if (prefs?.normalize == true) append(" · ${prefs?.loudnessTargetLufs ?: -14} LUFS")
+                    if (prefs?.monoAudio == true) append(" · MONO")
+                }
+                Text(badge, style = MaterialTheme.typography.labelSmall, color = glass.inkDim)
+            }
             Spacer(Modifier.width(8.dp))
             SkipButton("+${forward}s", "Forward $forward seconds") { tick(); model.skip(forward) }
             Spacer(Modifier.weight(1f))
@@ -809,6 +970,27 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
         Spacer(Modifier.height(18.dp))
         // In a Jam, reactions for everyone to see.
         if (jam.canReact) ReactionBar(Modifier.padding(bottom = 10.dp))
+        // Live compact countdown badge on the Timer toolbar pill when a sleep timer is active.
+        var timerTick by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+        LaunchedEffect(sleepUntil) {
+            if (sleepUntil == null || sleepUntil == org.ytm.app.playback.SleepTimer.END_OF_SONG) return@LaunchedEffect
+            while (true) {
+                timerTick = android.os.SystemClock.elapsedRealtime()
+                delay(15_000L)
+            }
+        }
+        val timerPillLabel = remember(sleepUntil, sleepSongs, sleepFade, timerTick) {
+            val until = sleepUntil ?: return@remember "Timer"
+            when {
+                sleepFade < 1f -> "Fading"
+                until == org.ytm.app.playback.SleepTimer.END_OF_SONG -> if (sleepSongs > 1) "${sleepSongs}sng" else "End"
+                else -> {
+                    val leftMs = (until - timerTick).coerceAtLeast(0L)
+                    val mins = ((leftMs + 59_999L) / 60_000L).toInt()
+                    if (mins <= 1) "<1m" else "${mins}m"
+                }
+            }
+        }
         // The secondary panels, on one glass pill.
         Row(
             Modifier.fillMaxWidth().height(52.dp).glassFill(CircleShape, strong = true).padding(horizontal = 6.dp),
@@ -820,7 +1002,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
             ToolbarItem(Icons.AutoMirrored.Filled.QueueMusic, "Queue", mode == PlayerMode.QUEUE) {
                 mode = if (mode == PlayerMode.QUEUE) PlayerMode.COVER else PlayerMode.QUEUE
             }
-            ToolbarItem(Icons.Filled.Bedtime, "Timer", sleepUntil != null) { sleepPicker = true }
+            ToolbarItem(Icons.Filled.Bedtime, timerPillLabel, sleepUntil != null) { sleepPicker = true }
             ToolbarItem(Icons.Filled.Groups, "Jam") { model.showJam() }
         }
         }
@@ -830,6 +1012,8 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
     controls?.let { PlaybackControls(model, it) { controls = null } }
     if (sleepPicker) SleepTimerSheet(
         sleepUntil, sleepMinutes, sleepSongs, sleepFade < 1f, preferences?.lastSleepMinutes,
+        shakeToExtend = preferences?.shakeToExtendSleep ?: true,
+        onShakeToExtend = { enabled -> scope.launch { model.settings.shakeToExtendSleep(enabled) } },
         close = { sleepPicker = false }, setMinutes = model::sleepIn,
         setSongs = model::sleepAfterSongs, extend = { model.sleepLonger(10) },
     )
@@ -964,5 +1148,74 @@ private fun NerdStats(videoId: String, close: () -> Unit) {
                 Text(value, style = MaterialTheme.typography.labelSmall, color = glass.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+@Composable
+private fun AudioInfoSheet(model: PlayerModel, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val glass = LocalGlass.current
+    val repo = (LocalContext.current.applicationContext as org.ytm.app.core.YtmApplication).music
+    val prefs by model.settings.values.collectAsStateWithLifecycle()
+    val state by model.state.collectAsStateWithLifecycle()
+    val activeOutput by model.activeAudioOutput.collectAsStateWithLifecycle()
+    val details by repo.streamDetails.collectAsStateWithLifecycle()
+    val current = state.current
+    val id = current?.mediaId?.substringBefore('/').orEmpty()
+    val stream = details[id]
+    val sourceLabel = when {
+        id.startsWith("local:") -> "Local file on device"
+        stream != null -> "${if (stream.hls) "HLS" else "Progressive"} · ${stream.mime ?: "audio"}" +
+            (stream.itag?.let { " · itag $it" } ?: "")
+        id.startsWith("sp:t:") -> "Spotify matched stream"
+        else -> "Stream / cache"
+    }
+    org.ytm.app.core.TaraneSheet(
+        title = "Audio Info",
+        subtitle = current?.mediaMetadata?.title?.toString() ?: "Current track",
+        icon = Icons.Filled.Equalizer,
+        onDismiss = onDismiss,
+    ) {
+        org.ytm.app.core.StyledCard(Modifier.fillMaxWidth()) {
+            Text("Source: $sourceLabel", style = MaterialTheme.typography.bodyMedium, color = glass.ink)
+            Text("Output route: ${activeOutput.label}", style = MaterialTheme.typography.bodyMedium, color = glass.inkDim)
+            stream?.loudnessDb?.let {
+                Text("Track loudness: %+.1f dB".format(it), style = MaterialTheme.typography.bodyMedium, color = glass.inkDim)
+            }
+            Text(
+                "Stream tier: ${if (prefs?.quality == uniffi.ytm_ffi.StreamQuality.HIGH) "High quality (best available)" else "Standard (balanced)"}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = glass.inkDim,
+            )
+            Text(
+                "Loudness normalization: ${if (prefs?.normalize == true) "On · Target ${prefs?.loudnessTargetLufs ?: -14} LUFS" else "Off"}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = glass.inkDim,
+            )
+            Text(
+                "DSP: Width ${"%.0f%%".format((prefs?.stereoWidth ?: 1f) * 100f)} · Crossfeed ${"%.0f%%".format((prefs?.crossfeed ?: 0f) * 100f)}" +
+                    (if (prefs?.nightMode == true) " · Night Mode" else "") +
+                    (if (prefs?.spatial8d == true) " · 8D" else ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = glass.inkDim,
+            )
+        }
+        org.ytm.app.core.StyledCard(Modifier.fillMaxWidth()) {
+            org.ytm.app.core.GlassSwitchRow(
+                title = "Mono audio",
+                subtitle = "Mix left & right channels (ideal for single-earbud listening)",
+                checked = prefs?.monoAudio == true,
+            ) { on ->
+                scope.launch { model.settings.monoAudio(on) }
+            }
+            org.ytm.app.core.GlassSwitchRow(
+                title = "Night mode",
+                subtitle = "Soft dynamic compressor for late-night listening",
+                checked = prefs?.nightMode == true,
+            ) { on ->
+                scope.launch { model.settings.nightMode(on) }
+            }
+        }
+        org.ytm.app.core.GlowButton("Done", modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
     }
 }

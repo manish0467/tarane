@@ -3,9 +3,8 @@ Copyright (C) 2026 manish0467
 https://github.com/manish0467/tarane
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+it under the terms of version 3 of the GNU General Public License as
+published by the Free Software Foundation (SPDX: GPL-3.0-only).
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -17,11 +16,14 @@ Attribution & Redistribution Requirements (GPL-3.0 §4–§5):
 - Clearly mark modified versions as changed and date any changes.
 - Provide the complete corresponding source code under GPL-3.0 for any
   distributed binary.
-- Follow TRADEMARK.md: forks and modified builds must not use the Tarane
-  or Tansen names, icon, or app.tarane application ID.
+
+For the separate brand policy and permitted use of names, see TRADEMARK.md.
 
 Third-Party & Upstream Notices:
 - Built on ytm-rs (GPL-3.0) by grapedjuice and contributors: https://github.com/grapedjuice/ytm-rs
-- Vosk offline speech recognition models (Apache-2.0): https://alphacephei.com/vosk/models
+- Player design credits include BitChord; see the in-app Licences panel.
+- SongRec 0.8.2 (GPL v3), copyright marin-m and contributors: https://github.com/marin-m/SongRec
+- Inter (SIL OFL 1.1): see android/app/src/main/assets/licenses/Inter-OFL.txt
+- yt-dlp EJS 0.8.0 (Unlicense), Meriyah (ISC) and Astring (MIT): see assets/ejs headers.
 - Media3 / ExoPlayer (Apache-2.0): https://github.com/androidx/media
-- Rust crates and Android dependencies: see Cargo.lock and android/gradle/libs.versions.toml
+- Dependency inventory, native code and data sources: see THIRD_PARTY.md.

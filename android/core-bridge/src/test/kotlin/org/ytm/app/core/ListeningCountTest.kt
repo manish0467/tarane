@@ -10,22 +10,27 @@ class ListeningCountTest {
     private val t0 = 1_000_000L
     private val every = ListeningCount.INTERVAL_MS
 
+    @Test
+    fun idleAppDoesNotCount() {
+        assertEquals(Say.NOTHING, ListeningCount.next(false, null, t0))
+    }
+
     @Test fun firstPlayIsSaidAtOnce() =
-        assertEquals(Say.PLAYING, ListeningCount.next(playing = true, enabled = true, counted = false, lastSaidAt = null, now = t0))
+        assertEquals(Say.PLAYING, ListeningCount.next(true, null, t0))
 
     @Test fun playingIsRepeatedOnlyAfterTheInterval() {
-        assertEquals(Say.NOTHING, ListeningCount.next(true, true, counted = true, lastSaidAt = t0, now = t0 + every - 1))
-        assertEquals(Say.PLAYING, ListeningCount.next(true, true, counted = true, lastSaidAt = t0, now = t0 + every))
+        assertEquals(Say.NOTHING, ListeningCount.next(true, t0, t0 + every - 1))
+        assertEquals(Say.PLAYING, ListeningCount.next(true, t0, t0 + every))
     }
 
-    @Test fun pausingOrSwitchingOffSaysStoppedOnce() {
-        assertEquals(Say.STOPPED, ListeningCount.next(playing = false, enabled = true, counted = true, lastSaidAt = t0, now = t0 + 5))
-        assertEquals(Say.STOPPED, ListeningCount.next(playing = true, enabled = false, counted = true, lastSaidAt = t0, now = t0 + 5))
-        assertEquals(Say.NOTHING, ListeningCount.next(playing = false, enabled = true, counted = false, lastSaidAt = t0, now = t0 + 5))
+    @Test fun pauseEndsSessionOnceAndResumeStartsImmediately() {
+        assertEquals(Say.STOPPED, ListeningCount.next(false, t0, t0 + 5))
+        assertEquals(Say.NOTHING, ListeningCount.next(false, null, t0 + 6))
+        assertEquals(Say.PLAYING, ListeningCount.next(true, null, t0 + 7))
     }
 
-    @Test fun switchedOffNeverSaysPlaying() =
-        assertEquals(Say.NOTHING, ListeningCount.next(playing = true, enabled = false, counted = false, lastSaidAt = null, now = t0))
+    @Test fun payloadContainsOnlySessionIdAndStopFlag() =
+        assertEquals("""{"id":"session","stop":false}""", ListeningCount.body("session", false))
 
     @Test fun idsAreFreshAndFitTheServer() {
         val a = ListeningCount.newId()

@@ -59,6 +59,7 @@ internal class Preloader(
             // The song that just started gets the connection to itself first.
             delay(START_AFTER_MS)
             for (id in next) {
+                if (org.ytm.app.core.isLocalTrackId(id)) continue
                 try { preload(id) }
                 catch (e: CancellationException) { throw e }
                 // Not saved this time: it streams as usual when it plays.
@@ -81,7 +82,7 @@ internal class Preloader(
         return ids
     }
 
-    private suspend fun preload(id: String) {
+    private suspend fun preload(id: String, maxPieces: Int = Int.MAX_VALUE) {
         val songs = music.songCache
         if (id in songs.wholeSongs() || music.downloads.local(id) != null) return
         val info = streams.get(id)
@@ -99,7 +100,8 @@ internal class Preloader(
         val data = CacheDataSource.Factory().setCache(songs.cache).setUpstreamDataSourceFactory(upstream)
             .setCacheKeyFactory { key }.createDataSource()
         var position = 0L
-        while (position < length) {
+        var pieces = 0
+        while (position < length && pieces < maxPieces) {
             currentCoroutineContext().ensureActive()
             val size = minOf(PIECE, length - position)
             val spec = DataSpec.Builder().setUri(uri).setPosition(position).setLength(size).setKey(key).build()
@@ -108,11 +110,14 @@ internal class Preloader(
             val stop = currentCoroutineContext().job.invokeOnCompletion { writer.cancel() }
             try { writer.cache() } finally { stop.dispose() }
             position += size
+            pieces++
         }
     }
 
     private companion object {
         const val PIECE = 512L * 1024
+        const val METERED_HEAD_PIECES = 2 // 1 MB head buffer on mobile data for instant start
         const val START_AFTER_MS = 4_000L
+        const val RESOLVE_ONLY_DELAY_MS = 2_000L
     }
 }

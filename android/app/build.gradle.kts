@@ -7,11 +7,15 @@ plugins {
 val workspaceManifest = rootProject.layout.projectDirectory.file("../Cargo.toml")
 val workspacePackage = providers.fileContents(workspaceManifest).asText.get()
     .substringAfter("[workspace.package]", "").substringBefore("\n[")
-val releaseVersion = checkNotNull(Regex("""(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$""")
-    .find(workspacePackage)) { "Expected a major.minor.patch workspace version in Cargo.toml" }.groupValues[1]
-val (major, minor, patch) = releaseVersion.split('.').map(String::toLong)
-require(major in 0..2100 && minor in 0..999 && patch in 0..999)
-val releaseCode = major * 1_000_000 + minor * 1_000 + patch
+val versionMatch = checkNotNull(Regex("""(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)(?:-beta\.([1-9][0-9]?))?"\s*$""")
+    .find(workspacePackage)) { "Expected X.Y.Z or X.Y.0-beta.N in Cargo.toml" }
+val baseVersion = versionMatch.groupValues[1]
+val beta = versionMatch.groupValues[2].toLongOrNull()
+val releaseVersion = if (beta == null) baseVersion else "$baseVersion-beta.$beta"
+val (major, minor, patch) = baseVersion.split('.').map(String::toLong)
+// The last 99 codes before each minor release are reserved for opt-in beta APKs.
+require(major in 0..2100 && minor in 0..999 && patch in 0..900 && (beta == null || patch == 0L))
+val releaseCode = major * 1_000_000 + minor * 1_000 + patch + (beta?.minus(100L) ?: 0L)
 require(releaseCode in 1..2_100_000_000)
 val writtenCode = Regex("""(?m)^version-code\s*=\s*([0-9]+)\s*$""").find(
     providers.fileContents(workspaceManifest).asText.get().substringAfter("[workspace.metadata.android]", ""))
@@ -24,6 +28,7 @@ require(writtenCode == releaseCode) {
 // `-Pfdroid` the build leaves out the self-updater, and the release is one unsigned APK for
 // every phone (app-release-unsigned.apk) for F-Droid to sign.
 val fdroid = providers.gradleProperty("fdroid").isPresent
+require(!fdroid || beta == null) { "F-Droid builds stable releases only" }
 val selfUpdate = !fdroid
 
 val localSigning = Properties().apply {
@@ -109,6 +114,46 @@ tasks.withType<org.gradle.api.tasks.bundling.AbstractArchiveTask>().configureEac
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
 }
+
+// Resolve the actual release graph, including transitive Android libraries.
+val releaseComponents = providers.provider {
+    configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult.allComponents
+        .map { it.id }.filterIsInstance<org.gradle.api.artifacts.component.ModuleComponentIdentifier>()
+}
+val releaseModules = releaseComponents.map { ids ->
+    val poms = project.dependencies.createArtifactResolutionQuery().forComponents(ids)
+        .withArtifacts(org.gradle.maven.MavenModule::class.java, org.gradle.maven.MavenPomArtifact::class.java)
+        .execute().resolvedComponents.associate { component ->
+            val artifact = component.getArtifacts(org.gradle.maven.MavenPomArtifact::class.java)
+                .filterIsInstance<org.gradle.api.artifacts.result.ResolvedArtifactResult>().firstOrNull()
+            component.id to artifact?.file
+        }
+    // Keep full coordinates: unrelated groups can both ship annotation-1.10.0.pom.
+    ids.map { "${it.group}:${it.module}:${it.version}\t${poms[it]?.absolutePath.orEmpty()}" }.sorted()
+}
+val inventory = layout.buildDirectory.file("reports/release-modules.txt")
+val listReleaseModules = tasks.register("listReleaseModules") {
+    inputs.property("modules", releaseModules)
+    outputs.file(inventory)
+    doLast {
+        inventory.get().asFile.writeText(releaseModules.get().joinToString("\n"))
+    }
+}
+val projectRoot = rootProject.projectDir.parentFile
+val legalAssets = layout.buildDirectory.dir("generated/legal")
+val notices = tasks.register<Exec>("generateReleaseNotices") {
+    dependsOn(listReleaseModules)
+    inputs.files(inventory, projectRoot.resolve("scripts/notices.py"), projectRoot.resolve("Cargo.lock"),
+        projectRoot.resolve("NOTICE"), projectRoot.resolve("LICENSE"), projectRoot.resolve("THIRD_PARTY.md"),
+        fileTree(projectRoot.resolve("assets/ejs")), fileTree(projectRoot.resolve("licenses")),
+        fileTree(projectRoot.resolve("vendor")) { include("**/LICENSE*", "**/Cargo.toml") })
+    outputs.dir(legalAssets)
+    workingDir(projectRoot)
+    commandLine("python3", "scripts/notices.py", inventory.get().asFile,
+        legalAssets.get().asFile.resolve("licenses"))
+}
+android.sourceSets["release"].assets.directories.add(legalAssets.get().asFile.path)
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(notices) }
 
 androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->

@@ -1,0 +1,23 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic cookie input for crash log redaction test"
+condition = "AND"
+paths = ['''/BackupAndCrashLogTest\.kt$''']
+regexTarget = "line"
+regexes = ['''^\s*Cookie: sp_dc=AQA_secret_cookie_value; SAPISID=123456/abcdef; sessionid=private_value\s*$''']
+
+[[allowlists]]
+description = "Character set used to generate a fresh random remote token"
+condition = "AND"
+paths = ['''/WifiWebRemote\.kt$''']
+regexTarget = "line"
+regexes = ['''^\s*private const val TOKEN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"$''']
+
+[[allowlists]]
+description = "Public album ID in a catalogue integration test"
+condition = "AND"
+paths = ['''/ytm-core/src/ytm\.rs$''']
+regexTarget = "line"
+regexes = ['''^\s*let a = album\(&api, "MPRE[a-zA-Z0-9_-]+"\)\.await\.unwrap\(\);$''']

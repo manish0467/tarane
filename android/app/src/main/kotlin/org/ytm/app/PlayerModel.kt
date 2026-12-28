@@ -70,11 +70,15 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     private val extrasState = MutableStateFlow<Pair<String, LoadState<LyricsExtras?>>?>(null)
     /** The playing song's lyrics translated and in English letters, while either is switched on. */
     val lyricsExtras = extrasState.asStateFlow()
+    private val heatmapState = MutableStateFlow<Pair<String, uniffi.ytm_ffi.SongHeatmap?>?>(null)
+    val heatmap = heatmapState.asStateFlow()
 
     val settings = music.settings
+    val trackExtras = music.trackExtras
     /** The phone's play log, for what's played in the Jam so far. */
     val plays = music.plays
     val equalizerBands = music.equalizerBands.asStateFlow()
+    val activeAudioOutput = music.activeAudioOutput.asStateFlow()
     fun scrub(mediaId: String, active: Boolean) {
         if (active) music.scrubbingMediaId = mediaId
         else if (music.scrubbingMediaId == mediaId) music.scrubbingMediaId = null
@@ -87,7 +91,7 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
         override fun onPlayerError(error: PlaybackException) {
             val failedItem = player?.currentMediaItem?.mediaId
             viewModelScope.launch {
-                kotlinx.coroutines.delay(650)
+                kotlinx.coroutines.delay(2_200)
                 val current = player ?: return@launch
                 if (current.currentMediaItem?.mediaId == failedItem && current.playerError === error) {
                     messages.tryEmit("Playback interrupted. Tap Play to retry.")
@@ -119,6 +123,20 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
                     music.client().lyricsExtras(id, words.source, words.textLines(), words.language, translationLanguage())
                 }
             }
+        }
+        viewModelScope.launch {
+            state.map { it.current?.mediaId?.substringBefore('/') }
+                .distinctUntilChanged()
+                .collectLatest { id ->
+                    if (id == null || isLocalTrackId(id) || !online.value) {
+                        heatmapState.value = null
+                        return@collectLatest
+                    }
+                    if (heatmapState.value?.first == id) return@collectLatest
+                    heatmapState.value = id to null
+                    val fetched = runCatching { music.client().songHeatmap(id) }.getOrNull()
+                    heatmapState.value = id to fetched
+                }
         }
         viewModelScope.launch {
             JamControls.status.map { it.message }.distinctUntilChanged().filterNotNull().collect { messages.emit(it) }
@@ -226,7 +244,7 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
                 messages.emit("None of these songs are on this phone. They play once you're back online.")
                 return@command
             }
-            val indices = if (offline == null) songs.indices.toList() else songs.indices.filter { songs[it].id in offline }
+            val indices = if (offline == null) songs.indices.toList() else songs.indices.filter { playableOffline(songs[it].id, offline) }
             if (ordered && p.shuffleModeEnabled) p.shuffleModeEnabled = false
             queueGeneration++
             p.setMediaItems(list.mapIndexed { i, song ->
@@ -843,9 +861,9 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
  */
 internal fun <T : Any> offlineQueue(songs: List<T>, index: Int, playable: Set<String>?, id: (T) -> String): Pair<List<T>, Int>? {
     if (playable == null) return songs to index
-    val kept = songs.filter { id(it) in playable }
-    val from = songs.drop(index).firstOrNull { id(it) in playable } ?: kept.firstOrNull() ?: return null
-    return kept to kept.indexOf(from)
+    val kept = songs.indices.filter { playableOffline(id(songs[it]), playable) }
+    if (kept.isEmpty()) return null
+    return kept.map(songs::get) to kept.indexOfFirst { it >= index }.coerceAtLeast(0)
 }
 
 internal fun offlineQueue(songs: List<Track>, index: Int, playable: Set<String>?) = offlineQueue(songs, index, playable) { it.id }

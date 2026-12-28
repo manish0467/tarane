@@ -26,7 +26,7 @@ internal fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit)
         value = query,
         onValueChange = onQueryChange,
         modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 8.dp),
-        label = { Text("Search settings") },
+        placeholder = { Text("Search settings") },
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         trailingIcon = {
             if (query.isNotEmpty()) IconButton(onClick = { onQueryChange("") }) {
@@ -61,24 +61,25 @@ internal class SettingsRows {
 }
 
 internal class SettingsSection(
+    val page: SettingsPage,
     val title: String,
     val rows: List<SettingsRows.Row>,
     val grouped: Boolean = true,
 ) {
-    constructor(title: String, keywords: String, content: @Composable () -> Unit) :
-        this(title, listOf(SettingsRows.Row(title, keywords, content)), grouped = false)
+    constructor(page: SettingsPage, title: String, keywords: String, content: @Composable () -> Unit) :
+        this(page, title, listOf(SettingsRows.Row(title, keywords, content)), grouped = false)
 
     fun matching(query: List<String>): SettingsSection? {
         val matches = rows.filter { row ->
-            val text = normalizeSettingSearch("$title ${row.title} ${row.detail.orEmpty()}")
+            val text = normalizeSettingSearch("${page.label} $title ${row.title} ${row.detail.orEmpty()}")
             query.all { text.contains(it, ignoreCase = true) }
         }
-        return if (matches.isEmpty()) null else SettingsSection(title, matches, grouped)
+        return if (matches.isEmpty()) null else SettingsSection(page, title, matches, grouped)
     }
 }
 
-internal fun MutableList<SettingsSection>.section(title: String, content: SettingsRows.() -> Unit) {
-    add(SettingsSection(title, SettingsRows().apply(content).rows))
+internal fun MutableList<SettingsSection>.section(page: SettingsPage, title: String, content: SettingsRows.() -> Unit) {
+    add(SettingsSection(page, title, SettingsRows().apply(content).rows))
 }
 
 private val settingPunctuation = Regex("[\\p{Pd}’']")

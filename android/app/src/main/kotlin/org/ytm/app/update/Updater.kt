@@ -231,11 +231,12 @@ internal object Updater {
     }
 
     private fun download(context: Context, update: Update): File {
-        val expected = update.sums?.let { sums ->
+        val expected = update.sums.let { sums ->
             val connection = open(sums.url)
             try {
                 if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IOException("Couldn't download the checksums.")
                 checksumFor(connection.inputStream.bufferedReader().use { it.readText() }, update.apk.name)
+                    ?: throw IOException("Missing or ambiguous checksum for this APK.")
             } finally {
                 connection.disconnect()
             }
@@ -269,13 +270,13 @@ internal object Updater {
             connection.disconnect()
         }
         val actual = digest.digest().joinToString("") { "%02x".format(it) }
-        if (expected != null && expected != actual) {
+        if (expected != actual) {
             file.delete()
             throw IOException("The download was damaged. Try again.")
         }
-        if (!sameSigner(context, file)) {
+        if (!sameSignerAndVersion(context, file, update)) {
             file.delete()
-            throw IOException("The download isn't signed with Tarane's key, so it wasn't installed.")
+            throw IOException("The APK's identity, version or signing key didn't match. It wasn't installed.")
         }
         return file
     }
@@ -297,10 +298,11 @@ internal object Updater {
     }
 
     /** Whether [apk] is this app, signed with the same certificates as the copy installed. */
-    private fun sameSigner(context: Context, apk: File): Boolean {
+    private fun sameSignerAndVersion(context: Context, apk: File, update: Update): Boolean {
         val manager = context.packageManager
         val archive = archiveInfo(manager, apk) ?: return false
-        if (archive.packageName != context.packageName) return false
+        if (archive.packageName != context.packageName || archive.versionName != update.version ||
+            PackageInfoCompat.getLongVersionCode(archive) != update.code) return false
         val theirs = certificates(archive)
         return theirs.isNotEmpty() && theirs == certificates(installedInfo(context))
     }

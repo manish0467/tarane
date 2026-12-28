@@ -74,6 +74,10 @@ internal class Streams(private val music: MusicRepository) {
         if (entries.get(id)?.info === info) entries.remove(id)
     }
 
+    fun evict(id: String) {
+        synchronized(entries) { entries.remove(id) }
+    }
+
     fun useAlternate(id: String, rejectedHls: Boolean) {
         alternatives.put(id, rejectedHls)
         entries.remove(id)
@@ -99,6 +103,11 @@ internal class SongSources(
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource = LazySong(mediaItem) {
         val id = mediaItem.videoId
+        org.ytm.app.core.localTrackContentUri(id)?.let { localUri ->
+            streams.useLocal(id, null)
+            return@LazySong ProgressiveMediaSource.Factory(localFiles)
+                .createMediaSource(mediaItem.buildUpon().setUri(localUri).build())
+        }
         val saved = downloads.local(id)
         val uri = saved?.uri
         if (uri != null) {
@@ -122,7 +131,7 @@ internal class SongSources(
                 override fun open(spec: DataSpec): Long = try {
                     upstream.open(spec)
                 } catch (error: HttpDataSource.InvalidResponseCodeException) {
-                    if (error.responseCode !in listOf(403, 410)) throw error
+                    if (error.responseCode !in listOf(403, 404, 410, 416, 500, 502, 503)) throw error
                     streams.rejected(id, used)
                     throw RefreshStream(used.source is StreamSource.Hls)
                 }

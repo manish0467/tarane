@@ -1,6 +1,8 @@
 package org.ytm.app
 
 import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.filled.Downloading
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -102,6 +105,7 @@ import org.ytm.app.core.pressable
 internal fun DownloadsScreen(
     music: MusicRepository, rows: List<DownloadRow>, model: PlayerModel,
     openSmart: () -> Unit, openOnPhone: () -> Unit, openOffline: () -> Unit,
+    headerAction: (@Composable () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -139,15 +143,41 @@ internal fun DownloadsScreen(
     val downloadedIds = remember(done) { done.mapTo(HashSet()) { it.videoId } }
     val mixKept = mixIds?.count { it in downloadedIds || it in cached } ?: 0
     val played = cached - downloadedIds
+    var hasLocalPerm by remember { mutableStateOf(org.ytm.app.core.hasLocalAudioPermission(context)) }
+    var localTracks by remember { mutableStateOf<List<uniffi.ytm_ffi.Track>>(emptyList()) }
+    var localExpanded by rememberSaveable { mutableStateOf(false) }
+    var scanningLocal by remember { mutableStateOf(false) }
+    val localPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasLocalPerm = granted
+        if (granted) {
+            scope.launch {
+                scanningLocal = true
+                localTracks = org.ytm.app.core.scanLocalAudioTracks(context)
+                scanningLocal = false
+                localExpanded = true
+            }
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(hasLocalPerm) {
+        if (hasLocalPerm) {
+            scanningLocal = true
+            localTracks = org.ytm.app.core.scanLocalAudioTracks(context)
+            scanningLocal = false
+        }
+    }
 
     LazyColumn(state = list, contentPadding = chromePadding()) {
         item {
             val limit = (settings?.storageLimitMb ?: 2048) * 1048576L
-            ScreenHeading("Downloads", if (done.isEmpty()) "Nothing saved yet"
-                else "${done.size} song${if (done.size == 1) "" else "s"} · ${Formatter.formatShortFileSize(context, bytes)} of ${Formatter.formatShortFileSize(context, limit)}")
+            ScreenHeading(
+                "Downloads",
+                if (done.isEmpty()) "Nothing saved yet"
+                else "${done.size} song${if (done.size == 1) "" else "s"} · ${Formatter.formatShortFileSize(context, bytes)} of ${Formatter.formatShortFileSize(context, limit)}",
+                action = headerAction,
+            )
             if (done.isNotEmpty()) LinearProgressIndicator(
                 progress = { (bytes.toFloat() / limit).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter).height(3.dp).clip(CircleShape),
+                modifier = Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter, bottom = 12.dp).height(3.dp).clip(CircleShape),
                 color = if (bytes > limit * 0.9) Color(0xFFFFB347) else glass.glow,
                 trackColor = glass.fill,
                 drawStopIndicator = {},
@@ -156,8 +186,84 @@ internal fun DownloadsScreen(
         // Every download, as one playlist you open, play and shuffle.
         if (done.isNotEmpty()) item { OfflinePlaylistCard(offline, model, openOffline) }
         item {
-            OfflineCard(settings?.smartOffline == true, mixKept, mixIds?.isEmpty() == true, done.size + played.size, openSmart, openOnPhone) {
+            SmartOfflineCard(
+                enabled = settings?.smartOffline == true,
+                kept = mixKept,
+                noHistory = mixIds?.isEmpty() == true,
+                openSmart = openSmart,
+            ) {
                 change { music.settings.smartOffline(it) }
+            }
+        }
+        val onPhoneCount = done.size + played.size
+        if (onPhoneCount > 0) {
+            item {
+                CachedOfflineMixCard(
+                    played = onPhoneCount,
+                    cachedOnly = done.isEmpty(),
+                    openOnPhone = openOnPhone,
+                )
+            }
+        }
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp).clip(Shapes.card)
+                    .glassFill(Shapes.card).pressable {
+                        if (!hasLocalPerm) localPermissionLauncher.launch(org.ytm.app.core.localAudioPermission())
+                        else localExpanded = !localExpanded
+                    }
+                    .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.FolderOpen, null, Modifier.size(22.dp), tint = glass.glow)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Local audio files", style = MaterialTheme.typography.titleSmall, color = glass.ink)
+                    Text(
+                        when {
+                            !hasLocalPerm -> "Allow audio access to play MP3/FLAC/M4A files on this phone"
+                            scanningLocal -> "Scanning audio files…"
+                            localTracks.isEmpty() -> "No local music files found"
+                            else -> "${localTracks.size} file${if (localTracks.size == 1) "" else "s"} on this phone"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = glass.inkDim,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (hasLocalPerm && localTracks.isNotEmpty()) {
+                    IconButton(onClick = { model.playPlaylist(localTracks, 0, org.ytm.app.core.LOCAL_MUSIC_PLAYLIST_KEY, null) }) {
+                        Icon(Icons.Filled.PlayArrow, "Play local music", tint = glass.ink)
+                    }
+                    IconButton(onClick = { model.playPlaylist(localTracks.shuffled(), 0, org.ytm.app.core.LOCAL_MUSIC_PLAYLIST_KEY, null) }) {
+                        Icon(Icons.Filled.Shuffle, "Shuffle local music", tint = glass.inkDim)
+                    }
+                    Icon(if (localExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = glass.inkDim)
+                } else if (!hasLocalPerm) {
+                    TextButton(onClick = { localPermissionLauncher.launch(org.ytm.app.core.localAudioPermission()) }) {
+                        Text("Allow")
+                    }
+                } else {
+                    IconButton(onClick = {
+                        scope.launch {
+                            scanningLocal = true
+                            localTracks = org.ytm.app.core.scanLocalAudioTracks(context)
+                            scanningLocal = false
+                        }
+                    }) {
+                        Icon(Icons.Filled.Refresh, "Rescan local music", tint = glass.inkDim)
+                    }
+                }
+            }
+        }
+        if (hasLocalPerm && localExpanded && localTracks.isNotEmpty()) {
+            items(localTracks.size, key = { idx -> "local-" + localTracks[idx].id }) { idx ->
+                TrackRow(
+                    songs = localTracks,
+                    index = idx,
+                    playlistKey = org.ytm.app.core.LOCAL_MUSIC_PLAYLIST_KEY,
+                )
             }
         }
         message?.let { item { MessageRow(it) } }
@@ -330,35 +436,55 @@ private fun QueueSummary(
     }
 }
 
-/**
- * Smart Offline and the songs played on this phone in one card at the top of Downloads: two
- * lines each, a switch for Smart Offline, and the way to each list.
- */
+/** Smart Offline auto-download card (strictly off unless the user enables it). */
 @Composable
-private fun OfflineCard(
-    enabled: Boolean, kept: Int, noHistory: Boolean, played: Int,
-    openSmart: () -> Unit, openOnPhone: () -> Unit, toggle: (Boolean) -> Unit,
+private fun SmartOfflineCard(
+    enabled: Boolean,
+    kept: Int,
+    noHistory: Boolean,
+    openSmart: () -> Unit,
+    toggle: (Boolean) -> Unit,
 ) {
     val glass = LocalGlass.current
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 8.dp).clip(Shapes.card)
-            .background(Brush.linearGradient(listOf(glass.glow.copy(alpha = 0.28f), glass.glow.copy(alpha = 0.06f))))
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp).clip(Shapes.card)
+            .then(
+                if (enabled) Modifier.background(Brush.linearGradient(listOf(glass.glow.copy(alpha = 0.28f), glass.glow.copy(alpha = 0.06f))))
+                else Modifier,
+            )
             .glassFill(Shapes.card),
     ) {
-        OfflineCardRow(Icons.Filled.AutoAwesome, "Smart Offline",
+        OfflineCardRow(
+            Icons.Filled.AutoAwesome,
+            "Smart Offline",
             when {
-                !enabled -> "Keep your most-played songs saved, on Wi-Fi"
-                noHistory -> "No listening history yet. Play some songs and your favourites appear here"
-                else -> "$kept of your most-played songs ready · updates on Wi-Fi"
+                !enabled -> "Off · turn on to auto-save your most-played songs on Wi-Fi"
+                noHistory -> "On · play a few songs and your favourites will save automatically"
+                else -> "On · $kept of your most-played songs ready on Wi-Fi"
             },
             openSmart,
         ) { Switch(enabled, toggle, colors = SwitchDefaults.colors(checkedTrackColor = glass.glow, checkedThumbColor = Color.White)) }
-        if (played > 0) {
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = glass.hairline)
-            OfflineCardRow(Icons.Filled.OfflinePin, "Offline mix",
-                "$played song${if (played == 1) "" else "s"} on this phone · sort, filter, shuffle", openOnPhone,
-            ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.padding(horizontal = 12.dp).size(18.dp), tint = glass.ink) }
-        }
+    }
+}
+
+/** Separate card for songs already cached from listening or manually downloaded. */
+@Composable
+private fun CachedOfflineMixCard(
+    played: Int,
+    cachedOnly: Boolean,
+    openOnPhone: () -> Unit,
+) {
+    val glass = LocalGlass.current
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 6.dp).clip(Shapes.card)
+            .glassFill(Shapes.card),
+    ) {
+        OfflineCardRow(
+            Icons.Filled.OfflinePin,
+            if (cachedOnly) "Cached from listening" else "On this phone",
+            "$played song${if (played == 1) "" else "s"} ready offline · sort, filter, shuffle",
+            openOnPhone,
+        ) { Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.padding(horizontal = 12.dp).size(18.dp), tint = glass.ink) }
     }
 }
 

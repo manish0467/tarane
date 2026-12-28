@@ -3,6 +3,8 @@ package org.ytm.app.account
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -86,6 +88,10 @@ private class AccountViewModel(private val music: MusicRepository) : ViewModel()
         mutable.update { it.copy(account = LoadState.Loading, channels = null) }
         val account = load { music.client().account() }
         val signedIn = account is LoadState.Ready && account.value != null
+        if (signedIn) {
+            val acc = (account as LoadState.Ready).value!!
+            music.profiles.updateProfileInfo(music.profiles.activeId, acc.name, acc.photo)
+        }
         mutable.update { it.copy(account = account, channels = if (signedIn) LoadState.Loading else null) }
         if (signedIn) {
             val channels = load { music.client().channels() }
@@ -94,9 +100,13 @@ private class AccountViewModel(private val music: MusicRepository) : ViewModel()
     }
 
     fun signIn() = mutate {
-        (music.client().signIn(SignInSite.GOOGLE) == SignInResult.SIGNED_IN).also {
+        val site = if (music.profiles.activeProfile().provider == org.ytm.app.core.ProfileProvider.SPOTIFY) {
+            SignInSite.SPOTIFY
+        } else {
+            SignInSite.GOOGLE
+        }
+        (music.client().signIn(site) == SignInResult.SIGNED_IN).also {
             if (it) {
-                music.signedIn()
                 music.sessionReplaced()
                 music.settings.signInOffered()
             }
@@ -104,7 +114,12 @@ private class AccountViewModel(private val music: MusicRepository) : ViewModel()
     }
 
     fun signOut() = mutate {
-        music.client().signOut(SignInSite.GOOGLE)
+        val site = if (music.profiles.activeProfile().provider == org.ytm.app.core.ProfileProvider.SPOTIFY) {
+            SignInSite.SPOTIFY
+        } else {
+            SignInSite.GOOGLE
+        }
+        music.client().signOut(site)
         music.sessionReplaced()
         true
     }
@@ -112,6 +127,25 @@ private class AccountViewModel(private val music: MusicRepository) : ViewModel()
     fun switch(pageId: String?, epoch: ULong) = mutate {
         music.client().switchChannel(pageId, epoch)
         true
+    }
+
+    fun switchProfile(profileId: String) = mutate {
+        music.switchProfile(profileId)
+    }
+
+    fun addProfileAndSignIn(provider: org.ytm.app.core.ProfileProvider) = mutate {
+        music.createAndSwitchProfile(provider)
+        val site = if (provider == org.ytm.app.core.ProfileProvider.SPOTIFY) SignInSite.SPOTIFY else SignInSite.GOOGLE
+        val ok = music.client().signIn(site) == SignInResult.SIGNED_IN
+        if (ok) {
+            music.sessionReplaced()
+            music.settings.signInOffered()
+        }
+        true
+    }
+
+    fun removeProfile(profileId: String) = mutate {
+        music.removeProfile(profileId)
     }
 
     private fun mutate(action: suspend () -> Boolean) {
@@ -219,34 +253,65 @@ fun AccountSection(music: MusicRepository) {
                 }
                 is LoadState.Ready -> {
                     val account = result.value
+                    val activeProfile = music.profiles.activeProfile()
+                    val isSpotify = activeProfile.provider == org.ytm.app.core.ProfileProvider.SPOTIFY
                     if (account == null) {
-                        Row(Modifier.padding(horizontal = Dimens.gutter), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
-                            Icon(Icons.Outlined.AccountCircle, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Column(Modifier.weight(1f)) {
-                                Text("Not signed in", style = MaterialTheme.typography.titleMedium)
-                                Text("Sign in with the Google account you use on YouTube Music to bring your library, likes and mixes.", style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(Icons.Outlined.AccountCircle, null, Modifier.size(44.dp),
+                                    tint = if (isSpotify) Color(0xFF1ED760) else glass.inkDim)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(if (isSpotify) "Spotify · Not signed in" else "Not signed in", style = MaterialTheme.typography.titleMedium, color = glass.ink)
+                                    Text(
+                                        if (isSpotify) "Sign in with Spotify to browse your Spotify Home, Search, recommendations, playlists & like songs."
+                                        else "Sign in with your Google account to bring your YouTube Music library, likes and mixes.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = glass.inkDim,
+                                    )
+                                }
                             }
-                        }
-                        Button(onClick = model::signIn, enabled = !state.busy,
-                            modifier = Modifier.padding(horizontal = Dimens.gutter, vertical = Dimens.gapSmall).fillMaxWidth()) {
-                            Text("Sign in with Google")
+                            org.ytm.app.core.GlowButton(
+                                text = if (isSpotify) "Sign in with Spotify" else "Sign in with Google",
+                                enabled = !state.busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = model::signIn,
+                            )
                         }
                     } else {
-                        Row(Modifier.padding(horizontal = Dimens.gutter), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.gap)) {
-                            account.photo?.let { Artwork(listOf(Thumb(it, 80u, 80u)), Modifier.size(52.dp), round = true) }
-                            Column(Modifier.weight(1f)) {
-                                Text(account.name ?: "YouTube Music account", style = MaterialTheme.typography.titleMedium)
-                                Text("Signed in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            account.photo?.let { Artwork(listOf(Thumb(it, 80u, 80u)), Modifier.size(48.dp), round = true) }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    account.name ?: activeProfile.provider.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = glass.ink,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "Signed in · ${activeProfile.provider.label}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isSpotify) Color(0xFF1ED760) else glass.glow,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
                             }
-                            OutlinedButton(onClick = model::signOut, enabled = !state.busy) { Text("Sign out") }
+                            org.ytm.app.core.GlassChip("Sign out", selected = false) {
+                                if (!state.busy) model.signOut()
+                            }
                         }
                         Channels(state, model)
                     }
                 }
             }
+            ProfilesSection(music, state, model)
             if (state.busy && state.account !is LoadState.Loading) LoadingRow()
         }
     }
@@ -283,5 +348,78 @@ private fun Channels(state: AccountState, model: AccountViewModel) {
             }
         }
         null -> Unit
+    }
+}
+
+@Composable
+private fun ProfilesSection(music: MusicRepository, state: AccountState, model: AccountViewModel) {
+    val profilesState by music.profiles.state.collectAsStateWithLifecycle()
+    val glass = org.ytm.app.core.LocalGlass.current
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Profiles",
+            style = MaterialTheme.typography.labelLarge,
+            color = glass.inkDim,
+        )
+        profilesState.profiles.forEach { profile ->
+            val selected = profile.id == profilesState.activeId
+            val isSpotify = profile.provider == org.ytm.app.core.ProfileProvider.SPOTIFY
+            val badgeTint = if (isSpotify) Color(0xFF1ED760) else Color(0xFFFF4D67)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        with(org.ytm.app.core.LocalGlass.current) {
+                            Modifier
+                        },
+                    )
+                    .clickable(enabled = !state.busy && !selected) { model.switchProfile(profile.id) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                RadioButton(selected = selected, onClick = null)
+                if (profile.photo != null) {
+                    Artwork(listOf(Thumb(profile.photo!!, 64u, 64u)), Modifier.size(34.dp), round = true)
+                } else {
+                    Icon(
+                        Icons.Outlined.AccountCircle,
+                        null,
+                        Modifier.size(34.dp),
+                        tint = badgeTint,
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(profile.name, style = MaterialTheme.typography.titleSmall, color = glass.ink)
+                    Text(
+                        if (selected) "${profile.provider.label} · Active" else profile.provider.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) badgeTint else glass.inkDim,
+                    )
+                }
+                if (profile.id != org.ytm.app.core.DEFAULT_PROFILE_ID && !selected) {
+                    IconButton(onClick = { model.removeProfile(profile.id) }, enabled = !state.busy) {
+                        Icon(Icons.Filled.DeleteOutline, "Remove profile", tint = glass.inkDim)
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            org.ytm.app.core.GlassButton(
+                text = "YouTube",
+                icon = Icons.Filled.Add,
+                enabled = !state.busy,
+                modifier = Modifier.weight(1f),
+            ) { model.addProfileAndSignIn(org.ytm.app.core.ProfileProvider.YOUTUBE_MUSIC) }
+            org.ytm.app.core.GlassButton(
+                text = "Spotify",
+                icon = Icons.Filled.Add,
+                enabled = !state.busy,
+                modifier = Modifier.weight(1f),
+            ) { model.addProfileAndSignIn(org.ytm.app.core.ProfileProvider.SPOTIFY) }
+        }
     }
 }

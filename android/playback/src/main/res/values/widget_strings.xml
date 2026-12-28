@@ -10,4 +10,13 @@
     <string name="widget_next">Next</string>
     <string name="widget_like">Like</string>
     <string name="widget_unlike">Unlike</string>
+    <string name="widget_poster_name">Artwork poster</string>
+    <string name="widget_poster_description">Full-bleed album artwork dissolving into blurred glass controls.</string>
+    <string name="widget_capsule_name">Glass capsule</string>
+    <string name="widget_capsule_description">4×1 translucent blurred-art pill with circular cover disc and controls.</string>
+    <string name="widget_lyrics_name">Live lyrics</string>
+    <string name="widget_lyrics_description">Synced 3-line karaoke lyrics over a dreamy blurred-cover glass card.</string>
+    <string name="widget_lyrics_placeholder">Synced lyrics appear here while a song plays</string>
+    <string name="widget_smart_mixes_name">For you &amp; Smart mixes</string>
+    <string name="widget_smart_mixes_description">One-tap launcher for Most Played, Forgotten Favorites, Recently Added, and Offline Ready.</string>
 </resources>

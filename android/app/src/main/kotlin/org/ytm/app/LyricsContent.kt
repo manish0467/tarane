@@ -1,5 +1,7 @@
 package org.ytm.app
 
+import androidx.compose.foundation.basicMarquee
+
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import androidx.compose.foundation.border
@@ -77,15 +79,28 @@ internal class LyricsAddOns(
     val setTranslate: (Boolean) -> Unit,
     val setRomanize: (Boolean) -> Unit,
     val explain: (suspend (String, String, List<String>, Int?) -> AiExplanation)?,
+    val offsetMs: Long = 0L,
+    val nudgeOffset: (Long) -> Unit = {},
+    val resetOffset: () -> Unit = {},
 )
 
 @Composable
-internal fun rememberLyricsAddOns(model: PlayerModel): LyricsAddOns {
+internal fun rememberLyricsAddOns(model: PlayerModel, videoId: String = ""): LyricsAddOns {
     val preferences by model.settings.values.collectAsStateWithLifecycle()
     val extras by model.lyricsExtras.collectAsStateWithLifecycle()
-    return LyricsAddOns(preferences?.lyricsTranslate == true, preferences?.lyricsRomanize == true, extras,
-        { model.lyricsTranslate(it) }, { model.lyricsRomanize(it) },
-        (model::explainLyrics).takeIf { preferences?.aiLyrics == true })
+    val offsets by model.trackExtras.lyricsOffsets.collectAsStateWithLifecycle()
+    val currentOffset = offsets[videoId] ?: 0L
+    return LyricsAddOns(
+        preferences?.lyricsTranslate == true,
+        preferences?.lyricsRomanize == true,
+        extras,
+        { model.lyricsTranslate(it) },
+        { model.lyricsRomanize(it) },
+        (model::explainLyrics).takeIf { preferences?.aiLyrics == true },
+        offsetMs = currentOffset,
+        nudgeOffset = { delta -> if (videoId.isNotBlank()) model.trackExtras.nudgeLyricsOffset(videoId, delta) },
+        resetOffset = { if (videoId.isNotBlank()) model.trackExtras.setLyricsOffsetMs(videoId, 0L) },
+    )
 }
 
 /** The lines the lyrics show, one string each and in order: the timed lines, else the plain text's. */
@@ -132,12 +147,21 @@ private fun LyricsActions(lyrics: Lyrics, texts: List<String>, addOns: LyricsAdd
     val glass = LocalGlass.current
     val canRomanize = remember(texts) { texts.any(::nonLatin) }
     val canTranslate = !sameLanguage(lyrics.language, translationLanguage()) || canRomanize
-    if (!canTranslate && !canRomanize && meaning == null) return
+    val timed = lyrics.lines.isNotEmpty()
+    if (!canTranslate && !canRomanize && meaning == null && !timed) return
     FlowRow(Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (canTranslate) LyricAction("Translate", Icons.Filled.Translate, addOns.translate, addOns.setTranslate)
         if (canRomanize) LyricAction("Romanize", Icons.Filled.TextFields, addOns.romanize, addOns.setRomanize)
         if (meaning != null) LyricAction("Song meaning", Icons.Filled.AutoAwesome, onClick = meaning)
+        if (timed) {
+            LyricsTimingNudge(
+                offsetMs = addOns.offsetMs,
+                onEarlier = { addOns.nudgeOffset(-100L) },
+                onLater = { addOns.nudgeOffset(100L) },
+                onReset = addOns.resetOffset,
+            )
+        }
     }
     val translating = canTranslate && addOns.translate
     val romanizing = canRomanize && addOns.romanize
@@ -175,6 +199,56 @@ private fun LyricAction(label: String, icon: ImageVector, checked: Boolean? = nu
     ) {
         Icon(if (enabled) Icons.Filled.Check else icon, null, Modifier.size(18.dp), tint = ink)
         Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
+    }
+}
+
+@Composable
+private fun LyricsTimingNudge(
+    offsetMs: Long,
+    onEarlier: () -> Unit,
+    onLater: () -> Unit,
+    onReset: () -> Unit,
+) {
+    val glass = LocalGlass.current
+    val label = if (offsetMs == 0L) "Sync" else String.format(java.util.Locale.US, "%+.1fs", offsetMs / 1000f)
+    Row(
+        Modifier
+            .heightIn(min = 48.dp)
+            .padding(vertical = 4.dp)
+            .clip(CircleShape)
+            .background(if (offsetMs != 0L) glass.glow.copy(alpha = 0.22f) else glass.fillStrong)
+            .border(1.dp, if (offsetMs != 0L) glass.glow.copy(alpha = 0.6f) else glass.hairlineStrong, CircleShape)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            "−0.1s",
+            style = MaterialTheme.typography.labelMedium,
+            color = glass.ink,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(onClick = onEarlier)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (offsetMs != 0L) glass.glow else glass.inkDim,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(enabled = offsetMs != 0L, onClick = onReset)
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+        )
+        Text(
+            "+0.1s",
+            style = MaterialTheme.typography.labelMedium,
+            color = glass.ink,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(onClick = onLater)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+        )
     }
 }
 
@@ -269,9 +343,10 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: LongState, so
     }
     LaunchedEffect(explain != null) { if (explain == null) { question = null; meaningOpen = false } }
     val linePad = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
-    val active = remember(lines, position) {
+    val offsetMs = addOns?.offsetMs ?: 0L
+    val active = remember(lines, position, offsetMs) {
         derivedStateOf(structuralEqualityPolicy()) {
-            val time = position.longValue
+            val time = (position.longValue + offsetMs).coerceAtLeast(0L)
             val index = lines.indexOfLast { it.startMs.toLong() <= time }
             index.takeIf { it >= 0 && lines[it].endMs?.let { end -> time < end.toLong() } != false }
         }
@@ -363,7 +438,7 @@ private fun LyricsLines(videoId: String, lyrics: Lyrics, position: LongState, so
                     // Timed word by word: the sung line fills in as it's sung, karaoke style.
                     if (i == active && words.isNotEmpty()) {
                         KaraokeText(entry.text, style, dim = glass.ink.copy(alpha = 0.48f), bright = glass.ink,
-                            sung = { sungChars(words, position.longValue) }, onLayout = { layouts[i] = it })
+                            sung = { sungChars(words, (position.longValue + offsetMs).coerceAtLeast(0L)) }, onLayout = { layouts[i] = it })
                     } else {
                         Text(entry.text, style = style, color = if (i == active) glass.ink else color,
                             onTextLayout = { layouts[i] = it })
@@ -385,6 +460,7 @@ internal fun LyricPreview(
     videoId: String,
     response: Pair<String, LoadState<Lyrics?>>?,
     position: LongState,
+    offsetMs: Long = 0L,
     modifier: Modifier = Modifier,
     open: () -> Unit,
 ) {
@@ -392,9 +468,10 @@ internal fun LyricPreview(
     val lines = remember(lyrics) { lyrics.lines.sortedBy { it.startMs } }
     if (lines.isEmpty()) return
     val glass = LocalGlass.current
-    val index by remember(lines, position) {
+    val index by remember(lines, position, offsetMs) {
         derivedStateOf(structuralEqualityPolicy()) {
-            lines.indexOfLast { it.startMs.toLong() <= position.longValue }
+            val time = (position.longValue + offsetMs).coerceAtLeast(0L)
+            lines.indexOfLast { it.startMs.toLong() <= time }
         }
     }
     val now = lines.getOrNull(index)?.text ?: "♪"
@@ -405,9 +482,24 @@ internal fun LyricPreview(
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
     ) {
         androidx.compose.animation.AnimatedContent(now, label = "lyricLine") { line ->
-            Text(line, style = MaterialTheme.typography.titleMedium, color = glass.ink, maxLines = 1,
+            Text(
+                line,
+                style = MaterialTheme.typography.titleMedium,
+                color = glass.ink,
+                maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = if (glass.motion) {
+                    Modifier.fillMaxWidth().basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        initialDelayMillis = 450,
+                        repeatDelayMillis = 1200,
+                        velocity = 36.dp,
+                    )
+                } else {
+                    Modifier.fillMaxWidth()
+                },
+            )
         }
         Text(next, style = MaterialTheme.typography.bodyMedium, color = glass.inkDim.copy(alpha = 0.7f), maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

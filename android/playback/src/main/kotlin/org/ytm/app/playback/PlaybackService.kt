@@ -1,5 +1,5 @@
 // Built on Media3's player internals (sources, data sources, the audio sink), which it marks unstable.
-@file:OptIn(UnstableApi::class)
+@file:OptIn(UnstableApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 
 package org.ytm.app.playback
 
@@ -16,6 +16,7 @@ import android.content.Intent
 import android.os.PowerManager
 import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.common.*
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -34,40 +35,56 @@ import android.os.Bundle
 import com.google.common.util.concurrent.Futures
 import kotlinx.coroutines.*
 import org.ytm.app.core.YtmApplication
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import uniffi.ytm_ffi.ScrobbleService
-import kotlin.math.pow
 
 class PlaybackService : MediaLibraryService() {
     private lateinit var session: MediaLibrarySession
     private lateinit var engine: ExoPlayer
     private lateinit var equalizer: SessionEqualizer
+    private val dspParams = AudioDspParams()
     private lateinit var crossfader: Crossfader
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var jam: JamSession
     private lateinit var liveLyrics: LiveLyrics
+    private lateinit var lockScreenOverlay: LockScreenPlayerOverlay
+    private lateinit var discordPresence: DiscordPresence
+    private lateinit var wifiRemote: WifiWebRemote
     private lateinit var youtubeHistory: YouTubeHistory
+    private lateinit var listeningPing: ListeningPing
     private lateinit var dj: DjVoice
     private lateinit var resumeStore: PlaybackResumeStore
     private var resumeSaveJob: Job? = null
+    private var audioDeviceCallback: android.media.AudioDeviceCallback? = null
     private var roomLock: PowerManager.WakeLock? = null
     private var roomActive = false
     private var emptyRoomNotification = false
+    private val isPlayingFlow = MutableStateFlow(false)
 
     private fun roomChanged(active: Boolean) {
         roomActive = active
         if (active) {
             startService(Intent(this, PlaybackService::class.java))
+            roomLock?.let { if (it.isHeld) it.release() }
             roomLock = getSystemService(PowerManager::class.java)
-                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ytm:Jam")?.apply { acquire() }
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ytm:Jam")
+                ?.apply {
+                    setReferenceCounted(false)
+                    // 4-hour safety cap so an interrupted room can never leak a permanent wake lock.
+                    acquire(4L * 60 * 60 * 1000L)
+                }
         } else {
-            roomLock?.release()
+            roomLock?.let { if (it.isHeld) it.release() }
             roomLock = null
             if (emptyRoomNotification) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -119,7 +136,23 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         savePlaybackStateSync()
-        if (!roomActive) super.onTaskRemoved(rootIntent)
+        if (!roomActive) {
+            // Stop playback and clear lock-screen lyrics immediately when the user swipes Tarane from Recents.
+            if (::engine.isInitialized) {
+                engine.playWhenReady = false
+                engine.pause()
+            }
+            LockLyricsState.update(null)
+            if (::engine.isInitialized) {
+                val item = engine.currentMediaItem
+                val title = item?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() }
+                PlaybackTileService.publish(this, PlaybackTileSnapshot(title = title, playing = false, hasTrack = item != null))
+            }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onCreate() {
@@ -131,22 +164,24 @@ class PlaybackService : MediaLibraryService() {
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(KaraokeAudioProcessor(), EqAudioProcessor(equalizer.params)))
+                    .setAudioProcessors(arrayOf(KaraokeAudioProcessor(), EqAudioProcessor(equalizer.params), AudioDspProcessor(dspParams)))
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
         }
         val sources = SongSources(this, music.downloads, music.songCache, streams)
-        // Two players behind one (see PlayerSwitch): the second starts the next song for a crossfade.
-        // Only the one playing for the listener holds audio focus and pauses for unplugged headphones.
+        // Two players behind one (see PlayerSwitch): the second is lazily created only when crossfade arms,
+        // saving ~15-25 MB RAM when crossfade is off. Keep ExoPlayer's default LoadControl and WAKE_MODE_NETWORK
+        // (matching the stable release) so mobile and background playback never starve or drop mid-track.
+        val initialFocus = !music.settings.current.playAlongside
         fun player(main: Boolean) = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(sources)
-            .setAudioAttributes(AudioAttributes.DEFAULT, main)
+            .setAudioAttributes(AudioAttributes.DEFAULT, main && initialFocus)
             .setHandleAudioBecomingNoisy(main)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setUseLazyPreparation(true)
             .build()
-        val players = PlayerSwitch(player(true), player(false))
+        val players = PlayerSwitch(player(true), { player(false) }, initialHandleAudioFocus = initialFocus)
         engine = players.player
         resumeStore = PlaybackResumeStore(this)
         val restored = resumeStore.load()
@@ -160,19 +195,121 @@ class PlaybackService : MediaLibraryService() {
         if (restored != null) {
             queue.repeatMode = restored.repeatMode
         }
-        jam = JamSession(engine, queue, music, scope, ::roomChanged, getSystemService(android.media.AudioManager::class.java))
+        val audioManager = getSystemService(android.media.AudioManager::class.java)
+        jam = JamSession(engine, queue, music, scope, ::roomChanged, audioManager)
         JamControls.session = jam
         engine.addListener(jam)
         SleepTimer.player = engine
+        SleepTimer.attachContext(this)
         engine.addListener(SleepTimer.listener)
-        equalizer.apply(music.settings.current)
+        scope.launch {
+            SleepTimer.extendedByShake.collect { mins ->
+                android.widget.Toast.makeText(this@PlaybackService, "Sleep timer extended +$mins min", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        // Track playing state reactively so background timers sleep with zero wakeups while paused.
+        engine.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                isPlayingFlow.value = isPlaying
+            }
+        })
+        isPlayingFlow.value = engine.isPlaying
+        // Monitor active A–B section loop reactively — zero CPU wakeups when inactive or paused.
+        scope.launch {
+            combine(AbLoop.state, isPlayingFlow) { loop, playing -> loop to playing }
+                .collectLatest { (loop, playing) ->
+                    if (!loop.active || !playing || loop.startMs == null || loop.endMs == null) return@collectLatest
+                    while (currentCoroutineContext().isActive) {
+                        val curId = engine.currentMediaItem?.videoId
+                        if (loop.videoId != null && loop.videoId != curId) {
+                            AbLoop.onTrackChanged(curId)
+                            return@collectLatest
+                        }
+                        if (engine.currentPosition >= loop.endMs) {
+                            engine.seekTo(loop.startMs)
+                        }
+                        delay(150)
+                    }
+                }
+        }
+        fun checkLdacAvailability() {
+            if (android.os.Build.VERSION.SDK_INT < 26) return
+            if (android.os.Build.VERSION.SDK_INT >= 31 &&
+                androidx.core.content.ContextCompat.checkSelfPermission(this@PlaybackService, android.Manifest.permission.BLUETOOTH_CONNECT)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) return
+            runCatching {
+                val manager = getSystemService(android.bluetooth.BluetoothManager::class.java) ?: return
+                val adapter = manager.adapter ?: return
+                adapter.getProfileProxy(this@PlaybackService, object : android.bluetooth.BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(profile: Int, proxy: android.bluetooth.BluetoothProfile) {
+                        runCatching {
+                            val a2dp = proxy as? android.bluetooth.BluetoothA2dp ?: return
+                            val device = a2dp.connectedDevices.firstOrNull() ?: return
+                            val statusMethod = a2dp.javaClass.getMethod("getCodecStatus", android.bluetooth.BluetoothDevice::class.java)
+                            val status = statusMethod.invoke(a2dp, device) ?: return
+                            val currentConfig = status.javaClass.getMethod("getCodecConfig").invoke(status) ?: return
+                            val currentType = currentConfig.javaClass.getMethod("getCodecType").invoke(currentConfig) as? Int ?: return
+                            val caps = status.javaClass.getMethod("getCodecsSelectableCapabilities").invoke(status) as? List<*> ?: return
+                            val ldacType = 4 // BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC
+                            val supportsLdac = caps.any { cap ->
+                                (cap?.javaClass?.getMethod("getCodecType")?.invoke(cap) as? Int) == ldacType
+                            }
+                            if (supportsLdac && currentType != ldacType) {
+                                music.ldacCodecHint.value = true
+                            }
+                        }
+                        adapter.closeProfileProxy(profile, proxy)
+                    }
+                    override fun onServiceDisconnected(profile: Int) = Unit
+                }, android.bluetooth.BluetoothProfile.A2DP)
+            }
+        }
+        var lastOutput: org.ytm.app.core.AudioOutputProfile? = null
+        fun refreshAudioOutput() {
+            val output = detectAudioOutput(audioManager)
+            val prev = lastOutput
+            lastOutput = output
+            music.activeAudioOutput.value = output
+            equalizer.apply(music.settings.current, output)
+            val freshBt = output == org.ytm.app.core.AudioOutputProfile.BLUETOOTH &&
+                prev != null && prev != org.ytm.app.core.AudioOutputProfile.BLUETOOTH
+            if (output == org.ytm.app.core.AudioOutputProfile.BLUETOOTH && prev != org.ytm.app.core.AudioOutputProfile.BLUETOOTH) {
+                if (!music.settings.current.monoAudio) music.singleBudMonoPrompt.value = true
+                checkLdacAvailability()
+            } else if (output != org.ytm.app.core.AudioOutputProfile.BLUETOOTH) {
+                music.singleBudMonoPrompt.value = false
+                music.ldacCodecHint.value = false
+            }
+            if (freshBt && music.settings.current.bluetoothAutoPlay && engine.mediaItemCount > 0 && !engine.playWhenReady) {
+                if (engine.playbackState == Player.STATE_IDLE) engine.prepare()
+                engine.play()
+            }
+            if (freshBt && music.settings.current.carModeAutoBluetooth) {
+                music.carModeTrigger.value = true
+            }
+        }
+        refreshAudioOutput()
+        if (audioManager != null) {
+            val callback = object : android.media.AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) = refreshAudioOutput()
+                override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) = refreshAudioOutput()
+            }
+            audioDeviceCallback = callback
+            audioManager.registerAudioDeviceCallback(callback, android.os.Handler(android.os.Looper.getMainLooper()))
+        }
         engine.addListener(ListeningSession(engine, music, scope))
-        engine.addListener(ListeningPing(engine, music, scope))
+        listeningPing = ListeningPing(engine, scope, music.scope)
+        engine.addListener(listeningPing)
+        listeningPing.onIsPlayingChanged(engine.isPlaying)
         youtubeHistory = YouTubeHistory(engine, music, scope)
         engine.addListener(youtubeHistory)
         // The next songs in the queue go into the song cache as one plays, for skipping ahead offline.
         engine.addListener(Preloader(music, streams, scope))
         liveLyrics = LiveLyrics(this, engine, queue, music, scope).also { it.start() }
+        lockScreenOverlay = LockScreenPlayerOverlay(this, engine, liveLyrics.state, music, scope).also { it.start() }
+        discordPresence = DiscordPresence(engine, music, scope).also { it.start() }
+        wifiRemote = WifiWebRemote(this, engine, liveLyrics.state, music, scope)
         dj = DjVoice(this, engine, music, scope)
         engine.addListener(dj)
         // Persist the active queue and timestamp on state transitions so reopening resumes where the user left off.
@@ -191,36 +328,58 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         })
+        // Persist playback position every 30s only while actively playing (transitions & pause save immediately).
         scope.launch {
-            while (currentCoroutineContext().isActive) {
-                delay(10_000)
-                if (engine.isPlaying) savePlaybackStateAsync()
+            isPlayingFlow.collectLatest { playing ->
+                if (!playing) return@collectLatest
+                while (currentCoroutineContext().isActive) {
+                    delay(30_000)
+                    savePlaybackStateAsync()
+                }
             }
         }
-        // The home-screen widget follows the song, its cover and play/pause.
+        // The home-screen widget and Quick Settings tile follow the song, its cover and play/pause.
+        fun publishTile() {
+            val item = engine.currentMediaItem
+            val title = engine.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() }
+                ?: item?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() }
+            val playing = engine.playWhenReady && engine.playbackState != Player.STATE_ENDED && engine.playerError == null
+            PlaybackTileService.publish(
+                this@PlaybackService,
+                PlaybackTileSnapshot(title = title, playing = playing, hasTrack = item != null),
+            )
+        }
+        publishTile()
         engine.addListener(object : Player.Listener {
             private var widget: Job? = null
 
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_MEDIA_METADATA_CHANGED,
-                        Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_TIMELINE_CHANGED)) {
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_TIMELINE_CHANGED)) {
+                    publishTile()
                     widget?.cancel()
                     widget = scope.launch { NowPlayingWidget.show(this@PlaybackService, engine) }
                 }
             }
         })
 
+        // Only run the 2-minute scrobble retry timer when at least one scrobble integration is enabled.
         scope.launch {
             val preferences = music.settings.values.filterNotNull()
                 .map { it.lastFm to it.listenBrainz }.distinctUntilChanged()
-            val changes = combine(music.networkRevision, preferences) { _, _ -> Unit }
-            val periodic = flow {
-                while (currentCoroutineContext().isActive) {
-                    delay(120_000)
-                    emit(Unit)
+            preferences.flatMapLatest { (lastFm, listenBrainz) ->
+                if (!lastFm && !listenBrainz) {
+                    emptyFlow()
+                } else {
+                    val periodic = flow {
+                        while (currentCoroutineContext().isActive) {
+                            delay(120_000)
+                            emit(Unit)
+                        }
+                    }
+                    merge(music.networkRevision.map { Unit }, periodic)
                 }
-            }
-            merge(changes, periodic).collect {
+            }.collect {
                 val enabled = ScrobbleService.entries.filter { music.settings.current.scrobbles(it) }
                 if (enabled.isNotEmpty()) quietly("Scrobble retry") {
                     val client = music.client()
@@ -230,10 +389,11 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         }
-        /** A song's volume with its loudness normalized (when that's on), 0..1. */
+        /** ReplayGain / LUFS normalization runs inside AudioDspProcessor; keep session volume unity here. */
         fun volumeOf(item: MediaItem?): Float {
-            val loudness = if (music.settings.current.normalize) streams.loudness(item?.videoId.orEmpty()) else null
-            return 10.0.pow(-(loudness ?: 0f) / 20.0).toFloat().coerceIn(0f, 1f)
+            val id = item?.videoId.orEmpty()
+            dspParams.setTrackLoudness(id, streams.loudness(id))
+            return 1f
         }
         // While a crossfade brings the next song in, its volume rises from nothing to its own.
         fun updateVolume() {
@@ -244,7 +404,9 @@ class PlaybackService : MediaLibraryService() {
             fadeMs = { music.settings.current.crossfadeSeconds * 1000L },
             allowed = { JamControls.status.value.code == null && SleepTimer.until.value != SleepTimer.END_OF_SONG },
             volumeOf = ::volumeOf,
-            applyVolume = ::updateVolume)
+            applyVolume = ::updateVolume,
+            smartAutomix = { music.settings.current.smartAutomix },
+            currentEnergy = { dspParams.rms })
         crossfader.start()
         // Only now that the crossfader exists: these set the volume straight away.
         // A Jam voice note playing turns the music down, and back up after.
@@ -266,9 +428,30 @@ class PlaybackService : MediaLibraryService() {
                     snoozes = preferences.snoozed
                 }
                 updateVolume()
-                val parameters = PlaybackParameters(if (JamControls.status.value.code == null) preferences.speed else 1f, preferences.pitch)
+                val currentKey = engine.currentMediaItem?.mediaMetadata?.extras?.getString("playlistKey")
+                val currentTrackId = engine.currentMediaItem?.videoId
+                val (effSpeed, effPitch) = preferences.effectiveSpeedPitch(currentKey, currentTrackId)
+                val parameters = PlaybackParameters(if (JamControls.status.value.code == null) effSpeed else 1f, effPitch)
                 if (engine.playbackParameters != parameters) engine.playbackParameters = parameters
-                equalizer.apply(preferences)
+                players.setHandleAudioFocus(!preferences.playAlongside)
+                dspParams.set(
+                    mono = preferences.monoAudio,
+                    balance = preferences.channelBalance,
+                    limiter = preferences.peakLimiter,
+                    meterEnergy = preferences.smartAutomix && preferences.crossfadeSeconds > 0,
+                    reverbWet = preferences.reverbLevel,
+                    bassBoost = preferences.bassBoostLevel,
+                    normalize = preferences.normalize,
+                    targetLufs = preferences.loudnessTargetLufs.toFloat(),
+                    stereoWidth = preferences.stereoWidth,
+                    crossfeed = preferences.crossfeed,
+                    nightMode = preferences.nightMode,
+                    spatial8d = preferences.spatial8d,
+                )
+                SleepTimer.shakeToExtendEnabled = preferences.shakeToExtendSleep
+                crossfader.notifyConfigChanged()
+                wifiRemote.setEnabled(preferences.wifiRemoteEnabled)
+                equalizer.apply(preferences, music.activeAudioOutput.value)
                 if (engine.skipSilenceEnabled != preferences.skipSilence) engine.skipSilenceEnabled = preferences.skipSilence
                 if (preferences.hideExplicit) queue.removeHidden()
                 if (previous != music.streamQuality() && engine.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING)) {
@@ -279,17 +462,46 @@ class PlaybackService : MediaLibraryService() {
                 previous = music.streamQuality()
             }
         }
+        // Auto-recover playback once connectivity returns after a temporary network drop.
+        var recoverOnReconnect = false
+        scope.launch {
+            var wasOnline = music.isOnline.value
+            music.isOnline.collect { nowOnline ->
+                if (!wasOnline && nowOnline && recoverOnReconnect && engine.playerError != null && engine.playWhenReady) {
+                    recoverOnReconnect = false
+                    engine.prepare()
+                    engine.play()
+                }
+                wasOnline = nowOnline
+            }
+        }
         engine.addListener(object : Player.Listener {
             private var lastRefreshMs: Long? = null
             private var refreshAttempts = 0
             private var pending: Job? = null
             private var next: String? = null
 
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) recoverOnReconnect = false
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) recoverOnReconnect = false
+            }
+
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 lastRefreshMs = null
                 refreshAttempts = 0
+                recoverOnReconnect = false
+                val id = item?.videoId.orEmpty()
+                AbLoop.onTrackChanged(item?.videoId)
+                dspParams.setTrackLoudness(id, streams.loudness(id))
                 engine.volume = crossfader.incoming * SleepTimer.volume.value * JamControls.volume
-                if (music.settings.current.hideExplicit) queue.removeHidden()
+                val prefs = music.settings.current
+                val (effSpeed, effPitch) = prefs.effectiveSpeedPitch(item?.mediaMetadata?.extras?.getString("playlistKey"))
+                val parameters = PlaybackParameters(if (JamControls.status.value.code == null) effSpeed else 1f, effPitch)
+                if (engine.playbackParameters != parameters) engine.playbackParameters = parameters
+                if (prefs.hideExplicit) queue.removeHidden()
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
@@ -300,7 +512,7 @@ class PlaybackService : MediaLibraryService() {
                     if (next != id) {
                         next = id
                         pending?.cancel()
-                        pending = id?.let {
+                        pending = id?.takeUnless { org.ytm.app.core.isLocalTrackId(it) }?.let {
                             scope.launch {
                                 try { if (music.downloads.local(it) == null && music.songCache.wholeKey(it) == null) streams.get(it) } catch (e: CancellationException) { throw e }
                                 catch (_: Exception) { /* Preparation retries when this item plays. */ }
@@ -312,16 +524,35 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onPlayerError(error: PlaybackException) {
                 val now = SystemClock.elapsedRealtime()
-                val refresh = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<RefreshStream>().firstOrNull() ?: return
+                val root = generateSequence<Throwable>(error) { it.cause }.lastOrNull()
+                android.util.Log.e(
+                    "YtmPlayback",
+                    "onPlayerError code=${error.errorCodeName} root=${root?.javaClass?.simpleName}",
+                )
+                if (engine.currentMediaItem?.let { org.ytm.app.core.isLocalTrackId(it.videoId) } == true) return
+                val isNetworkError = !music.isOnline.value ||
+                    error.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE
+                if (isNetworkError) {
+                    recoverOnReconnect = true
+                }
+                val refresh = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<RefreshStream>().firstOrNull()
+                // Auto-recover on RefreshStream OR any transient IO/source failure while online.
+                val canRetry = refresh != null || (music.isOnline.value && isNetworkError)
+                if (!canRetry) return
                 if (lastRefreshMs?.let { now - it >= 30_000 } == true) refreshAttempts = 0
                 if (refreshAttempts >= 2) return
-                if (refreshAttempts == 1) {
-                    val id = engine.currentMediaItem?.videoId
-                    if (id != null && refresh.rejectedHls != null) streams.useAlternate(id, refresh.rejectedHls)
+                val id = engine.currentMediaItem?.videoId
+                if (id != null) {
+                    if (refreshAttempts == 0) {
+                        streams.evict(id)
+                    } else {
+                        streams.useAlternate(id, refresh?.rejectedHls ?: false)
+                    }
                 }
                 refreshAttempts++
                 lastRefreshMs = now
                 engine.prepare()
+                if (engine.playWhenReady) engine.play()
             }
         })
         val auto = AutoLibrary(this, music)
@@ -418,16 +649,38 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         session.takeIf { controllerInfo.uid == applicationInfo.uid || controllerInfo.isTrusted || controllerInfo.packageName in CARS }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            WidgetArtRenderer.clear()
+        }
+    }
+
     override fun onDestroy() {
+        roomLock?.let { if (it.isHeld) it.release() }
+        roomLock = null
         savePlaybackStateSync()
+        audioDeviceCallback?.let { cb ->
+            runCatching { getSystemService(android.media.AudioManager::class.java)?.unregisterAudioDeviceCallback(cb) }
+        }
+        audioDeviceCallback = null
+        val item = engine.currentMediaItem
+        val title = item?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() }
+        PlaybackTileService.publish(this, PlaybackTileSnapshot(title = title, playing = false, hasTrack = item != null))
         activeQueue = null
         youtubeHistory.close()
+        listeningPing.close()
         dj.release()
+        discordPresence.stop()
+        wifiRemote.stop()
+        lockScreenOverlay.stop()
         liveLyrics.stop()
         JamControls.session = null
         SleepTimer.set(null)
+        SleepTimer.detachContext()
         SleepTimer.player = null
         SleepTimer.applyVolume = {}
+        AbLoop.clear()
         jam.leave(end = false)
         scope.cancel()
         NowPlayingWidget.clear(this)

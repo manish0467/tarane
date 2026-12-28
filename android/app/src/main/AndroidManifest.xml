@@ -2,6 +2,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Optional: play local MP3/FLAC/M4A files already stored on the phone. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- The self-updater hands new releases to Android's installer, which asks before installing. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -34,6 +37,24 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="tarane.gettarane.workers.dev" android:pathPrefix="/jam" />
+            </intent-filter>
+            <!-- Universal music link handler: open YouTube Music & Spotify links directly in Tarane. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="music.youtube.com" />
+                <data android:scheme="https" android:host="youtu.be" />
+                <data android:scheme="https" android:host="open.spotify.com" android:pathPrefix="/track" />
+                <data android:scheme="https" android:host="open.spotify.com" android:pathPrefix="/playlist" />
+                <data android:scheme="https" android:host="open.spotify.com" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="open.spotify.com" android:pathPrefix="/artist" />
+            </intent-filter>
+            <!-- Share Sheet target: Share -> Tarane from Spotify, YouTube, WhatsApp, or Instagram. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
         <receiver android:name=".update.UpdateReceiver" android:exported="false" />

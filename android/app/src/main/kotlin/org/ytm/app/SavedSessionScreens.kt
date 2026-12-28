@@ -1,5 +1,6 @@
 package org.ytm.app
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.activity.compose.BackHandler
 import org.ytm.app.core.LocalDownloadedSongs
@@ -105,16 +106,18 @@ internal fun SavedSessionScreen(music: MusicRepository, model: PlayerModel, id: 
     val glass = LocalGlass.current
     val all by music.sessions.sessions.collectAsStateWithLifecycle(initialValue = null)
     val session = all?.firstOrNull { it.id == id }
-    // Another phone may have changed it; asking Drive is one small request when nothing did.
-    LaunchedEffect(Unit) { music.drive.refreshSessions() }
-    // Deleted (here, or on another phone): nothing left to show.
+    // Deleted: nothing left to show.
     LaunchedEffect(all, session) { if (all != null && session == null) close() }
     if (session == null) return
     val tracks = remember(session) { session.songs.map { it.track() } }
     val export = org.ytm.app.core.rememberPlaylistExporter(music, session.name) { tracks }
+    val customCovers by music.playlistCovers.covers.collectAsStateWithLifecycle()
+    val coverKey = "session:$id"
+    val customCover = customCovers[coverKey]
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var editingCover by remember { mutableStateOf(false) }
 
     var selected by remember(id, session.songs, session.removedPositions) { mutableStateOf(emptySet<Int>()) }
     val selection = selected
@@ -132,7 +135,15 @@ internal fun SavedSessionScreen(music: MusicRepository, model: PlayerModel, id: 
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = Dimens.gap),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    CoverMosaic(tracks, Modifier.size(220.dp).shadow(28.dp, Shapes.card, ambientColor = glass.glow, spotColor = glass.glow))
+                    val coverMod = Modifier
+                        .size(220.dp)
+                        .shadow(28.dp, Shapes.card, ambientColor = glass.glow, spotColor = glass.glow)
+                        .clickable { editingCover = true }
+                    if (customCover != null) {
+                        org.ytm.app.core.CustomPlaylistCoverArt(customCover, coverMod)
+                    } else {
+                        CoverMosaic(tracks, coverMod)
+                    }
                     Text(session.name, style = MaterialTheme.typography.headlineMedium, color = glass.ink,
                         textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.dp))
                     val minutes = session.songs.sumOf { it.durationS ?: 0 } / 60
@@ -151,6 +162,8 @@ internal fun SavedSessionScreen(music: MusicRepository, model: PlayerModel, id: 
                             GlassIconButton(Icons.Filled.MoreVert, "More", size = 48.dp) { menu = true }
                             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                                 org.ytm.app.core.PlaylistExportItems(export) { menu = false }
+                                DropdownMenuItem(text = { Text("Customize cover") }, onClick = { menu = false; editingCover = true },
+                                    leadingIcon = { Icon(Icons.Filled.Edit, null) })
                                 DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true },
                                     leadingIcon = { Icon(Icons.Filled.Edit, null) })
                                 DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; deleting = true },
@@ -207,4 +220,13 @@ internal fun SavedSessionScreen(music: MusicRepository, model: PlayerModel, id: 
         },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
     )
+    if (editingCover) {
+        PlaylistCoverMakerDialog(
+            defaultTitle = session.name,
+            existing = customCover,
+            onSave = { music.playlistCovers.set(coverKey, it) },
+            onReset = { music.playlistCovers.clear(coverKey) },
+            onDismiss = { editingCover = false },
+        )
+    }
 }

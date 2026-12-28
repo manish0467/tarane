@@ -16,8 +16,11 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal class AndroidSecrets(context: Context) : SecretStore {
-    private val root = File(context.noBackupFilesDir, "credentials")
+internal class AndroidSecrets(
+    context: Context,
+    profileId: String = DEFAULT_PROFILE_ID,
+) : SecretStore {
+    private val root = AccountProfileStore.credentialsDir(context, profileId)
 
     @Synchronized
     override fun get(name: String): ByteArray? = try {

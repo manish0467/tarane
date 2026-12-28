@@ -259,15 +259,19 @@ class DriveSync internal constructor(
         mutable.value = DriveState(available = clientId.isNotEmpty())
     }
 
+    /** Cancels any previously scheduled background Drive sync jobs while Drive sync is disabled. */
+    internal fun cancelScheduled(context: Context) {
+        runCatching {
+            val work = WorkManager.getInstance(context)
+            work.cancelUniqueWork(PERIODIC)
+            work.cancelUniqueWork(NOW)
+        }
+    }
+
     /** Starts syncing about twice a day, on any network, and once now; when connected. */
     internal fun schedule(context: Context) {
-        if (state.value.account == null) return
-        val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-        val work = WorkManager.getInstance(context)
-        work.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<DriveSyncWorker>(12, TimeUnit.HOURS).setConstraints(network).build())
-        work.enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<DriveSyncWorker>().setConstraints(network).build())
+        // Google Drive sync is currently disabled; local Backup & Restore replaces it.
+        cancelScheduled(context)
     }
 
     private fun accessToken(): String {
@@ -416,13 +420,9 @@ class DriveSignInActivity : Activity() {
     }
 }
 
-/** Syncs with Drive in the background (see [DriveSync.schedule]). */
+/** Background Drive sync worker (disabled no-op while Google Drive sync is turned off). */
 class DriveSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val drive = (applicationContext as YtmApplication).music.drive
-        if (drive.state.value.account == null) return Result.success()
-        return if (drive.sync()) Result.success() else Result.retry()
-    }
+    override suspend fun doWork(): Result = Result.success()
 }
 
 // The file in Drive: the snapshot as gzipped JSON. Field names are kept short; version 1.

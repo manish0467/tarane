@@ -45,7 +45,7 @@ class DownloadRepository internal constructor(
         state.withLock {
             val rows = dao.all()
             val attempts = rows.mapTo(HashSet()) { it.attempt }
-            val songs = rows.mapTo(HashSet()) { it.videoId }
+            val songs = rows.mapTo(HashSet()) { safeFileId(it.videoId) }
             // Every file a download makes starts with its attempt: 1a2b….m4a, ….m4a.part, ….copy.
             storage.listFiles()?.filter { it.isFile && it.name.substringBefore('.') !in attempts }?.forEach { it.delete() }
             File(app.filesDir, "covers").listFiles()?.filter { it.isFile && it.name.substringBefore('.') !in songs }?.forEach { it.delete() }
@@ -192,7 +192,7 @@ class DownloadRepository internal constructor(
             .forEach { saveCover(it.videoId) }
     }
 
-    private fun coverFile(id: String) = File(app.filesDir, "covers/$id.jpg")
+    private fun coverFile(id: String) = File(app.filesDir, "covers/${safeFileId(id)}.jpg")
 
     /** Smart Offline's downloads: queue [tracks] as its own, leaving yours untouched. */
     suspend fun enqueueSmart(tracks: List<Track>) {
@@ -407,7 +407,9 @@ class DownloadRepository internal constructor(
                     put(MediaStore.Audio.Media.IS_MUSIC, 1)
                     put(MediaStore.Audio.Media.TITLE, row.title)
                     put(MediaStore.Audio.Media.ARTIST, row.track().artists.joinToString { it.name })
+                    row.track().artists.firstOrNull()?.name?.let { put(MediaStore.Audio.Media.ALBUM_ARTIST, it) }
                     put(MediaStore.Audio.Media.ALBUM, row.album)
+                    row.duration?.takeIf { it > 0 }?.let { put(MediaStore.Audio.Media.DURATION, it * 1000L) }
                 }
                 val inserted = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                     ?: throw IOException("Could not create MediaStore entry")
@@ -493,14 +495,17 @@ class DownloadRepository internal constructor(
     }
 
     private fun publicName(row: DownloadRow): String {
+        val safeId = safeFileId(row.videoId)
         val display = (row.track().artists.map { it.name } + row.title).joinToString(" - ")
             .map { if (it.isISOControl() || it in "<>:\"/\\|?*") '_' else it }
-            .joinToString("").take(75).trim(' ', '.').ifBlank { row.videoId }
-        return "$display [${row.videoId}].m4a"
+            .joinToString("").take(75).trim(' ', '.').ifBlank { safeId }
+        return "$display [$safeId].m4a"
     }
 
+    private fun safeFileId(id: String): String = id.replace(':', '_')
+
     private companion object {
-        val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
+        val VIDEO_ID = Regex("(?:[A-Za-z0-9_-]{11}|sp:t:[A-Za-z0-9_-]{4,})")
     }
 }
 

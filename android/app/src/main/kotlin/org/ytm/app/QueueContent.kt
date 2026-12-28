@@ -76,6 +76,17 @@ import org.ytm.app.core.edgeSafeHorizontalDrag
 import org.ytm.app.core.rememberTick
 import kotlin.math.roundToInt
 
+/** Formats the combined remaining duration of upcoming queue items (e.g. "41 min left", "1h 12m left"). */
+internal fun formatQueueRemaining(durationsMs: List<Long?>): String? {
+    val totalMs = durationsMs.sumOf { (it ?: 0L).coerceAtLeast(0L) }
+    if (totalMs <= 0L) return null
+    val totalMins = (totalMs / 60_000L).toInt()
+    if (totalMins < 1) return "<1 min left"
+    val hours = totalMins / 60
+    val mins = totalMins % 60
+    return if (hours > 0) "${hours}h ${mins}m left" else "$totalMins min left"
+}
+
 /** How tall a queue row is; reordering moves a row one slot per this much drag. */
 private val ROW = 64.dp
 
@@ -131,7 +142,16 @@ internal fun InlineQueue(model: PlayerModel, state: Playing, modifier: Modifier 
         item(key = "next-heading") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    QueueHeading(if (upcoming.isEmpty()) "Nothing up next" else "Next in queue · ${upcoming.size}")
+                    val remainingLabel = remember(upcoming) {
+                        formatQueueRemaining(upcoming.map { it.value.mediaMetadata.durationMs })
+                    }
+                    QueueHeading(
+                        if (upcoming.isEmpty()) "Nothing up next"
+                        else buildString {
+                            append("Next in queue · ${upcoming.size}")
+                            if (remainingLabel != null) append(" · $remainingLabel")
+                        },
+                    )
                 }
                 // Clear everything after the song playing, last first so the indices hold.
                 if (upcoming.isNotEmpty() && !jam.guest && selection.isEmpty()) TextButton(onClick = {
@@ -150,10 +170,46 @@ internal fun InlineQueue(model: PlayerModel, state: Playing, modifier: Modifier 
                 TextButton(onClick = { selected = emptySet() }) { Text("Cancel") }
             }
         }
-        if (canSteer) item(key = "steer-radio") {
-            FilterChip(selected = false, enabled = online && !steering, onClick = { steer = true },
-                label = { Text(if (steering) "Picking songs…" else "Steer the radio") },
-                modifier = Modifier.padding(horizontal = Dimens.gutter))
+        if (canSteer || jam.code == null || list.firstVisibleItemIndex > 1) item(key = "queue-actions") {
+            val scope = rememberCoroutineScope()
+            val automixOn = (preferences?.crossfadeSeconds ?: 0) > 0 && preferences?.smartAutomix == true
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Dimens.gutter, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (list.firstVisibleItemIndex > 1 && current != null) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { scope.launch { list.animateScrollToItem(0) } },
+                        label = { Text("Jump to playing") },
+                    )
+                }
+                if (jam.code == null) {
+                    FilterChip(
+                        selected = automixOn,
+                        onClick = {
+                            scope.launch {
+                                if (automixOn) {
+                                    model.settings.smartAutomix(false)
+                                } else {
+                                    if ((preferences?.crossfadeSeconds ?: 0) == 0) model.settings.crossfade(6)
+                                    model.settings.smartAutomix(true)
+                                }
+                            }
+                        },
+                        label = { Text(if (automixOn) "AutoMix · On" else "AutoMix") },
+                    )
+                }
+                if (canSteer) {
+                    FilterChip(
+                        selected = false,
+                        enabled = online && !steering,
+                        onClick = { steer = true },
+                        label = { Text(if (steering) "Picking songs…" else "Steer radio") },
+                    )
+                }
+            }
         }
         items(upcoming, key = { it.value.mediaId }) { (index, item) ->
             QueueRow(model, state, index, item, playing = false, playingNow = false,

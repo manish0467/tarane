@@ -1,0 +1,8 @@
+{
+  "4a8cdb44891ed57b8ff5a023b6bec7137c48708f": ["knurling-rs/defmt", "LICENSE-MIT", "LICENSE-APACHE"],
+  "7fdc590466ea63ca2367ac10fb1b881fe561f1a8": ["projectfluent/fluent-langneg-rs", "LICENSE-MIT", "LICENSE-APACHE"],
+  "6d7714243a71b304ddd32aff94193a2cdd66b6e7": ["XAMPPRocky/fluent-templates", "LICENSE-MIT", "LICENSE-APACHE"],
+  "d0715d5b7cca72e228d6e6c4de154bd30dfdd06a": ["zbraniecki/pluralrules", "intl_pluralrules/LICENSE-MIT", "intl_pluralrules/LICENSE-APACHE"],
+  "65683b3eb73a1818287357ddf2c3fddd23d281d4": ["DelSkayn/rquickjs", "LICENSE"],
+  "00cd7e313cf73c78637161831ff17f8f53f7b824": ["mozilla/uniffi-rs", "LICENSE"]
+}

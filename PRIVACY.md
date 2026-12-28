@@ -1,18 +1,17 @@
 # Privacy Policy
 
-Tarane has no account of its own, no ads and no analytics. The app talks only to the services
-below, and only for the features that need them.
+Tarane adds no ads and requires no Tarane account. This document covers the development
+build. Released builds through 1.3.0 have different sign-in reporting, described below.
 
 - **YouTube Music and Google** (`music.youtube.com`, `youtube.com`, `youtubei.googleapis.com`,
   `googlevideo.com`, `googleusercontent.com`, `accounts.google.com`): browsing, search, playback,
   downloads, and your library, likes and playlists. Your sign-in itself stays on your phone.
   When signed in, Tarane can also report songs you play to your YouTube watch history (off by
   default; Settings, "YouTube watch history").
-- **Tarane's sign-up list** (on Neon, `neon.tech`), when you sign in with Google: the
-  account's email address, name and YouTube handle, and the app's version, so Tarane's developer
-  knows who uses it. The phone remembers the last recorded email and app version to skip duplicate
-  requests. Nothing about what you play or search is sent. To have your entry deleted,
-  email [alenboshdev@gmail.com](mailto:alenboshdev@gmail.com).
+- **Earlier Google sign-ins:** builds through 1.3.0 could send your email address, name,
+  YouTube handle and app version to the developer's sign-in list on Neon, which records
+  timestamps. This build stops those reports. Updating does not delete old records.
+  They are never used for release mail. Request removal at [alenboshdev@gmail.com](mailto:alenboshdev@gmail.com).
 - **MusicBrainz** (`musicbrainz.org`), when you choose Soundtracks in Search, or open About this
   song: the name you searched for, or the song's title and artist, to find official soundtrack
   albums or a recording's credits and release.
@@ -24,28 +23,49 @@ below, and only for the features that need them.
   find non-music parts of music videos to skip. It never learns which video is playing.
 - **Last.fm** (`ws.audioscrobbler.com`) and **ListenBrainz** (`api.listenbrainz.org`), only after you
   connect an account: the songs you play (title, artist, album, length and when you played them).
-- **Spotify** (`spotify.com`), only when you bring playlists over from Spotify, to read the ones you
-  pick. The transfer also downloads a public file it needs from `code.thetadev.de`.
+- **Spotify** (`spotify.com`, `api-partner.spotify.com`), only when you sign in to a Spotify
+  profile or bring playlists over from Spotify: browsing, search, library, likes, and the playlists
+  you pick. Your Spotify sign-in stays on your phone. Playlist transfer also downloads a public file
+  it needs from `code.thetadev.de`.
+- **Wikidata** (`www.wikidata.org`), when "Artist socials & official links" is on in Settings:
+  the artist's name, to look up their public Instagram, X, and official website links. No account or
+  login is sent.
+- **Instagram** (`www.instagram.com`), only when you turn on "Live Instagram posts on Artist pages"
+  and sign in inside the app (or configure your own self-hosted bridge): fetches public posts and
+  Reels for artists you open. Your Instagram session cookies stay encrypted in Android Keystore on
+  your phone and are never exported in backups.
+- **Discord** (`gateway.discord.gg`), only when you turn on Discord Rich Presence and save a token
+  in Settings: the currently playing song's title and artist. Your token stays encrypted in Android
+  Keystore and is never exported in backups.
 - **Listen together** (`jam.gettarane.workers.dev`, on Cloudflare), only while you're in a room: the
   room code, the name you show in the room, the queue and the play state; what you send in it
   (reactions, votes, chat and voice notes), passed on to the others in the room and not kept; and
   whether your phone is on a call (only that: not who with), so the room can pause or carry on. No
-  music and no account details. A room's data is deleted when it ends; the relay keeps only counts of
+  music and no account details. Anyone with the room code can preview the current song title,
+  artist, playback status and participant count without joining. A room's data is deleted when it ends; the relay keeps only counts of
   rooms and people.
-- **Listening now**, while music plays: the app tells the same relay about every four
-  minutes, under a random ID made up by the app, and says when playback stops. Nothing else
-  is sent. The relay keeps active IDs in memory and expires them after ten minutes without a ping.
-  It stores aggregate peak counts, and the Tarane website shows the current count.
+- **Listening now** is automatic for all playback, including local files and signed-out use.
+  There is no switch to disable it. At playback start and about every four minutes while
+  playing, Tarane sends the Jam relay a temporary random ID and a stop flag. Pausing or
+  stopping ends the session; resuming uses a new ID. The counter sends no song or account
+  details. Cloudflare can see your IP address. The relay holds active IDs in memory, expires
+  them after ten minutes without a ping, and stores aggregate peaks. The website shows
+  the estimated current session count. Playback still works if the counter is unreachable.
 - **Updates** (on by default in builds with an in-app updater): when you open or return to Tarane,
   it checks the Tarane website for the latest release if the last successful check was at least
   12 hours ago or it has never received an answer. If the website check fails, it asks GitHub
   (`api.github.com`). It downloads the release from `github.com` when you choose to update.
   Turn off automatic checks in Settings, About.
-- **Google Drive** (`googleapis.com`), only after you connect it in Settings, Sync: your play
-  history and Jams (what Replay, History and Jam stats are made from) and the listening sessions you
-  save as playlists, in Tarane's hidden folder in your own Drive, so your other phones have them too.
-  Tarane can't see anything else in your Drive. Disconnect in Settings to stop, and choose there to
-  delete it from Drive as well.
+- **Wi-Fi Web Remote** is off by default. Anyone with the private link on your network can
+  see track details, lyrics and queue entries and control playback and volume. The connection
+  uses unencrypted HTTP; use trusted networks only. Browsers may fetch artwork from its host.
+  Turn off the remote to invalidate the link.
+- **LAN Cast, local crash logs and JSON/ZIP backups**: speakers may fetch media from the
+  streaming service. Crash logs stay local unless shared. Backups include history and custom
+  covers; the storage provider you choose can access exported files.
+- **Drive sync in earlier builds** (`googleapis.com`): after you connected Google Drive, Tarane
+  could save play history, Jam history and saved listening sessions in its private Drive folder.
+  This development build disables sync. Disabling it does not remove older backups.
 - **Android's backup** (Google, when backup is on in your phone's settings): your play history
   (what Replay, History and Jam stats are made from) goes into your phone's backup in your Google
   account, about once a day, so it comes back when you install Tarane on a new or reset phone.
@@ -53,6 +73,16 @@ below, and only for the features that need them.
 
 The Tarane website (`tarane.gettarane.workers.dev`) sets no cookies. Your browser asks the relay
 for live counts. The website's server fetches release details and downloads from GitHub.
+
+## Optional release emails
+
+The website takes separate requests for the next beta and the next stable release. Cloudflare
+processes your request and uses the IP address for rate limiting. Neon stores the email address,
+topic, random link token, and request, confirmation and sending times. The mail provider processes
+the address and message for delivery. Confirm each notice separately. Use its removal link or
+email the maintainer to withdraw. The daily cleanup removes unconfirmed requests after seven days,
+confirmed requests after 90 days or seven days after a send attempt, whichever comes first.
+These limits apply to the live mailing table; provider logs and backups may have different lifetimes.
 
 ## Contact
 
@@ -132,3 +162,17 @@ else. Generation stops when the provider reports no quota left.
 Android Auto spoken requests use the same Make a Mix path as the phone when Make a Mix is
 on, and an ordinary YouTube Music search otherwise. Listening history is never sent in
 the car, because there is no way to ask there.
+
+### Artist Clips & Reels (opt-in)
+
+Off by default (`Settings → Browsing → Artist Clips & Reels feed`). When turned on and opened,
+Tarane fetches clips strictly for artists you follow or listen to most:
+
+- **YouTube channel RSS** (`https://www.youtube.com/feeds/videos.xml?channel_id=...`) — public,
+  zero-login feeds for artists with a `UC...` channel ID.
+- **Instagram public embed pages** (`https://www.instagram.com/reel/<shortcode>/embed/`) — used
+  only when you play an Instagram Reel inline, resolving direct CDN `.mp4` URLs hosted on
+  `*.cdninstagram.com` or `*.fbcdn.net` without cookies.
+
+AutoEq headphone profiles, Daylist mixes, custom `.lrc` parsing, and shareable EQ codes run
+entirely on your device with no network requests.

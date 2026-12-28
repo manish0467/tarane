@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.drawBehind
@@ -188,11 +189,13 @@ fun DetailTopBar(
 @Composable
 fun ScreenHeading(title: String, subtitle: String? = null, action: (@Composable () -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter - 4.dp, top = 18.dp, bottom = Dimens.gap),
+        Modifier.fillMaxWidth().padding(start = Dimens.gutter, end = Dimens.gutter - 4.dp, top = 14.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineLarge)
+            val titleStyle = if (title.length > 12) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge
+            Text(title, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -399,14 +402,15 @@ fun ActionSheetRow(
 }
 
 @Composable
-private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = null) {
+private fun SongMenu(track: Track, playlistId: String? = null, setId: String? = null, compact: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     var snoozing by remember { mutableStateOf(false) }
     if (snoozing) SnoozeDialog(track) { snoozing = false }
-    IconButton(onClick = { open = true }) {
+    IconButton(onClick = { open = true }, modifier = if (compact) Modifier.size(34.dp) else Modifier) {
         Icon(
             Icons.Filled.MoreVert,
             contentDescription = "More options for ${track.title}",
+            modifier = if (compact) Modifier.size(20.dp) else Modifier,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -569,7 +573,10 @@ fun SnoozeDialog(track: Track, close: () -> Unit) {
                         Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+                ) {
                     Snooze.CHOICES.forEachIndexed { i, (label, _) -> GlassChip(label, length == i) { length = i } }
                 }
             }
@@ -592,6 +599,9 @@ val LocalOpenTarget = staticCompositionLocalOf<(Target) -> Unit> { {} }
 
 /** Opens the AI song information view, or null when the feature is off; provided by the app. */
 val LocalAboutSong = staticCompositionLocalOf<((Track) -> Unit)?> { null }
+
+/** Opens an Instagram Reel inline inside Tarane (`url`, `title`, optional direct `videoUrl`). */
+val LocalOpenReel = staticCompositionLocalOf<((url: String, title: String, directVideoUrl: String?) -> Unit)?> { null }
 
 /** Whether the playing song is actually playing (not paused), for the row's equalizer. */
 val LocalNowPlayingActive = staticCompositionLocalOf { false }
@@ -679,7 +689,7 @@ fun TrackRow(
     val actions = LocalSongActions.current
     val playing = track.id == LocalNowPlayingId.current
     // Offline, a song that isn't on the phone is greyed out, like a streaming app's.
-    val unavailable = LocalPlayableOffline.current?.let { track.id !in it } == true
+    val unavailable = LocalPlayableOffline.current?.let { !playableOffline(track.id, it) } == true
     val feedback = LocalFeedback.current
     val holdMillis = LocalHoldToLikeMillis.current.takeIf { selected == null }
     fun tap() {
@@ -702,7 +712,7 @@ fun TrackRow(
                     Modifier.combinedClickable(onLongClick = toggleSelection,
                         onLongClickLabel = toggleSelection?.let { "Select song" }, onClick = ::tap)
                 } else Modifier.songHold(track.id, holdMillis, ::tap, toggleSelection) { actions.likeSong(track) })
-                .padding(start = Dimens.gutter, end = 4.dp, top = Dimens.gapSmall, bottom = Dimens.gapSmall),
+                .padding(start = Dimens.gutter, end = 8.dp, top = 7.dp, bottom = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -820,17 +830,18 @@ fun CardShelf(
                                 }
                             }
                         }
-                        if (song != null) SongMenu(song)
-                        else if (manage != null) IconButton(onClick = { manage(card) }) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Manage ${card.title}", tint = glass.inkDim)
+                        if (song != null) SongMenu(song, compact = true)
+                        else if (manage != null) IconButton(onClick = { manage(card) }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Manage ${card.title}", modifier = Modifier.size(18.dp), tint = glass.inkDim)
                         }
                         if (card.target is Target.Playlist && LocalHomeLayout.current != null && manage == null) {
                             var open by remember(card.target) { mutableStateOf(false) }
                             Box {
-                                IconButton(onClick = { open = true }) {
+                                IconButton(onClick = { open = true }, modifier = Modifier.size(34.dp)) {
                                     Icon(
                                         Icons.Filled.MoreVert,
                                         contentDescription = "More options for ${card.title}",
+                                        modifier = Modifier.size(20.dp),
                                         tint = glass.inkDim,
                                     )
                                 }

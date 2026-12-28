@@ -9,6 +9,7 @@
         <service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync" tools:node="merge" />
         <receiver android:name=".CancelDownloadReceiver" android:exported="false" />
         <activity android:name="org.ytm.app.core.GoogleSignInActivity" android:exported="false" />
+        <activity android:name="org.ytm.app.core.InstagramSignInActivity" android:exported="false" />
         <!-- Google Drive sync: the OAuth client (empty: none in this build), and where Google's
              browser sign-in sends its answer back (DriveSync). -->
         <meta-data android:name="tarane.drive.clientId" android:value="${driveClientId}" />

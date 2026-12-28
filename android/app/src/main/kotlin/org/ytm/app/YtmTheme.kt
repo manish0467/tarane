@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import org.ytm.app.core.AccentPreset
 import org.ytm.app.core.ArtAccent
 import org.ytm.app.core.ArtColors
 import org.ytm.app.core.Glass
@@ -35,6 +36,7 @@ import org.ytm.app.core.LocalGlass
 import org.ytm.app.core.LocalNowPlayingColors
 import org.ytm.app.core.Motion
 import org.ytm.app.core.ThemeMode
+import org.ytm.app.core.UiStyle
 import org.ytm.app.core.vivid
 import kotlin.math.abs
 import kotlin.math.max
@@ -79,8 +81,8 @@ private val Type = Typography().let { base ->
         bodyMedium = base.bodyMedium.inter(FontWeight.Normal),
         bodySmall = base.bodySmall.inter(FontWeight.Normal),
         labelLarge = base.labelLarge.inter(FontWeight.SemiBold),
-        labelMedium = base.labelMedium.inter(FontWeight.Medium),
-        labelSmall = base.labelSmall.inter(FontWeight.Medium),
+        labelMedium = base.labelMedium.inter(FontWeight.Medium).copy(fontFeatureSettings = "tnum"),
+        labelSmall = base.labelSmall.inter(FontWeight.Medium).copy(fontFeatureSettings = "tnum"),
     )
 }
 
@@ -102,17 +104,35 @@ private fun onAccent(accent: Color): Color {
     return if ((l + 0.05f) / 0.05f > 1.05f / (l + 0.05f)) Color(0xFF120A0A) else Color.White
 }
 
-private fun glass(dark: Boolean, glow: Color, blur: Boolean, motion: Boolean) = if (dark) Glass(
-    dark = true, page = Page, raised = Raised,
-    fill = GlassTone.copy(alpha = 0.045f), fillStrong = GlassTone.copy(alpha = 0.085f),
-    hairline = LineTone.copy(alpha = 0.09f), hairlineStrong = LineTone.copy(alpha = 0.16f),
-    ink = Ink, inkDim = InkDim, inkFaint = InkFaint, glow = glow, blur = blur, motion = motion,
-) else Glass(
-    dark = false, page = PageLight, raised = Color.White,
-    fill = Color.Black.copy(alpha = 0.04f), fillStrong = Color.Black.copy(alpha = 0.07f),
-    hairline = Color.Black.copy(alpha = 0.08f), hairlineStrong = Color.Black.copy(alpha = 0.14f),
-    ink = InkLight, inkDim = InkDimLight, inkFaint = InkFaintLight, glow = glow, blur = blur, motion = motion,
-)
+private fun glass(dark: Boolean, glow: Color, blur: Boolean, motion: Boolean, style: UiStyle, amoled: Boolean = false): Glass {
+    val base = when (style) {
+        UiStyle.GLASS -> if (dark) Glass(
+            dark = true, page = Page, raised = Raised,
+            fill = GlassTone.copy(alpha = 0.055f), fillStrong = GlassTone.copy(alpha = 0.105f),
+            hairline = LineTone.copy(alpha = 0.11f), hairlineStrong = LineTone.copy(alpha = 0.20f),
+            ink = Ink, inkDim = InkDim, inkFaint = InkFaint, glow = glow, blur = blur, motion = motion, style = style,
+        ) else Glass(
+            dark = false, page = PageLight, raised = Color.White,
+            fill = Color.Black.copy(alpha = 0.045f), fillStrong = Color.Black.copy(alpha = 0.085f),
+            hairline = Color.Black.copy(alpha = 0.09f), hairlineStrong = Color.Black.copy(alpha = 0.16f),
+            ink = InkLight, inkDim = InkDimLight, inkFaint = InkFaintLight, glow = glow, blur = blur, motion = motion, style = style,
+        )
+        UiStyle.MODERN -> if (dark) Glass(
+            dark = true, page = Color(0xFF0A090C), raised = Color(0xFF18151B),
+            fill = Color(0xFF151218), fillStrong = Color(0xFF211C25),
+            hairline = Color.White.copy(alpha = 0.075f), hairlineStrong = Color.White.copy(alpha = 0.14f),
+            ink = Color(0xFFFAF8F7), inkDim = Color(0xFFC2BAC7), inkFaint = Color(0xFF887F90),
+            glow = glow, blur = false, motion = motion, style = style,
+        ) else Glass(
+            dark = false, page = Color(0xFFF5F3F7), raised = Color.White,
+            fill = Color(0xFFFFFFFF), fillStrong = Color(0xFFECE9F1),
+            hairline = Color.Black.copy(alpha = 0.07f), hairlineStrong = Color.Black.copy(alpha = 0.13f),
+            ink = Color(0xFF17131B), inkDim = Color(0xFF5A5262), inkFaint = Color(0xFF888091),
+            glow = glow, blur = false, motion = motion, style = style,
+        )
+    }
+    return if (dark && amoled) base.copy(page = Color.Black, raised = Color(0xFF09090B)) else base
+}
 
 /** Pure Kotlin RGB (0..1) to HSV (h in 0..360, s in 0..1, v in 0..1) so theme math works in JVM unit tests. */
 private fun rgbToHsv(color: Color): Triple<Float, Float, Float> {
@@ -172,35 +192,37 @@ internal fun deriveTertiary(accent: Color, dark: Boolean): Color {
     return if (dark) raw else Color(ArtAccent.forLight(raw.toArgb()))
 }
 
-internal fun darkScheme(accent: Color): ColorScheme {
+internal fun darkScheme(accent: Color, amoled: Boolean = false): ColorScheme {
     val secondary = deriveSecondary(accent, dark = true)
     val tertiary = deriveTertiary(accent, dark = true)
+    val bg = if (amoled) Color.Black else Page
+    val raised = if (amoled) Color(0xFF0A0A0C) else Raised
     return darkColorScheme(
         primary = accent,
         onPrimary = onAccent(accent),
-        primaryContainer = accent.copy(alpha = 0.22f).compositeOver(Raised),
+        primaryContainer = accent.copy(alpha = 0.22f).compositeOver(raised),
         onPrimaryContainer = Ink,
         secondary = secondary,
         onSecondary = onAccent(secondary),
-        secondaryContainer = secondary.copy(alpha = 0.22f).compositeOver(Raised),
+        secondaryContainer = secondary.copy(alpha = 0.22f).compositeOver(raised),
         onSecondaryContainer = Ink,
         tertiary = tertiary,
         onTertiary = onAccent(tertiary),
-        tertiaryContainer = tertiary.copy(alpha = 0.22f).compositeOver(Raised),
+        tertiaryContainer = tertiary.copy(alpha = 0.22f).compositeOver(raised),
         onTertiaryContainer = Ink,
-        background = Page,
+        background = bg,
         onBackground = Ink,
-        surface = Page,
+        surface = bg,
         onSurface = Ink,
-        surfaceVariant = GlassTone.copy(alpha = 0.08f).compositeOver(Page),
+        surfaceVariant = GlassTone.copy(alpha = 0.08f).compositeOver(bg),
         onSurfaceVariant = InkDim,
-        surfaceContainerLowest = Page,
-        surfaceContainerLow = Raised,
-        surfaceContainer = GlassTone.copy(alpha = 0.05f).compositeOver(Raised),
-        surfaceContainerHigh = GlassTone.copy(alpha = 0.08f).compositeOver(Raised),
-        surfaceContainerHighest = GlassTone.copy(alpha = 0.12f).compositeOver(Raised),
+        surfaceContainerLowest = bg,
+        surfaceContainerLow = raised,
+        surfaceContainer = GlassTone.copy(alpha = 0.05f).compositeOver(raised),
+        surfaceContainerHigh = GlassTone.copy(alpha = 0.08f).compositeOver(raised),
+        surfaceContainerHighest = GlassTone.copy(alpha = 0.12f).compositeOver(raised),
         outline = InkFaint,
-        outlineVariant = LineTone.copy(alpha = 0.12f).compositeOver(Page),
+        outlineVariant = LineTone.copy(alpha = 0.12f).compositeOver(bg),
     )
 }
 
@@ -290,6 +312,9 @@ internal fun YtmTheme(
     colors: ArtColors?,
     mode: ThemeMode,
     reduceMotion: Boolean = false,
+    uiStyle: UiStyle = UiStyle.MODERN,
+    amoledBlack: Boolean = false,
+    accentPreset: AccentPreset = AccentPreset.TARANE,
     content: @Composable () -> Unit,
 ) {
     val dark = when (mode) {
@@ -299,12 +324,14 @@ internal fun YtmTheme(
     }
     val context = LocalContext.current
     val accent = colors?.accent
-        ?: if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(context).primary else Color(ArtAccent.DEFAULT)
-    val scheme = animated(if (dark) darkScheme(accent) else lightScheme(accent))
+        ?: if (accentPreset != AccentPreset.TARANE) Color(accentPreset.argb)
+        else if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(context).primary
+        else Color(ArtAccent.DEFAULT)
+    val scheme = animated(if (dark) darkScheme(accent, amoled = amoledBlack) else lightScheme(accent))
     val glow = animateColorAsState(vivid(accent), Motion.slowEffects(), label = "glow").value
     CompositionLocalProvider(
         LocalNowPlayingColors provides colors,
-        LocalGlass provides glass(dark, glow, rememberBlurAllowed(), rememberMotionAllowed(reduceMotion)),
+        LocalGlass provides glass(dark, glow, rememberBlurAllowed(), rememberMotionAllowed(reduceMotion), uiStyle, amoled = amoledBlack),
     ) {
         MaterialTheme(colorScheme = scheme, typography = Type, shapes = AppShapes, content = content)
     }
@@ -315,7 +342,7 @@ internal fun YtmTheme(
 internal fun NowPlayingTheme(content: @Composable () -> Unit) {
     val outer = LocalGlass.current
     val accent = LocalNowPlayingColors.current?.accent ?: Color(ArtAccent.DEFAULT)
-    CompositionLocalProvider(LocalGlass provides glass(true, outer.glow, outer.blur, outer.motion)) {
+    CompositionLocalProvider(LocalGlass provides glass(true, outer.glow, outer.blur, outer.motion, outer.style)) {
         MaterialTheme(colorScheme = animated(darkScheme(accent)), typography = Type, shapes = AppShapes, content = content)
     }
 }

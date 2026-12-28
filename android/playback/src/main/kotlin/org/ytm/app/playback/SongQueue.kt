@@ -96,8 +96,43 @@ private fun spread(items: List<MediaItem>, previous: String?, key: (MediaItem) -
     }
 }
 
+/** Testable smart shuffle helper: spreads artists apart so repeats are minimized. */
+internal fun <T> smartShuffleByArtist(items: List<T>, previousArtist: String? = null, artistKey: (T) -> String?): List<T> {
+    if (items.size <= 1) return items
+    data class Group(val key: String, val songs: List<T>, val offset: Double, var index: Int = 0) {
+        val left get() = songs.size - index
+        val place get() = (index + offset) / songs.size
+    }
+    val groups = items.shuffled()
+        .groupBy { artistKey(it)?.trim()?.lowercase()?.takeIf(String::isNotEmpty) ?: "__u_${System.identityHashCode(it)}" }
+        .map { (k, songs) -> Group(k, songs, Random.nextDouble()) }
+    val places = java.util.TreeSet(compareBy<Group> { it.place }.thenBy { it.key }).apply { addAll(groups) }
+    val sizes = java.util.TreeSet(compareByDescending<Group> { it.left }.thenBy { it.key }).apply { addAll(groups) }
+    val limit = groups.maxOfOrNull {
+        (it.left + (if (it.key == previousArtist) 1 else 0) + items.size - it.left) / (items.size - it.left + 1)
+    }?.coerceAtLeast(1) ?: 1
+    var last = previousArtist?.trim()?.lowercase()
+    return buildList {
+        for (left in items.size downTo 1) {
+            val biggest = sizes.first()
+            val first = places.first()
+            val g = when {
+                biggest.left.toLong() > limit.toLong() * (left - biggest.left) -> biggest
+                first.key == last -> places.higher(first) ?: first
+                else -> first
+            }
+            places.remove(g)
+            sizes.remove(g)
+            add(g.songs[g.index++])
+            last = g.key
+            if (g.left > 0) { places.add(g); sizes.add(g) }
+        }
+    }
+}
+
 private fun artist(item: MediaItem) = item.mediaMetadata.extras?.getString("artist")?.trim()?.lowercase()
-private fun shuffled(items: List<MediaItem>, previous: MediaItem?): List<MediaItem> {
+private fun shuffled(items: List<MediaItem>, previous: MediaItem?, smart: Boolean = true): List<MediaItem> {
+    if (!smart) return items.shuffled()
     val byArtist = items.shuffled().groupBy { artist(it) ?: it.mediaId }.values
     val byAlbum = byArtist.flatMap { group -> spread(group, null) { it.mediaMetadata.albumTitle?.toString() } }
     return spread(byAlbum, previous?.let(::artist), ::artist)
@@ -145,6 +180,7 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
     private fun autoplay() {
         if (!music.settings.current.autoplay || guest || filling) return
         if (engine.repeatMode != Player.REPEAT_MODE_OFF || engine.mediaItemCount == 0) return
+        if (engine.currentMediaItem?.let { org.ytm.app.core.isLocalTrackId(it.videoId) } == true) return
         if (paging?.isActive == true) return
         // Two songs from the end, so the next one is ready (and prefetched) before the queue runs out.
         if (engine.currentMediaItemIndex < engine.mediaItemCount - 2) return
@@ -199,7 +235,7 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
     private fun seekToPreviouslyPlayed() {
         val current = engine.currentMediaItem ?: return
         val offline = music.playableOffline.value
-        val previous = history.previous(current) { !hidden(it) && (offline == null || it.videoId in offline) }
+        val previous = history.previous(current) { !hidden(it) && (offline == null || org.ytm.app.core.playableOffline(it.videoId, offline)) }
         if (previous == null) {
             if (engine.isCurrentMediaItemSeekable) engine.seekTo(0)
             return
@@ -312,7 +348,7 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
         val songs = items()
         val ordered = if (enabled) {
             original = songs.map { it.mediaId }.toMutableList()
-            listOf(current) + shuffled(songs.filter { it.mediaId != current.mediaId }, current)
+            listOf(current) + shuffled(songs.filter { it.mediaId != current.mediaId }, current, music.settings.current.smartShuffle)
         } else {
             val positions = original!!.withIndex().associate { it.value to it.index }
             original = null
@@ -458,7 +494,7 @@ internal class SongQueue(private val engine: Player, private val music: MusicRep
                     val keep = (engine.currentMediaItemIndex + 2).coerceAtMost(engine.mediaItemCount)
                     val rest = items().drop(keep) + more
                     engine.removeMediaItems(keep, engine.mediaItemCount)
-                    append(shuffled(rest, engine.getMediaItemAt(keep - 1)))
+                    append(shuffled(rest, engine.getMediaItemAt(keep - 1), music.settings.current.smartShuffle))
                 }
                 pageStart += tracks.size
                 val next = cursor ?: break

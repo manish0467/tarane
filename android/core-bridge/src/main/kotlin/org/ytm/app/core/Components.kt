@@ -114,8 +114,34 @@ private fun Modifier.composedGlass(shape: Shape, tint: Color?, strong: Boolean):
  */
 fun Modifier.glassFill(shape: Shape, strong: Boolean = false): Modifier = composed {
     val glass = LocalGlass.current
-    clip(shape).background(if (strong) glass.fillStrong else glass.fill)
-        .border(1.dp, if (strong) glass.hairlineStrong else glass.hairline, shape)
+    if (glass.style == UiStyle.GLASS) {
+        val top = if (glass.dark) Color.White.copy(alpha = if (strong) 0.14f else 0.08f)
+        else Color.White.copy(alpha = if (strong) 0.72f else 0.52f)
+        val bot = if (strong) glass.fillStrong else glass.fill
+        val rim = if (glass.dark) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (strong) 0.30f else 0.22f),
+                    Color.White.copy(alpha = 0.08f),
+                    Color.White.copy(alpha = 0.04f),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.65f),
+                    Color.Black.copy(alpha = 0.08f),
+                ),
+            )
+        }
+        clip(shape)
+            .background(Brush.linearGradient(listOf(top, bot)))
+            .border(1.dp, rim, shape)
+    } else {
+        clip(shape)
+            .background(if (strong) glass.fillStrong else glass.fill)
+            .border(1.dp, if (strong) glass.hairlineStrong else glass.hairline, shape)
+    }
 }
 
 /** Fades content out over [edge] at the top and bottom, so a list melts into what's above and below it. */
@@ -152,7 +178,7 @@ fun GlowButton(text: String, icon: ImageVector? = null, modifier: Modifier = Mod
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         icon?.let { Icon(it, null, Modifier.size(20.dp), tint = ink) }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -174,7 +200,7 @@ fun GlassButton(text: String, icon: ImageVector? = null, modifier: Modifier = Mo
     ) {
         val ink = if (enabled) glass.ink else glass.inkFaint
         icon?.let { Icon(it, null, Modifier.size(20.dp), tint = ink) }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -277,15 +303,17 @@ fun PillSegmentedControl(options: List<String>, selected: Int, modifier: Modifie
         val segment = maxWidth / options.size
         val x by animateDpAsState(segment * selected, Motion.defaultSpatial(glass.motion), label = "segment")
         Box(Modifier.offset(x = x).width(segment).fillMaxHeight().clip(CircleShape).background(glass.ink))
+        val labelStyle = if (options.size >= 4) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
         Row(Modifier.fillMaxWidth().fillMaxHeight()) {
             options.forEachIndexed { index, label ->
                 val ink by animateColorAsState(if (index == selected) glass.page else glass.inkDim, Motion.fastEffects(), label = "segText")
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
                         .pressable { onSelect(index) }
-                        .semantics { role = Role.Tab; this.selected = index == selected },
+                        .semantics { role = Role.Tab; this.selected = index == selected }
+                        .padding(horizontal = 6.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1) }
+                ) { Text(label, style = labelStyle, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -307,6 +335,8 @@ fun ThinSlider(
     onSeekEnd: (Float) -> Unit,
     /** The played part's colour; the ink colour when null. */
     color: Color? = null,
+    /** Optional normalized 0..1 Most-Replayed heatmap curve merged directly into the track. */
+    heatmap: List<Float>? = null,
 ) {
     val glass = LocalGlass.current
     // The gesture handlers are set up once; read the latest callbacks through these.
@@ -354,13 +384,52 @@ fun ThinSlider(
                 })
             .drawBehind {
                 val h = thickness.toPx()
-                val top = (size.height - h) / 2f
+                val hasHeat = heatmap != null && heatmap.size >= 5
+                val top = if (hasHeat) size.height - h - 6.dp.toPx() else (size.height - h) / 2f
                 val radius = CornerRadius(h / 2f)
                 val played = color ?: glass.ink
+                val splitX = size.width * shown
+                if (hasHeat) {
+                    val pts = heatmap!!
+                    val waveH = (top - 2.dp.toPx()).coerceAtLeast(8.dp.toPx())
+                    val step = size.width / (pts.size - 1)
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(0f, top)
+                        pts.forEachIndexed { i, v ->
+                            val x = i * step
+                            val y = top - waveH * v.coerceIn(0f, 1f)
+                            if (i == 0) lineTo(x, y)
+                            else {
+                                val prevX = (i - 1) * step
+                                val prevY = top - waveH * pts[i - 1].coerceIn(0f, 1f)
+                                val midX = (prevX + x) * 0.5f
+                                cubicTo(midX, prevY, midX, y, x, y)
+                            }
+                        }
+                        lineTo(size.width, top)
+                        close()
+                    }
+                    // Unplayed wave silhouette
+                    drawPath(path, color = played.copy(alpha = 0.16f))
+                    // Played wave highlight clipped to current playback position
+                    drawContext.canvas.save()
+                    drawContext.canvas.clipRect(0f, 0f, splitX, top)
+                    drawPath(path, color = played.copy(alpha = if (dragging != null) 0.52f else 0.38f))
+                    drawContext.canvas.restore()
+                }
                 drawRoundRect((color ?: glass.ink).copy(alpha = if (color != null) 0.24f else 0.18f), Offset(0f, top),
                     androidx.compose.ui.geometry.Size(size.width, h), radius)
+                if (dragging != null && splitX > 2f) {
+                    // Subtle optical glow halo along the played track while scrubbing
+                    drawRoundRect(
+                        played.copy(alpha = 0.28f),
+                        Offset(0f, top - 3.dp.toPx()),
+                        androidx.compose.ui.geometry.Size(splitX, h + 6.dp.toPx()),
+                        CornerRadius((h + 6.dp.toPx()) / 2f),
+                    )
+                }
                 drawRoundRect(played.copy(alpha = if (dragging != null) 1f else 0.9f), Offset(0f, top),
-                    androidx.compose.ui.geometry.Size(size.width * shown, h), radius)
+                    androidx.compose.ui.geometry.Size(splitX, h), radius)
             },
     )
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShortText
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
@@ -117,8 +118,8 @@ internal fun StoryCardSheet(song: MediaItem, lyrics: Lyrics, first: Int, close: 
                 Text("This phone couldn't make the video. You can still share the words.", style = MaterialTheme.typography.bodyMedium, color = glass.inkDim)
             }
             Text("A silent video: in Instagram, add the song with the music sticker.", style = MaterialTheme.typography.bodySmall, color = glass.inkFaint)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
-                GlowButton("Share video", Icons.Filled.Movie, enabled = frame != null && making == null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                GlowButton("Video", Icons.Filled.Movie, enabled = frame != null && making == null) {
                     val ready = frame ?: return@GlowButton
                     failed = false
                     progress = 0f
@@ -132,7 +133,22 @@ internal fun StoryCardSheet(song: MediaItem, lyrics: Lyrics, first: Int, close: 
                         finally { making = null }
                     }
                 }
-                GlassButton("Share words", Icons.AutoMirrored.Filled.ShortText) {
+                GlassButton("Image", Icons.Filled.Image, enabled = frame != null && making == null) {
+                    val ready = frame ?: return@GlassButton
+                    scope.launch {
+                        val file = withContext(Dispatchers.Default) {
+                            val full = Bitmap.createBitmap(StoryCard.WIDTH, StoryCard.HEIGHT, Bitmap.Config.ARGB_8888)
+                            ready.draw(android.graphics.Canvas(full), ready.durationMs - 400)
+                            val outDir = java.io.File(context.cacheDir, "cards").apply { mkdirs() }
+                            val png = java.io.File(outDir, "tarane-lyric-card.png")
+                            java.io.FileOutputStream(png).use { full.compress(Bitmap.CompressFormat.PNG, 95, it) }
+                            full.recycle()
+                            png
+                        }
+                        shareImage(context, file, shareText(words, title, artist, song.mediaId))
+                    }
+                }
+                GlassButton("Words", Icons.AutoMirrored.Filled.ShortText) {
                     org.ytm.app.core.share(context, title, shareText(words, title, artist, song.mediaId))
                 }
             }
@@ -142,6 +158,16 @@ internal fun StoryCardSheet(song: MediaItem, lyrics: Lyrics, first: Int, close: 
 
 private fun shareText(words: String, title: String, artist: String, mediaId: String) =
     "“$words”\n— $title · $artist\n${org.ytm.app.core.Links.song(mediaId.substringBefore('/'))}"
+
+private fun shareImage(context: Context, file: java.io.File, text: String) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val send = Intent(Intent.ACTION_SEND).setType("image/png")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .putExtra(Intent.EXTRA_TEXT, text)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    send.clipData = ClipData.newRawUri("", uri)
+    context.startActivity(Intent.createChooser(send, "Share lyric card").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
 
 private fun shareVideo(context: Context, file: java.io.File, text: String) {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)

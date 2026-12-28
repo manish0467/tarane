@@ -28,10 +28,16 @@ object ArtAccent {
 
     /** The accent as an ARGB int, readable on dark surfaces. */
     fun of(bitmap: Bitmap): Int {
-        val small = if (bitmap.width == SIZE && bitmap.height == SIZE) bitmap
-        else Bitmap.createScaledBitmap(squareCrop(bitmap), SIZE, SIZE, true)
+        val cropped = if (bitmap.width == SIZE && bitmap.height == SIZE) bitmap else squareCrop(bitmap)
+        val small = if (cropped.width == SIZE && cropped.height == SIZE) cropped
+        else Bitmap.createScaledBitmap(cropped, SIZE, SIZE, true)
         val pixels = IntArray(SIZE * SIZE)
-        small.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
+        try {
+            small.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
+        } finally {
+            if (small !== cropped && small !== bitmap) small.recycle()
+            if (cropped !== bitmap) cropped.recycle()
+        }
         return readable(analyse(pixels))
     }
 
@@ -41,9 +47,16 @@ object ArtAccent {
      * page without inventing brightness a near-black sleeve doesn't have.
      */
     fun mesh(bitmap: Bitmap): IntArray {
-        val small = Bitmap.createScaledBitmap(squareCrop(bitmap), SIZE, SIZE, true)
+        val cropped = squareCrop(bitmap)
+        val small = if (cropped.width == SIZE && cropped.height == SIZE) cropped
+        else Bitmap.createScaledBitmap(cropped, SIZE, SIZE, true)
         val pixels = IntArray(SIZE * SIZE)
-        small.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
+        try {
+            small.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
+        } finally {
+            if (small !== cropped && small !== bitmap) small.recycle()
+            if (cropped !== bitmap) cropped.recycle()
+        }
         val half = SIZE / 2
         return IntArray(4) { q ->
             val x0 = (q % 2) * half

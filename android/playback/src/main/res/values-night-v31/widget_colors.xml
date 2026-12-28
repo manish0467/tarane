@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_bg">@android:color/system_neutral1_900</color>
-    <color name="widget_surface">@android:color/system_neutral2_800</color>
-    <color name="widget_stroke">@android:color/system_neutral2_700</color>
-    <color name="widget_title">@android:color/system_neutral1_50</color>
-    <color name="widget_subtitle">@android:color/system_neutral2_200</color>
-    <color name="widget_icon">@android:color/system_neutral1_100</color>
+    <color name="widget_bg">#BF12121C</color>
+    <color name="widget_surface">#24FFFFFF</color>
+    <color name="widget_stroke">#42FFFFFF</color>
+    <color name="widget_title">#FFFFFFFF</color>
+    <color name="widget_subtitle">#CCEAE6E2</color>
+    <color name="widget_lyric">#F0FFFFFF</color>
+    <color name="widget_icon">#FFF8F5F2</color>
     <color name="widget_accent">@android:color/system_accent1_200</color>
-    <color name="widget_on_accent">@android:color/system_accent1_900</color>
+    <color name="widget_on_accent">#FF120A0A</color>
 </resources>

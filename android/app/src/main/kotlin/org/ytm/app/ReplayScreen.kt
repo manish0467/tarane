@@ -18,7 +18,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -84,6 +86,7 @@ internal fun ReplayScreen(music: MusicRepository, model: PlayerModel, close: () 
     var written by remember { mutableStateOf<String?>(null) }
     var writing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var wrappedOpen by remember { mutableStateOf(false) }
 
     fun write(kind: AiReplayKind) {
         if (writing) return
@@ -128,6 +131,7 @@ internal fun ReplayScreen(music: MusicRepository, model: PlayerModel, close: () 
             return@LazyColumn
         }
         val minutes = list.sumOf { it.listenedMs } / 60_000
+        val wrappedStats = WrappedStats.compute(window.title, list)
         val songs = list.groupBy { it.videoId }.map { (_, p) -> TopSong(p.first(), p.size, p.sumOf { it.listenedMs }) }
             .sortedWith(compareByDescending<TopSong> { it.count }.thenByDescending { it.listenedMs })
         val artists = list.groupBy { it.artist.ifBlank { "Unknown" } }.map { (name, p) ->
@@ -139,6 +143,43 @@ internal fun ReplayScreen(music: MusicRepository, model: PlayerModel, close: () 
                 Stat("${list.size}", "plays", Modifier.weight(1f))
                 Stat("${songs.size}", "songs", Modifier.weight(1f))
                 Stat("${artists.size}", "artists", Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(
+                Modifier
+                    .padding(horizontal = Dimens.gutter, vertical = 4.dp)
+                    .fillMaxWidth()
+                    .glassFill(Shapes.card)
+                    .clickable { wrappedOpen = true }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                androidx.compose.material3.Icon(
+                    Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = glass.glow,
+                    modifier = Modifier.size(28.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        wrappedStats.personaTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = glass.ink,
+                    )
+                    Text(
+                        wrappedStats.personaTagline + if (wrappedStats.streakDays > 1) " · ${wrappedStats.streakDays}-day streak" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = glass.inkDim,
+                    )
+                }
+                androidx.compose.material3.Icon(
+                    Icons.Filled.Share,
+                    contentDescription = "Share Wrapped card",
+                    tint = glass.inkDim,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
         if (window == Period.WEEK || window == Period.MONTH) item { DayBars(list) }
@@ -161,8 +202,12 @@ internal fun ReplayScreen(music: MusicRepository, model: PlayerModel, close: () 
         } }
         message?.let { item { MessageRow(it) } }
         item {
-            Row(Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp)) {
-                GlowButton("Play your top songs", Icons.Filled.PlayArrow) { model.play(songs.take(50).map { it.play.track() }, 0) }
+            Row(
+                Modifier.padding(horizontal = Dimens.gutter, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                GlowButton("Play top songs", Icons.Filled.PlayArrow) { model.play(songs.take(50).map { it.play.track() }, 0) }
+                org.ytm.app.core.GlassButton("Share Wrapped", Icons.Filled.Share) { wrappedOpen = true }
             }
         }
         item { SectionHeader("Top songs") }
@@ -195,6 +240,14 @@ internal fun ReplayScreen(music: MusicRepository, model: PlayerModel, close: () 
                     Text("${artist.listenedMs / 60_000} min · ${artist.count} plays", style = MaterialTheme.typography.bodySmall, color = glass.inkDim)
                 }
             }
+        }
+    }
+
+    if (wrappedOpen) {
+        val currentList = plays.orEmpty()
+        if (currentList.isNotEmpty()) {
+            val stats = remember(currentList, window) { WrappedStats.compute(window.title, currentList) }
+            WrappedStorySheet(stats = stats, onDismiss = { wrappedOpen = false })
         }
     }
 

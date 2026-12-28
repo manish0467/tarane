@@ -4,6 +4,7 @@
 package org.ytm.app.playback
 
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.FlagSet
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -26,10 +27,41 @@ import java.util.concurrent.CopyOnWriteArrayList
  * CrossfadeController found and explains this; this follows its fix, the incoming song on the
  * second player and a role swap.)
  */
-internal class PlayerSwitch(private val first: ExoPlayer, private val second: ExoPlayer) {
+internal class PlayerSwitch(
+    private val first: ExoPlayer,
+    private val createStandby: () -> ExoPlayer,
+    initialHandleAudioFocus: Boolean = true,
+) {
+    private var secondInstance: ExoPlayer? = null
     var active: ExoPlayer = first
         private set
-    val standby: ExoPlayer get() = if (active === first) second else first
+
+    /** Standby player if already instantiated, without eagerly allocating a second ExoPlayer. */
+    val standbyOrNull: ExoPlayer? get() = if (active === first) secondInstance else first
+
+    /** Standby player, lazily created only when a crossfade actually arms the next song. */
+    val standby: ExoPlayer
+        get() = if (active === first) {
+            secondInstance ?: createStandby().also { created ->
+                created.addListener(gate(created))
+                secondInstance = created
+            }
+        } else {
+            first
+        }
+    private var handleAudioFocus: Boolean = initialHandleAudioFocus
+
+    fun setHandleAudioFocus(handle: Boolean) {
+        if (handleAudioFocus == handle) return
+        handleAudioFocus = handle
+        active.setAudioAttributes(AudioAttributes.DEFAULT, handle)
+        standbyOrNull?.setAudioAttributes(AudioAttributes.DEFAULT, false)
+    }
+
+    fun setWakeMode(wakeMode: Int) {
+        active.setWakeMode(wakeMode)
+        standbyOrNull?.setWakeMode(wakeMode)
+    }
 
     private val listeners = CopyOnWriteArrayList<Player.Listener>()
 
@@ -49,7 +81,8 @@ internal class PlayerSwitch(private val first: ExoPlayer, private val second: Ex
                     }
                     "release" -> if (arguments.isEmpty()) {
                         first.release()
-                        second.release()
+                        secondInstance?.release()
+                        secondInstance = null
                         return null
                     }
                     "equals" -> return proxy === arguments.firstOrNull()
@@ -62,7 +95,6 @@ internal class PlayerSwitch(private val first: ExoPlayer, private val second: Ex
 
     init {
         first.addListener(gate(first))
-        second.addListener(gate(second))
     }
 
     /** Passes a real player's events on to the listeners while it's the active one, as [player]'s. */
@@ -89,7 +121,10 @@ internal class PlayerSwitch(private val first: ExoPlayer, private val second: Ex
      * its tracks and details, and where playback stands, as a song ending on its own would.
      */
     fun swap() {
+        val outgoing = active
         active = standby
+        outgoing.setAudioAttributes(AudioAttributes.DEFAULT, false)
+        active.setAudioAttributes(AudioAttributes.DEFAULT, handleAudioFocus)
         val now = active
         val item = now.currentMediaItem
         val events = Player.Events(FlagSet.Builder().addAll(

@@ -1,5 +1,10 @@
 package org.ytm.app.playback
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -15,21 +20,24 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.sqrt
 
 /**
  * The sleep timer, owned by the playback service rather than a screen, so it keeps
  * counting when the app's screens are gone and only the service is playing.
  *
- * It's gentle: the music fades out over the last minute (less for a short timer), or over
- * the last seconds of the final song in song-count mode, rather than stopping mid-note. Once
- * it has paused, the volume is back where it was for the next time you press play.
+ * Smoothly fades audio out over the final 30 seconds (or last 15 seconds of the final song
+ * in end-of-song mode) instead of cutting off abruptly. Optionally listens for a gentle shake
+ * while active to extend the timer by +10 minutes with eyes closed.
  */
 object SleepTimer {
     /** [until] value for stopping at the end of a song. */
     const val END_OF_SONG = -1L
-    /** How long a timer fades out at most, and how long the end of a song does. */
-    private const val FADE_MS = 60_000L
+    /** How long a timer fades out at most (smooth 30s fade-out), and how long the end of a song does. */
+    private const val FADE_MS = 30_000L
     private const val SONG_FADE_MS = 15_000L
+    private const val SHAKE_G_THRESHOLD = 2.35f
+    private const val SHAKE_COOLDOWN_MS = 3_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val state = MutableStateFlow<Long?>(null)
@@ -41,6 +49,9 @@ object SleepTimer {
     val remainingSongs = remaining.asStateFlow()
     private val completed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val ended = completed.asSharedFlow()
+    private val shakeEvents = MutableSharedFlow<Int>(extraBufferCapacity = 1)
+    /** Emits added minutes when the listener shakes the phone to extend an active timer. */
+    val extendedByShake = shakeEvents.asSharedFlow()
     private val level = MutableStateFlow(1f)
     /** How loud the music plays for the timer: 1, falling to 0 as it fades out. */
     val volume = level.asStateFlow()
@@ -48,6 +59,63 @@ object SleepTimer {
     internal var player: Player? = null
     /** Sets the player's volume again (the service's, which reads [volume]). */
     internal var applyVolume: () -> Unit = {}
+
+    @Volatile var shakeToExtendEnabled: Boolean = true
+        set(value) {
+            field = value
+            updateShakeSensor()
+        }
+
+    private var sensorManager: SensorManager? = null
+    private var shakeRegistered = false
+    private var lastShakeAt = 0L
+
+    private val shakeListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (!shakeToExtendEnabled || state.value == null) return
+            val gx = event.values[0] / SensorManager.GRAVITY_EARTH
+            val gy = event.values[1] / SensorManager.GRAVITY_EARTH
+            val gz = event.values[2] / SensorManager.GRAVITY_EARTH
+            val gForce = sqrt(gx * gx + gy * gy + gz * gz)
+            val now = SystemClock.elapsedRealtime()
+            if (gForce >= SHAKE_G_THRESHOLD && now - lastShakeAt >= SHAKE_COOLDOWN_MS) {
+                lastShakeAt = now
+                extend(10)
+                shakeEvents.tryEmit(10)
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+    internal fun attachContext(context: Context) {
+        sensorManager = context.applicationContext.getSystemService(SensorManager::class.java)
+        updateShakeSensor()
+    }
+
+    internal fun detachContext() {
+        unregisterShakeSensor()
+        sensorManager = null
+    }
+
+    private fun updateShakeSensor() {
+        val want = shakeToExtendEnabled && state.value != null
+        if (want) registerShakeSensor() else unregisterShakeSensor()
+    }
+
+    private fun registerShakeSensor() {
+        if (shakeRegistered) return
+        val sm = sensorManager ?: return
+        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        // Normal ~5 Hz rate with 500 ms hardware FIFO batching minimizes AP wakeups during sleep timers.
+        shakeRegistered = sm.registerListener(shakeListener, accel, SensorManager.SENSOR_DELAY_NORMAL, 500_000)
+    }
+
+    private fun unregisterShakeSensor() {
+        if (!shakeRegistered) return
+        runCatching { sensorManager?.unregisterListener(shakeListener) }
+        shakeRegistered = false
+    }
 
     /** Pause after [minutes], or cancel the timer with null. */
     fun set(minutes: Int?) {
@@ -75,6 +143,7 @@ object SleepTimer {
         setLevel(1f)
         remaining.value = songs
         state.value = deadline
+        updateShakeSensor()
         job = when (deadline) {
             null -> null
             END_OF_SONG -> scope.launch { fadeOutSong() }
@@ -82,7 +151,7 @@ object SleepTimer {
         }
     }
 
-    /** Waits for the fade, lowers the volume to nothing by [deadline], then pauses. */
+    /** Waits for the fade, lowers the volume smoothly to nothing by [deadline], then pauses. */
     private suspend fun fadeOutAt(deadline: Long) {
         val total = deadline - SystemClock.elapsedRealtime()
         val fade = FADE_MS.coerceAtMost(total / 2).coerceAtLeast(0)
@@ -117,6 +186,7 @@ object SleepTimer {
         state.value = null
         chosenMinutes.value = null
         remaining.value = 0
+        updateShakeSensor()
         job?.cancel()
         job = null
         player?.pause()
@@ -152,7 +222,6 @@ object SleepTimer {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            // Paused by hand while it faded: it plays at full volume when resumed, with the timer still set.
             if (!playWhenReady && level.value < 1f && state.value != null) {
                 val deadline = state.value
                 if (deadline == END_OF_SONG) setLevel(1f)

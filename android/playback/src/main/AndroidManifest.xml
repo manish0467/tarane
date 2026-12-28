@@ -28,6 +28,52 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_now_playing_info" />
         </receiver>
+        <receiver android:name=".ArtworkPosterWidget" android:exported="true" android:label="@string/widget_poster_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_poster_info" />
+        </receiver>
+        <receiver android:name=".GlassCapsuleWidget" android:exported="true" android:label="@string/widget_capsule_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_capsule_info" />
+        </receiver>
+        <receiver android:name=".LiveLyricsWidget" android:exported="true" android:label="@string/widget_lyrics_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_live_lyrics_info" />
+        </receiver>
+        <receiver android:name=".SmartMixesWidget" android:exported="true" android:label="@string/widget_smart_mixes_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_smart_mixes_info" />
+        </receiver>
         <receiver android:name=".WidgetActionReceiver" android:exported="false" />
+        <service
+            android:name=".PlaybackTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_music"
+            android:label="Tarane"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".LockLyricsWallpaperService"
+            android:exported="true"
+            android:label="Tarane Live Lyrics"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/lock_lyrics_wallpaper" />
+        </service>
     </application>
 </manifest>

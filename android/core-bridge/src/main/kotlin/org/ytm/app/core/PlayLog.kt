@@ -15,6 +15,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import uniffi.ytm_ffi.Link
 import uniffi.ytm_ffi.Thumb
@@ -91,6 +93,12 @@ data class JamReactionRow(
 @Entity(tableName = "jam_votes", primaryKeys = ["jamId", "videoId"])
 data class JamVoteRow(val jamId: String, val videoId: String, val up: Int, val down: Int)
 
+/** Lightweight aggregate totals for listening activity without loading every [PlayRow] into RAM. */
+data class PlaySummary(
+    val plays: Int = 0,
+    val totalMs: Long = 0L,
+)
+
 @Dao
 internal interface PlayDao {
     @Insert
@@ -107,6 +115,91 @@ internal interface PlayDao {
 
     @Query("SELECT * FROM plays ORDER BY playedAt DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<PlayRow>>
+
+    @Query("SELECT COUNT(*) AS plays, COALESCE(SUM(listenedMs), 0) AS totalMs FROM plays")
+    fun observeSummary(): Flow<PlaySummary>
+
+    @Query(
+        """
+        SELECT p.* FROM plays p
+        INNER JOIN (
+            SELECT videoId, COUNT(*) AS cnt, SUM(listenedMs) AS totalMs, MAX(playedAt) AS lastAt
+            FROM plays
+            GROUP BY videoId
+            ORDER BY cnt DESC, totalMs DESC, lastAt DESC
+            LIMIT :limit
+        ) g ON p.videoId = g.videoId AND p.playedAt = g.lastAt
+        GROUP BY p.videoId
+        ORDER BY g.cnt DESC, g.totalMs DESC, g.lastAt DESC
+        """,
+    )
+    fun observeMostPlayed(limit: Int): Flow<List<PlayRow>>
+
+    @Query(
+        """
+        SELECT p.* FROM plays p
+        INNER JOIN (
+            SELECT videoId, COUNT(*) AS cnt, MAX(playedAt) AS lastAt
+            FROM plays
+            GROUP BY videoId
+            HAVING cnt >= 2 AND lastAt < :cutoffMs
+            ORDER BY cnt DESC, lastAt ASC
+            LIMIT :limit
+        ) g ON p.videoId = g.videoId AND p.playedAt = g.lastAt
+        GROUP BY p.videoId
+        ORDER BY g.cnt DESC, g.lastAt ASC
+        """,
+    )
+    fun observeForgottenFavorites(cutoffMs: Long, limit: Int): Flow<List<PlayRow>>
+
+    @Query(
+        """
+        SELECT p.* FROM plays p
+        INNER JOIN (
+            SELECT videoId, COUNT(*) AS cnt, MAX(playedAt) AS lastAt
+            FROM plays
+            GROUP BY videoId
+            HAVING cnt >= 2
+            ORDER BY cnt DESC, lastAt ASC
+            LIMIT :limit
+        ) g ON p.videoId = g.videoId AND p.playedAt = g.lastAt
+        GROUP BY p.videoId
+        ORDER BY g.cnt DESC, g.lastAt ASC
+        """,
+    )
+    fun observeFrequentTracks(limit: Int): Flow<List<PlayRow>>
+
+    @Query(
+        """
+        SELECT p.* FROM plays p
+        INNER JOIN (
+            SELECT videoId, MIN(playedAt) AS firstAt, MAX(playedAt) AS lastAt
+            FROM plays
+            GROUP BY videoId
+            ORDER BY firstAt DESC
+            LIMIT :limit
+        ) g ON p.videoId = g.videoId AND p.playedAt = g.lastAt
+        GROUP BY p.videoId
+        ORDER BY g.firstAt DESC
+        """,
+    )
+    fun observeRecentlyAdded(limit: Int): Flow<List<PlayRow>>
+
+    @Query(
+        """
+        SELECT p.* FROM plays p
+        INNER JOIN (
+            SELECT videoId, MAX(playedAt) AS lastAt
+            FROM plays
+            GROUP BY videoId
+            ORDER BY lastAt DESC
+            LIMIT :limit
+        ) g ON p.videoId = g.videoId AND p.playedAt = g.lastAt
+        GROUP BY p.videoId
+        ORDER BY g.lastAt DESC
+        """,
+    )
+    fun observeLatestPerVideo(limit: Int): Flow<List<PlayRow>>
 
     @Query("SELECT * FROM plays WHERE jamId IS NOT NULL ORDER BY playedAt DESC")
     fun observeJamPlays(): Flow<List<PlayRow>>
@@ -285,6 +378,29 @@ class PlayLog internal constructor(app: Application) {
 
     /** The latest [limit] plays, newest first; a new play shows the moment it's logged. */
     fun observeRecent(limit: Int = 500): Flow<List<PlayRow>> = dao.observeRecent(limit)
+
+    /** Lightweight total play count and listened duration computed directly in SQLite. */
+    fun observeSummary(): Flow<PlaySummary> = dao.observeSummary()
+
+    /** Latest unique play row per song, newest first — bounded for O(1) RAM. */
+    fun observeLatestPerVideo(limit: Int = 500): Flow<List<PlayRow>> = dao.observeLatestPerVideo(limit)
+
+    /** SQLite-backed Smart Playlist query returning at most [limit] tracks without loading full history. */
+    fun observeSmartPlaylist(
+        kind: SmartPlaylistKind,
+        offlineTracks: Flow<List<Track>>,
+        limit: Int = 50,
+    ): Flow<List<Track>> = when (kind) {
+        SmartPlaylistKind.OFFLINE_READY -> offlineTracks.map { tracks -> tracks.distinctBy { it.id }.take(limit) }
+        SmartPlaylistKind.MOST_PLAYED -> dao.observeMostPlayed(limit).map { rows -> rows.map { it.track() } }
+        SmartPlaylistKind.FORGOTTEN_FAVORITES -> {
+            val cutoff = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
+            combine(dao.observeForgottenFavorites(cutoff, limit), dao.observeFrequentTracks(limit)) { stale, frequent ->
+                (if (stale.isNotEmpty()) stale else frequent).map { it.track() }
+            }
+        }
+        SmartPlaylistKind.RECENTLY_ADDED -> dao.observeRecentlyAdded(limit).map { rows -> rows.map { it.track() } }
+    }
 
     fun observeJamPlays(): Flow<List<PlayRow>> = dao.observeJamPlays()
 

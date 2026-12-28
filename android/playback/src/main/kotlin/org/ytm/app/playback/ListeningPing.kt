@@ -7,70 +7,74 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.ytm.app.core.ListeningCount
 import org.ytm.app.core.ListeningCount.Say
-import org.ytm.app.core.MusicRepository
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
+import java.util.concurrent.TimeUnit
 
 /** Tells the Jam server this app is playing music, for the website's "listening now" count. */
 internal class ListeningPing(
     private val player: Player,
-    private val music: MusicRepository,
-    private val scope: CoroutineScope,
+    private val serviceScope: CoroutineScope,
+    private val appScope: CoroutineScope,
 ) : Player.Listener {
-    private val id = ListeningCount.newId()
-    private var counted = false
+    private var id = ListeningCount.newId()
     private var lastSaidAt: Long? = null
     private var loop: Job? = null
+    private val sendLock = Mutex()
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         loop?.cancel()
-        tick()
+        tick(isPlaying)
         if (isPlaying) {
-            loop = scope.launch {
-                while (isActive) {
-                    delay(CHECK_MS)
-                    tick()
+            loop = serviceScope.launch {
+                while (player.isPlaying) {
+                    delay(ListeningCount.INTERVAL_MS)
+                    tick(player.isPlaying)
                 }
             }
         }
     }
 
-    private fun tick() {
+    fun close() {
+        player.removeListener(this)
+        onIsPlayingChanged(false)
+    }
+
+    private fun tick(playing: Boolean) {
         val now = SystemClock.elapsedRealtime()
-        // Always on: every phone playing counts in the website's "listening now".
-        when (ListeningCount.next(player.isPlaying, true, counted, lastSaidAt, now)) {
-            Say.PLAYING -> { counted = true; lastSaidAt = now; send(stop = false) }
-            Say.STOPPED -> { counted = false; lastSaidAt = null; send(stop = true) }
+        when (ListeningCount.next(playing, lastSaidAt, now)) {
+            Say.PLAYING -> { lastSaidAt = now; send(stop = false) }
+            Say.STOPPED -> {
+                lastSaidAt = null
+                send(stop = true)
+                id = ListeningCount.newId()
+            }
             Say.NOTHING -> {}
         }
     }
 
     private fun send(stop: Boolean) {
-        val body = ListeningCount.body(id, stop).toByteArray()
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                try {
-                    val connection = URL(ListeningCount.URL).openConnection() as HttpURLConnection
+        val body = ListeningCount.body(id, stop)
+        // Preserve start/stop order on rapid pauses. A final stop can outlive the service.
+        appScope.launch {
+            sendLock.withLock {
+                withContext(Dispatchers.IO) {
+                    val request = Request.Builder().url(ListeningCount.URL)
+                        .post(body.toRequestBody("application/json".toMediaType())).build()
                     try {
-                        connection.requestMethod = "POST"
-                        connection.connectTimeout = TIMEOUT_MS
-                        connection.readTimeout = TIMEOUT_MS
-                        connection.doOutput = true
-                        connection.setRequestProperty("Content-Type", "application/json")
-                        connection.outputStream.use { it.write(body) }
-                        connection.responseCode
-                    } finally {
-                        connection.disconnect()
+                        client.newCall(request).execute().close()
+                    } catch (_: IOException) {
+                        Log.d(TAG, "Listening count unavailable")
                     }
-                } catch (e: IOException) {
-                    // Offline or the server is away: the count misses this phone for a few minutes.
-                    Log.d(TAG, "listening count not sent: ${e.message}")
                 }
             }
         }
@@ -78,7 +82,7 @@ internal class ListeningPing(
 
     private companion object {
         const val TAG = "ListeningPing"
-        const val CHECK_MS = 30_000L
-        const val TIMEOUT_MS = 10_000
+        // No account cookies, authentication headers, or redirects.
+        val client = OkHttpClient.Builder().followRedirects(false).callTimeout(10, TimeUnit.SECONDS).build()
     }
 }

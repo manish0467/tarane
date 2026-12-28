@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -60,6 +61,7 @@ internal class LiveLyrics(
 ) : Player.Listener {
     private val live = MutableStateFlow<LiveLine?>(null)
     val state: StateFlow<LiveLine?> = live.asStateFlow()
+    private val playingFlow = MutableStateFlow(false)
 
     private var mode = LiveLyricsMode.OFF
     private var foreground = true
@@ -90,10 +92,14 @@ internal class LiveLyrics(
                 update()
             }
         }
+        playingFlow.value = player.isPlaying
         scope.launch {
-            while (isActive) {
-                if (player.isPlaying) update()
-                delay(250)
+            playingFlow.collectLatest { playing ->
+                if (!playing) return@collectLatest
+                while (isActive) {
+                    update()
+                    delay(250)
+                }
             }
         }
     }
@@ -102,7 +108,12 @@ internal class LiveLyrics(
         player.removeListener(this)
         ProcessLifecycleOwner.get().lifecycle.removeObserver(lifecycle)
         queue.showLyric(null)
+        LockLyricsState.update(null)
         pill.hide()
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        playingFlow.value = isPlaying
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
@@ -114,8 +125,13 @@ internal class LiveLyrics(
     private fun update() {
         val item = player.currentMediaItem
         val id = item?.videoId
-        if (mode == LiveLyricsMode.OFF || id == null) {
+        val wallpaperActive = LockLyricsState.hasActiveEngine()
+        val overlayActive = music.settings.current.lockScreenPlayer
+        val widgetActive = NowPlayingWidget.hasPlacedWidgets(context)
+        val activePlayback = player.playbackState != Player.STATE_IDLE && player.playbackState != Player.STATE_ENDED
+        if ((mode == LiveLyricsMode.OFF && !wallpaperActive && !overlayActive && !widgetActive) || id == null || !activePlayback) {
             live.value = null
+            LockLyricsState.update(null)
             render()
             return
         }
@@ -130,12 +146,30 @@ internal class LiveLyrics(
                 update()
             }
         }
+        val metadata = item.mediaMetadata
+        val title = metadata.title?.toString().orEmpty()
+        val artist = metadata.artist?.toString().orEmpty()
         if (lines.isEmpty()) {
             live.value = null
+            if (wallpaperActive) {
+                LockLyricsState.update(
+                    LockLyricsSnapshot(
+                        videoId = id,
+                        title = title,
+                        artist = artist,
+                        artwork = metadata.artworkUri,
+                        prevLine = null,
+                        line = null,
+                        nextLine = null,
+                        sung = 0f,
+                        playing = player.isPlaying,
+                    ),
+                )
+            }
             render()
             return
         }
-        val position = player.currentPosition
+        val position = (player.currentPosition + music.trackExtras.lyricsOffsetMs(id)).coerceAtLeast(0L)
         val index = lines.indexOfLast { it.startMs.toLong() <= position }
         val current = lines.getOrNull(index)
         // How far into the line, by time: to its end, else the next line, else a few seconds.
@@ -150,11 +184,10 @@ internal class LiveLyrics(
         val chunk = pieces.getOrNull(at)
         val nextChunk = pieces.getOrNull(at + 1)
             ?: lines.getOrNull(index + 1)?.let { chunks(it.text).firstOrNull() }
-        val metadata = item.mediaMetadata
-        live.value = LiveLine(
+        val liveLine = LiveLine(
             videoId = id,
-            title = metadata.title?.toString().orEmpty(),
-            artist = metadata.artist?.toString().orEmpty(),
+            title = title,
+            artist = artist,
             artwork = metadata.artworkUri,
             // Before the first line, a note while the intro plays.
             line = current?.text ?: "♪",
@@ -166,6 +199,26 @@ internal class LiveLyrics(
             duration = player.duration.coerceAtLeast(0),
             playing = player.isPlaying,
         )
+        live.value = liveLine
+        val prevLineText = if (index > 0) lines.getOrNull(index - 1)?.text else null
+        if (widgetActive) {
+            NowPlayingWidget.updateLyric(context, id, liveLine.line, prevLineText, liveLine.next)
+        }
+        if (wallpaperActive) {
+            LockLyricsState.update(
+                LockLyricsSnapshot(
+                    videoId = id,
+                    title = title,
+                    artist = artist,
+                    artwork = metadata.artworkUri,
+                    prevLine = prevLineText,
+                    line = liveLine.line,
+                    nextLine = liveLine.next,
+                    sung = sung,
+                    playing = player.isPlaying,
+                ),
+            )
+        }
         render()
     }
 
