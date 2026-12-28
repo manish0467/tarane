@@ -3,9 +3,14 @@
   "checkpoint_id": "01MAX3NJ7P5GH7CQW2W5NK95RM",
   "strategy": "manual-commit",
   "branch": "feat/tarane-release-readiness",
-  "checkpoints_count": 53,
+  "checkpoints_count": 54,
   "files_touched": [
+    ".gitignore",
+    "Cargo.lock",
+    "Cargo.toml",
+    "crates/ytm-core/Cargo.toml",
     "crates/ytm-core/src/lyrics.rs",
+    "crates/ytm-core/src/transfer/mod.rs",
     "crates/ytm-core/src/transfer/spotify.rs",
     "crates/ytm-core/src/ytm.rs",
     "crates/ytm-ffi/src/account.rs",
@@ -16,6 +21,9 @@
     "crates/ytm-ffi/src/lib.rs",
     "crates/ytm-ffi/src/library.rs",
     "crates/ytm-ffi/src/lyrics.rs",
+    "crates/ytm-ffi/src/tests.rs",
+    "server/Cargo.lock",
+    "server/smoke/Cargo.lock",
     "server/src/lib.rs"
   ],
   "sessions": [
@@ -36,6 +44,12 @@
       "transcript": "/2/full.jsonl",
       "content_hash": "/2/content_hash.txt",
       "prompt": "/2/prompt.txt"
+    },
+    {
+      "metadata": "/3/metadata.json",
+      "transcript": "/3/full.jsonl",
+      "content_hash": "/3/content_hash.txt",
+      "prompt": "/3/prompt.txt"
     }
   ],
   "redaction": {

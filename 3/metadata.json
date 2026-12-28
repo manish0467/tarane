@@ -1,0 +1,52 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "01MAX3NJ7P5GH7CQW2W5NK95RM",
+  "session_id": "90c7328f-9821-4f03-9701-3f9681f97867",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-28T01:19:15.201542655Z",
+  "branch": "feat/tarane-release-readiness",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    ".gitignore",
+    "Cargo.lock",
+    "Cargo.toml",
+    "crates/ytm-core/Cargo.toml",
+    "crates/ytm-core/src/lyrics.rs",
+    "crates/ytm-core/src/transfer/mod.rs",
+    "crates/ytm-core/src/transfer/spotify.rs",
+    "crates/ytm-core/src/ytm.rs",
+    "crates/ytm-ffi/src/account.rs",
+    "crates/ytm-ffi/src/ai.rs",
+    "crates/ytm-ffi/src/browse.rs",
+    "crates/ytm-ffi/src/downloads.rs",
+    "crates/ytm-ffi/src/integrations.rs",
+    "crates/ytm-ffi/src/lib.rs",
+    "crates/ytm-ffi/src/library.rs",
+    "crates/ytm-ffi/src/lyrics.rs",
+    "crates/ytm-ffi/src/tests.rs",
+    "server/Cargo.lock",
+    "server/smoke/Cargo.lock",
+    "server/src/lib.rs"
+  ],
+  "agent": "Antigravity",
+  "model": "",
+  "turn_id": "ecb395b64a78",
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 1
+  }
+}
