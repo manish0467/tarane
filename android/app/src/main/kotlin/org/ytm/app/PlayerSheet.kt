@@ -245,7 +245,10 @@ internal fun SharedCover(song: MediaItem, layer: CoverLayer, sheet: PlayerSheet)
                 val side = layer.full?.width?.roundToInt()?.takeIf { it > 0 }
                     ?: (constraints.maxWidth * 0.86f).roundToInt().coerceAtLeast(1)
                 val placeable = measurable.measure(Constraints.fixed(side, side))
-                layout(side, side) { placeable.place(0, 0) }
+                // All translations below use window coordinates. Reporting the artwork's
+                // size here lets Compose center an oversized child in landscape, shifting
+                // the thumbnail above its slot. Keep the origin fixed in either direction.
+                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
             }
             .graphicsLayer {
                 val mini = layer.mini
