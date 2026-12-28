@@ -3,7 +3,7 @@
   "checkpoint_id": "01MAX3S40K3CX3PTS2MK8RHVVX",
   "strategy": "manual-commit",
   "branch": "feat/tarane-release-readiness",
-  "checkpoints_count": 8,
+  "checkpoints_count": 53,
   "files_touched": [
     "PRIVACY.md",
     "android/app/src/main/AndroidManifest.xml",
@@ -14,15 +14,18 @@
     "android/app/src/main/kotlin/org/ytm/app/PlaybackControls.kt",
     "android/app/src/main/kotlin/org/ytm/app/PlayerModel.kt",
     "android/app/src/main/kotlin/org/ytm/app/PlayerScreen.kt",
+    "android/app/src/main/kotlin/org/ytm/app/QrCodeSheet.kt",
     "android/app/src/main/kotlin/org/ytm/app/QueueContent.kt",
     "android/app/src/main/kotlin/org/ytm/app/ReplayScreen.kt",
     "android/app/src/main/kotlin/org/ytm/app/SavedSessionScreens.kt",
     "android/app/src/main/kotlin/org/ytm/app/SettingsBackup.kt",
     "android/app/src/main/kotlin/org/ytm/app/SettingsScreen.kt",
     "android/app/src/main/kotlin/org/ytm/app/SleepTimerSheet.kt",
+    "android/app/src/main/kotlin/org/ytm/app/SmartPlaylistScreen.kt",
     "android/app/src/main/kotlin/org/ytm/app/SpotifyTransferScreen.kt",
     "android/app/src/main/kotlin/org/ytm/app/StoryCardSheet.kt",
     "android/app/src/main/kotlin/org/ytm/app/YtmTheme.kt",
+    "android/app/src/test/kotlin/org/ytm/app/ViralFeaturesTest.kt",
     "android/core-bridge/src/main/AndroidManifest.xml",
     "android/core-bridge/src/main/kotlin/org/ytm/app/core/AndroidSecrets.kt",
     "android/core-bridge/src/main/kotlin/org/ytm/app/core/ArtAccent.kt",
@@ -45,7 +48,10 @@
     "android/playback/src/main/AndroidManifest.xml",
     "android/playback/src/main/kotlin/org/ytm/app/playback/AutoLibrary.kt",
     "android/playback/src/main/kotlin/org/ytm/app/playback/Crossfader.kt",
+    "android/playback/src/main/kotlin/org/ytm/app/playback/DiscordPresence.kt",
     "android/playback/src/main/kotlin/org/ytm/app/playback/LiveLyrics.kt",
+    "android/playback/src/main/kotlin/org/ytm/app/playback/LockLyricsWallpaperService.kt",
+    "android/playback/src/main/kotlin/org/ytm/app/playback/LockScreenPlayerOverlay.kt",
     "android/playback/src/main/kotlin/org/ytm/app/playback/NowPlayingWidget.kt",
     "android/playback/src/main/kotlin/org/ytm/app/playback/PlaybackService.kt",
     "android/playback/src/main/kotlin/org/ytm/app/playback/PlayerSwitch.kt",
@@ -54,13 +60,16 @@
     "android/playback/src/main/kotlin/org/ytm/app/playback/SleepTimer.kt",
     "android/playback/src/main/kotlin/org/ytm/app/playback/SongQueue.kt",
     "android/playback/src/main/kotlin/org/ytm/app/playback/StreamSources.kt",
+    "android/playback/src/main/kotlin/org/ytm/app/playback/WifiWebRemote.kt",
     "android/playback/src/main/res/drawable/widget_background.xml",
     "android/playback/src/main/res/layout/widget_now_playing_expanded.xml",
     "android/playback/src/main/res/layout/widget_now_playing_vertical.xml",
     "android/playback/src/main/res/values-night-v31/widget_colors.xml",
     "android/playback/src/main/res/values-v31/widget_colors.xml",
     "android/playback/src/main/res/values/widget_colors.xml",
-    "android/playback/src/main/res/values/widget_strings.xml"
+    "android/playback/src/main/res/values/widget_strings.xml",
+    "android/playback/src/test/kotlin/org/ytm/app/playback/AudioPowerFeaturesTest.kt",
+    "android/playback/src/test/kotlin/org/ytm/app/playback/DiscordPresenceTest.kt"
   ],
   "sessions": [
     {
@@ -74,19 +83,25 @@
       "transcript": "/1/full.jsonl",
       "content_hash": "/1/content_hash.txt",
       "prompt": ""
+    },
+    {
+      "metadata": "/2/metadata.json",
+      "transcript": "/2/full.jsonl",
+      "content_hash": "/2/content_hash.txt",
+      "prompt": "/2/prompt.txt"
     }
   ],
   "redaction": {
-    "replacements": 40,
+    "replacements": 316,
     "layers": {
       "betterleaks": 0,
       "connection_string": 0,
       "credential_key": 0,
-      "credential_value": 1,
-      "credentialed_uri": 0,
-      "entropy": 41,
+      "credential_value": 17,
+      "credentialed_uri": 1,
+      "entropy": 301,
       "key_context": 0,
-      "provider_token": 0,
+      "provider_token": 1,
       "shell_stdin": 0
     }
   }
