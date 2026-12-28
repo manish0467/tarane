@@ -3,10 +3,15 @@
   "checkpoint_id": "01MAX3V5V69GVW9JRSB0A7WG94",
   "strategy": "manual-commit",
   "branch": "feat/tarane-release-readiness",
-  "checkpoints_count": 53,
+  "checkpoints_count": 54,
   "files_touched": [
+    "tarane-site/public/index.html",
     "tarane-site/public/jam/index.html",
-    "tarane-site/src/index.js"
+    "tarane-site/public/main.js",
+    "tarane-site/public/privacy/index.html",
+    "tarane-site/public/styles.css",
+    "tarane-site/src/index.js",
+    "tarane-site/wrangler.jsonc"
   ],
   "sessions": [
     {
@@ -26,6 +31,12 @@
       "transcript": "/2/full.jsonl",
       "content_hash": "/2/content_hash.txt",
       "prompt": "/2/prompt.txt"
+    },
+    {
+      "metadata": "/3/metadata.json",
+      "transcript": "/3/full.jsonl",
+      "content_hash": "/3/content_hash.txt",
+      "prompt": "/3/prompt.txt"
     }
   ],
   "redaction": {
