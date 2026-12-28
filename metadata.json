@@ -3,9 +3,11 @@
   "checkpoint_id": "01MAX3S40K3CX3PTS2MK8RHVVX",
   "strategy": "manual-commit",
   "branch": "feat/tarane-release-readiness",
-  "checkpoints_count": 53,
+  "checkpoints_count": 54,
   "files_touched": [
+    "NOTICE",
     "PRIVACY.md",
+    "android/app/build.gradle.kts",
     "android/app/src/main/AndroidManifest.xml",
     "android/app/src/main/kotlin/org/ytm/app/AboutSongScreen.kt",
     "android/app/src/main/kotlin/org/ytm/app/DownloadsScreen.kt",
@@ -25,7 +27,10 @@
     "android/app/src/main/kotlin/org/ytm/app/SpotifyTransferScreen.kt",
     "android/app/src/main/kotlin/org/ytm/app/StoryCardSheet.kt",
     "android/app/src/main/kotlin/org/ytm/app/YtmTheme.kt",
+    "android/app/src/main/kotlin/org/ytm/app/update/UpdateRelease.kt",
+    "android/app/src/main/kotlin/org/ytm/app/update/Updater.kt",
     "android/app/src/test/kotlin/org/ytm/app/ViralFeaturesTest.kt",
+    "android/app/src/test/kotlin/org/ytm/app/update/UpdateReleaseTest.kt",
     "android/core-bridge/src/main/AndroidManifest.xml",
     "android/core-bridge/src/main/kotlin/org/ytm/app/core/AndroidSecrets.kt",
     "android/core-bridge/src/main/kotlin/org/ytm/app/core/ArtAccent.kt",
@@ -34,10 +39,13 @@
     "android/core-bridge/src/main/kotlin/org/ytm/app/core/DownloadRepository.kt",
     "android/core-bridge/src/main/kotlin/org/ytm/app/core/DownloadWorker.kt",
     "android/core-bridge/src/main/kotlin/org/ytm/app/core/DriveSync.kt",
+    "android/core-bridge/src/main/kotlin/org/ytm/app/core/ListeningCount.kt",
     "android/core-bridge/src/main/kotlin/org/ytm/app/core/MusicUi.kt",
     "android/core-bridge/src/main/kotlin/org/ytm/app/core/PlayLog.kt",
     "android/core-bridge/src/main/kotlin/org/ytm/app/core/PlaybackSettings.kt",
+    "android/core-bridge/src/main/kotlin/org/ytm/app/core/SignUps.kt",
     "android/core-bridge/src/main/kotlin/org/ytm/app/core/YtmApplication.kt",
+    "android/core-bridge/src/test/kotlin/org/ytm/app/core/ListeningCountTest.kt",
     "android/feature-account/src/main/kotlin/org/ytm/app/account/AccountScreen.kt",
     "android/feature-collection/src/main/kotlin/org/ytm/app/collection/CollectionScreen.kt",
     "android/feature-collection/src/main/kotlin/org/ytm/app/collection/LibraryScreen.kt",
@@ -49,6 +57,7 @@
     "android/playback/src/main/kotlin/org/ytm/app/playback/AutoLibrary.kt",
     "android/playback/src/main/kotlin/org/ytm/app/playback/Crossfader.kt",
     "android/playback/src/main/kotlin/org/ytm/app/playback/DiscordPresence.kt",
+    "android/playback/src/main/kotlin/org/ytm/app/playback/ListeningPing.kt",
     "android/playback/src/main/kotlin/org/ytm/app/playback/LiveLyrics.kt",
     "android/playback/src/main/kotlin/org/ytm/app/playback/LockLyricsWallpaperService.kt",
     "android/playback/src/main/kotlin/org/ytm/app/playback/LockScreenPlayerOverlay.kt",
@@ -69,7 +78,8 @@
     "android/playback/src/main/res/values/widget_colors.xml",
     "android/playback/src/main/res/values/widget_strings.xml",
     "android/playback/src/test/kotlin/org/ytm/app/playback/AudioPowerFeaturesTest.kt",
-    "android/playback/src/test/kotlin/org/ytm/app/playback/DiscordPresenceTest.kt"
+    "android/playback/src/test/kotlin/org/ytm/app/playback/DiscordPresenceTest.kt",
+    "fastlane/metadata/android/en-US/full_description.txt"
   ],
   "sessions": [
     {
@@ -89,6 +99,12 @@
       "transcript": "/2/full.jsonl",
       "content_hash": "/2/content_hash.txt",
       "prompt": "/2/prompt.txt"
+    },
+    {
+      "metadata": "/3/metadata.json",
+      "transcript": "/3/full.jsonl",
+      "content_hash": "/3/content_hash.txt",
+      "prompt": "/3/prompt.txt"
     }
   ],
   "redaction": {
