@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 import { PGlite } from '@electric-sql/pglite';
 import worker from './src/index.js';
 import { mailRequest } from './src/mail.js';
@@ -15,11 +16,29 @@ const join = { action: 'join', email: 'Test@example.org', topic: 'beta' };
 
 test('rejects foreign submissions, errors and unavailable or rate-limited registration', async () => {
   assert.equal((await worker.fetch(post(join), {})).status, 503);
+  const failed = await mailRequest(post(join), env, () => async () => { throw new Error('database unavailable'); });
+  assert.equal(failed.status, 503);
+  assert.equal(await failed.text(), '');
   assert.equal((await worker.fetch(post(join, 'https://other.test'), env)).status, 403);
   assert.equal((await worker.fetch(post(join), { ...env, MAIL_LIMIT: { limit: () => ({ success: false }) } })).status, 429);
   for (const invalid of [{ topic: 'ads' }, { email: 'bad' }, { email: 'a\nb@example.net' }, { action: 'remove' }])
     assert.equal((await mailRequest(post({ ...join, ...invalid }), env, () => null)).status, 400);
   assert.equal((await mailRequest(post('x'.repeat(1200)), env)).status, 413);
+});
+
+test('the website shows zero, one or several active listeners independently of Jam rooms', async () => {
+  const script = await readFile('./public/main.js', 'utf8');
+  for (const count of [0, 1, 3]) {
+    const fields = { live: {}, now: { hidden: true }, 'now-text': {} };
+    runInNewContext(script, {
+      document: { getElementById: key => fields[key], querySelectorAll: () => [] },
+      fetch: async url => Response.json(url.endsWith('/stats')
+        ? { live: { listening: count, rooms: 1, listeners: 5 } } : {}),
+    });
+    await new Promise(setImmediate);
+    assert.equal(fields.now.hidden, false);
+    assert.equal(fields['now-text'].textContent, `${count} listener${count === 1 ? '' : 's'} now`);
+  }
 });
 
 test('independent consent, idempotence, confirmation, expiry and removal in PostgreSQL', async t => {
