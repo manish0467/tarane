@@ -3,7 +3,7 @@
   "checkpoint_id": "01MAX3NJ7P5GH7CQW2W5NK95RM",
   "strategy": "manual-commit",
   "branch": "feat/tarane-release-readiness",
-  "checkpoints_count": 8,
+  "checkpoints_count": 53,
   "files_touched": [
     "crates/ytm-core/src/lyrics.rs",
     "crates/ytm-core/src/transfer/spotify.rs",
@@ -30,19 +30,25 @@
       "transcript": "/1/full.jsonl",
       "content_hash": "/1/content_hash.txt",
       "prompt": ""
+    },
+    {
+      "metadata": "/2/metadata.json",
+      "transcript": "/2/full.jsonl",
+      "content_hash": "/2/content_hash.txt",
+      "prompt": "/2/prompt.txt"
     }
   ],
   "redaction": {
-    "replacements": 40,
+    "replacements": 316,
     "layers": {
       "betterleaks": 0,
       "connection_string": 0,
       "credential_key": 0,
-      "credential_value": 1,
-      "credentialed_uri": 0,
-      "entropy": 41,
+      "credential_value": 17,
+      "credentialed_uri": 1,
+      "entropy": 301,
       "key_context": 0,
-      "provider_token": 0,
+      "provider_token": 1,
       "shell_stdin": 0
     }
   }

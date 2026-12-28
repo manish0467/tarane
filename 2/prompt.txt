@@ -1,0 +1,180 @@
+What else can i do??
+
+---
+
+Loudness Normalization (ReplayGain / LUFS) inside AudioDspProcessor so shuffle doesn’t jump from quiet tracks to ear-blasting ones.
+One-tap Backup & Restore (JSON/ZIP) for play history, Smart Playlists stats, A–B bookmarks, custom playlist covers, lyrics timing nudges, and EQ/DSP presets.
+Local Crash Log Viewer inside Settings → Feedback so users can copy a sanitized crash trace when reporting a bug (zero telemetry).
+Android Auto Upgrade: Surface Smart Auto-Playlists, Downloads, and Spotify profile libraries directly in Android Auto.
+
+---
+
+how do i install debug
+
+---
+
+Can you take ideas for widgets from bitchord and spotishit. Add more beautiful widgets. use this to add insta posts of the artists https://github.com/subzeroid/instagrapi
+
+---
+
+List all the things i gotta test and upload it on my notion
+
+---
+
+how much more can we do here?? Like so hard that my app blows up
+
+---
+
+yes implement all part one by one
+
+---
+
+indtall it
+
+---
+
+i have connected my phone can you do all the checks listed in the notion
+
+---
+
+yes
+
+---
+
+i think we need to rearrange things in library, as it looks too crowded. if necessary we can add more tabs. investigate and find possible solution
+
+---
+
+option A
+
+---
+
+now investigate and tell me what memory and battery related things to improve upon
+
+---
+
+yes
+
+---
+
+Dont build apk until i ask you to ok?? Tell me what's left next to implement
+
+---
+
+Do one for now
+
+---
+
+What more improvements can be done
+
+---
+
+Do 1,2 and 3 and can you remove/disable the google drive feature that we had added here, currently i don't have a better way to implemnt this in on large scale
+
+---
+
+Also issue with live lyric wallpaper is that iConfine to a small space and it only appears inside a box, and every lyric is not really for a full screen lyric show up, just the one that is currently being sung and the one that will come after that. And the glass effect is still not very prominent, and also when the music is not playing, the wallpaper should go back to the default original wallpaper, it's still persisting even after the playback has been stopped. And it kind of looks like it's stuck at the very minute of the song where I paused and closed the app. And also there is one new bug where even if I remove the app from the background and close it, the song still keeps playing on. I do not understand what could be the reason behind this, can you investigate?
+
+---
+
+yes
+
+---
+
+build it
+
+---
+
+build it
+
+---
+
+I think we can do better with the Instagram API thing. That's not really helpful for the user to use it.
+
+---
+
+continue
+
+---
+
+i think we can implement both one by one, have a toggle/ option for both in settings
+
+---
+
+i think our app has serious spacing issue, investigate
+
+---
+
+yes
+
+---
+
+do we need to something more
+
+---
+
+yes
+
+---
+
+any more improvements you have in mind
+
+---
+
+Build it
+
+---
+
+Resolve the issue of this playback. One, my users have reported this issue and also the Instagram API thing. Like I have signed in, but I don't see any extra artist-related things in my feed on the player or in the about music section and also the about music section doesn't open cleanly in Spotify. Like it's refusing to open itself. Can you look into that and maybe rework the Spotify thing more? Like there are things I think I discovered this artist one. I think there are more things which can be broken there. Maybe the downloads thing can also be a thing you can look into, like how Spotify and YouTube one is done.
+
+---
+
+yeah
+
+---
+
+recieved a new pr on the repo
+
+---
+
+post a constructive "Request Changes" review comment on PR #4
+
+---
+
+i thibk we can do more space adjustment. Besides, playback issue is persistent in our current version of debug one. our official released one still works fine
+
+---
+
+build it
+
+---
+
+create a implementation plan on additional features and improvements and also more specifically on spotify one, and  music related cuz it is way too focused on indian style of music, it should have more of a global appeal, like users when they tap on search tab , the recommesation default of genres, playlist is way too indian, it should be based on laocationa and also what more can we bring more spotishit.
+
+---
+
+create a implementation plan on additional features and improvements and also more specifically on spotify one, and  music related cuz it is way too focused on indian style of music, it should have more of a global appeal, like users when they tap on search tab , the recommesation default of genres, playlist is way too indian, it should be based on laocationa and also what more can we bring more spotishit.  add the investigative report as md here
+
+---
+
+what more can we bring, browse and find more features and check if it's implementable add it to the implemetation plan. Also we need to stylish the ui to makee it more attractive, research for it as well, put it all on md not implement it
+
+---
+
+what is cloud playlists
+
+---
+
+Would the sShorts idea would be nice like we have one in the Box Android app, you can check it, don't change anything there. The main reason behind implementing Shorts is that our user has also signed up in Instagram daily but sees the Insta Reels from the artists they follow. Would that be a good idea? If that's something, is it implementable? Can you check it? And if it is possible, create a detailed implementation plan on it and add it on this one as well.
+
+---
+
+i think looks into reelsvault to see how you can properly show it
+
+---
+
+i meant intp the local repo i have
+
+---
+
+Check if everything in plan is accurate and implementable
