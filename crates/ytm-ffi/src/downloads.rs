@@ -37,9 +37,13 @@ impl YtmClient {
             }
             let track: model::Track = track.into();
             let _account = self.account_changes.read().await;
+            let artist_names: Vec<String> = track.artists.iter().map(|a| a.name.clone()).collect();
+            let resolved_id = self
+                .resolve_ytm_video_id_with_hint(&track.id, Some(&track.title), &artist_names, track.duration)
+                .await?;
             let player = self.player();
             let http = self.api.http();
-            let source = self.finish(player.resolve_download(&track.id).await)?;
+            let source = self.finish(player.resolve_download(&resolved_id).await)?;
             let rejected_hls = matches!(source, AudioSource::Hls(_));
             let progressive = matches!(source, AudioSource::Progressive { .. });
             let mut loudness_db = loudness(&source);
@@ -57,7 +61,7 @@ impl YtmClient {
                     return Err(download_error(error));
                 }
                 let source =
-                    self.finish(player.resolve_alternate(&track.id, rejected_hls, true).await)?;
+                    self.finish(player.resolve_alternate(&resolved_id, rejected_hls, true).await)?;
                 loudness_db = loudness(&source);
                 downloads::fetch(&http, source, &track, &destination, |done, total| {
                     progress.progress(done, total)

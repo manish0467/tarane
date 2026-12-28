@@ -20,3 +20,7 @@ codegen-units = 1
 
 # Standalone crate: not part of the desktop app's build.
 [workspace]
+
+[patch.crates-io]
+# Rsht's patch makes the unused Chrono conversions optional. See ../vendor/README.md.
+worker = { path = "vendor/worker" }

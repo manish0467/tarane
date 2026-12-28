@@ -126,6 +126,12 @@ impl YtmClient {
     pub async fn lyrics(self: Arc<Self>, video_id: String) -> Result<Option<Lyrics>, YtmError> {
         run(async move {
             require_video_id(&video_id)?;
+            // Check disk cache under the original ID first (enables 100% offline lyrics for sp:t: tracks too).
+            if let Some(cached) = self.lyrics.cached(&video_id) {
+                return Ok(select(cached));
+            }
+            let raw_id = video_id.clone();
+            let video_id = self.resolve_ytm_video_id(&video_id).await?;
             if let Some(cached) = self.lyrics.cached(&video_id) {
                 return Ok(select(cached));
             }
@@ -145,12 +151,15 @@ impl YtmClient {
                 bare_song: &bare_song,
                 main_artist: &main_artist,
             };
-            self.finish(
+            let result = self.finish(
                 self.lyrics
                     .fetch(&query, ytm::lyrics(&self.api, &video_id))
-                    .await
-                    .map(select),
-            )
+                    .await,
+            )?;
+            if raw_id != video_id {
+                self.lyrics.save_cached(&raw_id, &result);
+            }
+            Ok(select(result))
         })
         .await
     }

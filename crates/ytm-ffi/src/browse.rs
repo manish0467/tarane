@@ -61,26 +61,79 @@ impl From<ytm::Charts> for Charts {
     }
 }
 
+#[derive(uniffi::Record)]
+pub struct SongHeatmap {
+    pub points: Vec<f32>,
+    pub best_part_ms: u64,
+}
+
+impl From<ytm::SongHeatmap> for SongHeatmap {
+    fn from(h: ytm::SongHeatmap) -> Self {
+        Self { points: h.points, best_part_ms: h.best_part_ms }
+    }
+}
+
 #[uniffi::export]
 impl YtmClient {
     pub async fn moods(self: Arc<Self>) -> Result<Vec<MoodGroup>, YtmError> {
-        run(async move { self.finish(ytm::moods(&self.api, self.auth()).await.map(convert)) }).await
+        run(async move {
+            if self.is_spotify() {
+                let sp = self.spotify_client(false).await?;
+                return Ok(convert(sp.mood_groups()));
+            }
+            self.finish(ytm::moods(&self.api, self.auth()).await.map(convert))
+        })
+        .await
     }
 
     pub async fn mood(self: Arc<Self>, params: String) -> Result<MoodPage, YtmError> {
         run(async move {
             require_text(&params)?;
+            if self.is_spotify() || params.starts_with("sp_mood:") {
+                let sp = self.spotify_client(false).await?;
+                let gl = self.api.locale().gl;
+                return Ok(sp.mood_page(&params, gl).await?.into());
+            }
             self.finish(ytm::mood(&self.api, &params, self.auth()).await.map(Into::into))
         })
         .await
     }
 
     pub async fn charts(self: Arc<Self>) -> Result<Charts, YtmError> {
-        run(async move { self.finish(ytm::charts(&self.api).await.map(Into::into)) }).await
+        run(async move {
+            if self.is_spotify() {
+                let sp = self.spotify_client(false).await?;
+                let gl = self.api.locale().gl;
+                let charts = sp.charts(gl).await?;
+                self.cache_spotify_tracks(&charts.top);
+                return Ok(charts.into());
+            }
+            self.finish(ytm::charts(&self.api).await.map(Into::into))
+        })
+        .await
     }
 
     pub async fn new_releases(self: Arc<Self>) -> Result<Vec<Card>, YtmError> {
-        run(async move { self.finish(ytm::new_albums(&self.api, self.auth()).await.map(convert)) }).await
+        run(async move {
+            if self.is_spotify() {
+                let sp = self.spotify_client(false).await?;
+                let gl = self.api.locale().gl;
+                return Ok(convert(sp.new_releases(gl).await?));
+            }
+            self.finish(ytm::new_albums(&self.api, self.auth()).await.map(convert))
+        })
+        .await
+    }
+
+    pub async fn song_heatmap(self: Arc<Self>, video_id: String) -> Result<Option<SongHeatmap>, YtmError> {
+        run(async move {
+            if video_id.is_empty() || video_id.starts_with("local:") {
+                return Ok(None);
+            }
+            let resolved = self.resolve_ytm_video_id(&video_id).await?;
+            self.finish(ytm::song_heatmap(&self.api, &resolved).await.map(|opt| opt.map(Into::into)))
+        })
+        .await
     }
 
     /// Playlists for a query, YouTube Music's own first and then its listeners', without
@@ -89,6 +142,14 @@ impl YtmClient {
     pub async fn find_playlists(self: Arc<Self>, query: String) -> Result<Vec<Card>, YtmError> {
         run(async move {
             require_text(&query)?;
+            if self.is_spotify() {
+                let sp = self.spotify_client(false).await?;
+                let gl = self.api.locale().gl;
+                let page = sp.search_all(query.trim(), gl).await?;
+                let mut cards = page.official_playlists;
+                cards.extend(page.community_playlists);
+                return Ok(convert(cards));
+            }
             let (official, community) = tokio::join!(
                 ytm::search_cards(&self.api, &query, ytm::Filter::Playlists, self.auth()),
                 ytm::search_cards(&self.api, &query, ytm::Filter::Community, self.auth()),

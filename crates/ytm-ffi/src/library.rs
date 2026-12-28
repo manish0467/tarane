@@ -93,6 +93,19 @@ impl YtmClient {
     pub async fn library(self: Arc<Self>) -> Result<LibrarySnapshot, YtmError> {
         run(async move {
             let _account = self.account_changes.read().await;
+            if self.is_spotify() {
+                let sp = self.spotify_client(true).await?;
+                let (playlists, albums, artists) = sp.library_cards().await?;
+                return Ok(LibrarySnapshot {
+                    playlists: convert(playlists),
+                    albums: convert(albums),
+                    podcasts: Vec::new(),
+                    artists: convert(artists),
+                    playlists_failed: false,
+                    albums_failed: false,
+                    artists_failed: false,
+                });
+            }
             self.require_account()?;
             let podcasts = async {
                 if ytm::podcasts() {
@@ -132,6 +145,9 @@ impl YtmClient {
     pub async fn history(self: Arc<Self>) -> Result<Vec<Track>, YtmError> {
         run(async move {
             let _account = self.account_changes.read().await;
+            if self.is_spotify() {
+                return Ok(Vec::new());
+            }
             self.require_account()?;
             self.finish(ytm::history(&self.api).await.map(convert))
         })
@@ -141,6 +157,9 @@ impl YtmClient {
     pub async fn uploads(self: Arc<Self>) -> Result<Vec<Track>, YtmError> {
         run(async move {
             let _account = self.account_changes.read().await;
+            if self.is_spotify() {
+                return Ok(Vec::new());
+            }
             self.require_account()?;
             self.finish(ytm::uploads(&self.api).await.map(convert))
         })
@@ -154,6 +173,19 @@ impl YtmClient {
         run(async move {
             require_text(&video_id)?;
             let _account = self.account_changes.read().await;
+            if self.is_spotify() {
+                if !video_id.starts_with(ytm_core::transfer::spotify::SPOTIFY_TRACK_PREFIX) {
+                    return Ok(None);
+                }
+                let Ok(sp) = self.spotify_client(true).await else {
+                    return Ok(None);
+                };
+                let saved = sp.is_in_library(&video_id).await.unwrap_or(false);
+                return Ok(Some(if saved { SongRating::Like } else { SongRating::Indifferent }));
+            }
+            if video_id.starts_with("sp:") {
+                return Ok(None);
+            }
             self.require_account()?;
             self.finish(
                 ytm::song_rating(&self.api, &video_id)
@@ -172,16 +204,29 @@ impl YtmClient {
     ) -> Result<Option<String>, YtmError> {
         run(async move {
             require_text(&video_id)?;
+            if self.is_spotify() {
+                if !video_id.starts_with(ytm_core::transfer::spotify::SPOTIFY_TRACK_PREFIX) {
+                    return Err(YtmError::Unavailable);
+                }
+                let sp = self.spotify_client(true).await?;
+                sp.set_library_saved(&video_id, liked).await?;
+                return Ok(None);
+            }
+            let target_id = if video_id.starts_with("sp:") {
+                self.resolve_ytm_video_id(&video_id).await?
+            } else {
+                video_id
+            };
             let _change = self.account_changes.write().await;
             self.require_account()?;
-            self.finish(ytm::set_like(&self.api, &video_id, liked).await)?;
+            self.finish(ytm::set_like(&self.api, &target_id, liked).await)?;
             if liked {
                 return Ok(None);
             }
             self.finish(
                 ytm::remove_other_half_like(
                     &self.api,
-                    &video_id,
+                    &target_id,
                     self.api.epoch(),
                     &HashSet::new(),
                 )
@@ -198,6 +243,11 @@ impl YtmClient {
     ) -> Result<(), YtmError> {
         run(async move {
             require_text(&save_id)?;
+            if self.is_spotify() || save_id.starts_with("sp:") {
+                let sp = self.spotify_client(true).await?;
+                sp.set_library_saved(&save_id, saved).await?;
+                return Ok(());
+            }
             let _change = self.account_changes.write().await;
             self.require_account()?;
             self.finish(ytm::save_collection(&self.api, &save_id, saved).await)
@@ -213,6 +263,10 @@ impl YtmClient {
         run(async move {
             require_playlist_title(&title)?;
             video_ids.iter().try_for_each(|id| require_text(id))?;
+            if self.is_spotify() {
+                let sp = self.spotify_client(true).await?;
+                return sp.create_playlist(&title, &video_ids).await.map_err(Into::into);
+            }
             let _change = self.account_changes.write().await;
             self.require_account()?;
             self.finish(ytm::create_playlist_with(&self.api, &title, &video_ids).await)
@@ -228,6 +282,10 @@ impl YtmClient {
         run(async move {
             require_text(&id)?;
             require_playlist_title(&title)?;
+            if self.is_spotify() || id.starts_with("sp:") {
+                let sp = self.spotify_client(true).await?;
+                return sp.edit_playlist(&id, title.trim(), None).await.map_err(Into::into);
+            }
             let _change = self.account_changes.write().await;
             self.require_account()?;
             self.finish(ytm::rename_playlist(&self.api, &id, title.trim()).await)
@@ -248,6 +306,13 @@ impl YtmClient {
             if description.chars().count() > 5_000 {
                 return Err(YtmError::InvalidArgument);
             }
+            if self.is_spotify() || id.starts_with("sp:") {
+                let sp = self.spotify_client(true).await?;
+                return sp
+                    .edit_playlist(&id, title.trim(), Some(&description))
+                    .await
+                    .map_err(Into::into);
+            }
             let _change = self.account_changes.write().await;
             self.require_account()?;
             self.finish(
@@ -260,6 +325,10 @@ impl YtmClient {
     pub async fn delete_playlist(self: Arc<Self>, id: String) -> Result<(), YtmError> {
         run(async move {
             require_text(&id)?;
+            if self.is_spotify() || id.starts_with("sp:") {
+                let sp = self.spotify_client(true).await?;
+                return sp.delete_playlist(&id).await.map_err(Into::into);
+            }
             let _change = self.account_changes.write().await;
             self.require_account()?;
             self.finish(ytm::delete_playlist(&self.api, &id).await)
@@ -278,6 +347,23 @@ impl YtmClient {
             tracks
                 .iter()
                 .try_for_each(|track| require_text(&track.id))?;
+            if self.is_spotify() || id.starts_with("sp:") {
+                if tracks.is_empty() {
+                    return Ok(AddResult::Added);
+                }
+                let sp = self.spotify_client(true).await?;
+                if id == ytm_core::transfer::spotify::SPOTIFY_LIKED_ID || id == "LM" {
+                    for track in &tracks {
+                        if track.id.starts_with(ytm_core::transfer::spotify::SPOTIFY_TRACK_PREFIX) {
+                            sp.set_library_saved(&track.id, true).await?;
+                        }
+                    }
+                } else {
+                    let ids: Vec<String> = tracks.iter().map(|t| t.id.clone()).collect();
+                    sp.add_tracks_to_playlist(&id, &ids).await?;
+                }
+                return Ok(AddResult::Added);
+            }
             let _change = self.account_changes.write().await;
             self.require_account()?;
             if tracks.is_empty() {
@@ -313,6 +399,21 @@ impl YtmClient {
                     Ok((entry.video_id, entry.set_video_id))
                 })
                 .collect::<Result<Vec<_>, YtmError>>()?;
+            if self.is_spotify() || id.starts_with("sp:") {
+                if entries.is_empty() {
+                    return Ok(());
+                }
+                let sp = self.spotify_client(true).await?;
+                if id == ytm_core::transfer::spotify::SPOTIFY_LIKED_ID || id == "LM" {
+                    for (vid, _) in &entries {
+                        sp.set_library_saved(vid, false).await?;
+                    }
+                } else {
+                    let uids: Vec<String> = entries.into_iter().map(|(_, uid)| uid).collect();
+                    sp.remove_tracks_from_playlist(&id, &uids).await?;
+                }
+                return Ok(());
+            }
             let _change = self.account_changes.write().await;
             self.require_account()?;
             if entries.is_empty() {
@@ -369,6 +470,11 @@ impl YtmClient {
     ) -> Result<(), YtmError> {
         run(async move {
             require_text(&channel_id)?;
+            if self.is_spotify() || channel_id.starts_with(ytm_core::transfer::spotify::SPOTIFY_ARTIST_PREFIX) {
+                let sp = self.spotify_client(true).await?;
+                sp.set_library_saved(&channel_id, subscribed).await?;
+                return Ok(());
+            }
             let _change = self.account_changes.write().await;
             self.require_account()?;
             self.finish(ytm::set_subscribed(&self.api, &channel_id, subscribed).await)
@@ -383,7 +489,7 @@ impl YtmClient {
         run(async move {
             require_video_id(&video_id)?;
             let _account = self.account_changes.read().await;
-            if !self.auth() {
+            if self.is_spotify() || video_id.starts_with("sp:") || !self.auth() {
                 return Ok(None);
             }
             let epoch = self.api.epoch();

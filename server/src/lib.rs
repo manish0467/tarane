@@ -42,6 +42,14 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     if url.path() == "/listening" {
         return listening(req, &env).await;
     }
+    if let Some(raw) = url.path().strip_prefix("/preview/") {
+        let code = raw.to_ascii_uppercase();
+        if code.len() != 6 || !code.bytes().all(|b| ALPHABET.contains(&b)) {
+            return Response::error("bad room code", 400);
+        }
+        let stub = env.durable_object("ROOMS")?.id_from_name(&code)?.get_stub()?;
+        return stub.fetch_with_str("https://room/preview").await;
+    }
     let Some(raw) = url.path().strip_prefix("/jam/") else {
         return Response::error("not found", 404);
     };
@@ -120,6 +128,9 @@ impl DurableObject for Room {
 
     async fn fetch(&self, req: Request) -> Result<Response> {
         let url = req.url()?;
+        if url.path() == "/preview" {
+            return self.preview().await;
+        }
         let param = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
         let create = param("create");
         let pair = WebSocketPair::new()?;
@@ -391,6 +402,55 @@ impl DurableObject for Room {
 }
 
 impl Room {
+    async fn preview(&self) -> Result<Response> {
+        let storage = self.state.storage();
+        let now = now();
+        let members = self.members(None);
+        let meta = storage.get::<Meta>("meta").await?;
+        let active = match meta {
+            Some(ref m) => !members.is_empty() || m.empty_since.is_none_or(|t| now - t < GRACE_MS as f64),
+            None => false,
+        };
+        // An invitation can be opened without joining. Never expose member names or
+        // arbitrary artwork URLs, or show a previous track after the room empties.
+        if !active || members.is_empty() {
+            let mut resp = Response::from_json(&json!({ "active": false, "listeners": 0 }))?;
+            resp.headers_mut().set("Cache-Control", "no-store")?;
+            return Ok(resp);
+        }
+        let state_val: Option<Value> = storage
+            .get::<String>("state")
+            .await?
+            .and_then(|s| serde_json::from_str(&s).ok());
+        let playing = state_val
+            .as_ref()
+            .and_then(|v| v.get("playing"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let track = state_val.as_ref().and_then(|v| {
+            let idx = v.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
+            let item = v.get("queue").and_then(|q| q.as_array()).and_then(|arr| arr.get(idx))?;
+            let title = item.get("title").and_then(|t| t.as_str()).unwrap_or("");
+            if title.is_empty() {
+                return None;
+            }
+            let artist = item.get("artists").and_then(Value::as_array)
+                .and_then(|artists| artists.first())
+                .and_then(|artist| artist.get("name"))
+                .and_then(Value::as_str).unwrap_or("");
+            Some(json!({ "title": title, "artist": artist }))
+        });
+        let body = json!({
+            "active": active,
+            "listeners": members.len(),
+            "playing": playing,
+            "track": track,
+        });
+        let mut resp = Response::from_json(&body)?;
+        resp.headers_mut().set("Cache-Control", "no-store")?;
+        Ok(resp)
+    }
+
     /// Refuse a connection: accept it just long enough to say why, then close.
     /// Hibernation-accepted with no attachment, so it never counts as a member
     /// and the runtime cleans up quietly if the client drops mid-close.

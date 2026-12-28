@@ -178,6 +178,7 @@ impl YtmClient {
                 self.secrets
                     .set(SPOTIFY_SECRET, cookie.as_bytes())
                     .map_err(|_| YtmError::Storage)?;
+                self.clear_spotify_client().await;
             }
             Ok(SignInResult::SignedIn)
         })
@@ -216,7 +217,10 @@ impl YtmClient {
             }
             match site {
                 SignInSite::Google => self.api.sign_out(),
-                SignInSite::Spotify => self.secrets.delete(SPOTIFY_SECRET),
+                SignInSite::Spotify => {
+                    self.secrets.delete(SPOTIFY_SECRET);
+                    self.clear_spotify_client().await;
+                }
             }
             self.web.forget_sign_in(site);
             Ok(())
@@ -228,6 +232,18 @@ impl YtmClient {
     pub async fn account(self: Arc<Self>) -> Result<Option<Account>, YtmError> {
         run(async move {
             let _account = self.account_changes.read().await;
+            if self.is_spotify() {
+                let has_cookie = self
+                    .secrets
+                    .get(SPOTIFY_SECRET)
+                    .is_some_and(|b| !b.is_empty());
+                if !has_cookie {
+                    return Ok(None);
+                }
+                let sp = self.spotify_client(true).await?;
+                let (name, photo) = sp.profile_info().await?;
+                return Ok(Some(Account { name: Some(name), photo }));
+            }
             if !self.auth() {
                 return Ok(None);
             }
@@ -241,6 +257,9 @@ impl YtmClient {
     pub async fn account_email(self: Arc<Self>) -> Result<Option<String>, YtmError> {
         run(async move {
             let _account = self.account_changes.read().await;
+            if self.is_spotify() {
+                return Ok(None);
+            }
             self.require_account()?;
             self.finish(ytm::account_email(&self.api).await)
         })
@@ -250,6 +269,13 @@ impl YtmClient {
     pub async fn channels(self: Arc<Self>) -> Result<Channels, YtmError> {
         run(async move {
             let _account = self.account_changes.read().await;
+            if self.is_spotify() {
+                return Ok(Channels {
+                    list: Vec::new(),
+                    current: None,
+                    epoch: self.api.epoch(),
+                });
+            }
             self.require_account()?;
             let list = self.finish(ytm::channels(&self.api).await)?;
             Ok(Channels {

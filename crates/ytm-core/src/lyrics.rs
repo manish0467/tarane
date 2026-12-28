@@ -366,10 +366,18 @@ impl Client {
     }
 
     fn disk_file(&self, video_id: &str) -> Option<PathBuf> {
-        if video_id.len() != 11 || !video_id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) {
-            return None;
-        }
-        Some(self.disk.as_ref()?.join(format!("{video_id}.json")))
+        let safe = if let Some(sp_id) = video_id.strip_prefix("sp:t:") {
+            if sp_id.len() < 4 || sp_id.len() > 40 || !sp_id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) {
+                return None;
+            }
+            format!("sp_t_{sp_id}")
+        } else {
+            if video_id.len() != 11 || !video_id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) {
+                return None;
+            }
+            video_id.to_owned()
+        };
+        Some(self.disk.as_ref()?.join(format!("{safe}.json")))
     }
 
     /// Check before asking for song metadata, so cached lyrics also open offline.
@@ -391,7 +399,7 @@ impl Client {
         Some(set)
     }
 
-    fn save_cached(&self, video_id: &str, set: &LyricsSet) -> Option<()> {
+    pub fn save_cached(&self, video_id: &str, set: &LyricsSet) -> Option<()> {
         let path = self.disk_file(video_id)?;
         let dir = path.parent()?;
         let bytes = serde_json::to_vec(set).ok()?;

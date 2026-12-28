@@ -428,3 +428,54 @@ async fn spotify_library_requires_the_spotify_session() {
         Err(YtmError::SignInRequired)
     ));
 }
+
+#[test]
+fn spotify_ytm_cache_persists_and_prunes_oldest() {
+    let dir = std::env::temp_dir().join(format!("ytm-sp-cache-{}", uuid::Uuid::new_v4()));
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("spotify_ytm_cache.json");
+    let mut map = HashMap::new();
+    map.insert(
+        "sp:t:old".into(),
+        SpotifyYtmCacheEntry { video_id: "vid_old".into(), title: "Old".into(), artist: "A".into(), duration: Some(180), ts: 10 },
+    );
+    map.insert(
+        "sp:t:mid".into(),
+        SpotifyYtmCacheEntry { video_id: "vid_mid".into(), title: "Mid".into(), artist: "B".into(), duration: Some(200), ts: 20 },
+    );
+    map.insert(
+        "sp:t:new".into(),
+        SpotifyYtmCacheEntry { video_id: "vid_new".into(), title: "New".into(), artist: "C".into(), duration: Some(210), ts: 30 },
+    );
+    prune_spotify_ytm_cache(&mut map, 2);
+    assert!(!map.contains_key("sp:t:old"));
+    assert_eq!(map.len(), 2);
+    save_spotify_ytm_cache(&path, &map);
+    let reloaded = load_spotify_ytm_cache(&path);
+    assert_eq!(reloaded.get("sp:t:new").map(|e| e.video_id.as_str()), Some("vid_new"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn score_ytm_candidate_penalizes_wrong_versions() {
+    let make = |title: &str, artist: &str, duration: u32| ytm_core::model::Track {
+        id: "id".into(),
+        title: title.into(),
+        artists: vec![ytm_core::model::Link { name: artist.into(), id: None }],
+        duration: Some(duration),
+        ..Default::default()
+    };
+    let studio = make("Blinding Lights", "The Weeknd", 200);
+    let live = make("Blinding Lights (Live)", "The Weeknd", 202);
+    let slowed = make("Blinding Lights (Slowed + Reverb)", "The Weeknd", 205);
+    let remix = make("Blinding Lights (Remix)", "The Weeknd", 200);
+    let artists = vec!["The Weeknd".to_string()];
+
+    let s_studio = score_ytm_candidate("Blinding Lights", &artists, Some(200), &studio);
+    assert!(s_studio < score_ytm_candidate("Blinding Lights", &artists, Some(200), &live));
+    assert!(s_studio < score_ytm_candidate("Blinding Lights", &artists, Some(200), &slowed));
+    assert!(s_studio < score_ytm_candidate("Blinding Lights", &artists, Some(200), &remix));
+    // If the Spotify track itself is a live version, don't penalize "live".
+    let s_live_wanted = score_ytm_candidate("Blinding Lights (Live)", &artists, Some(202), &live);
+    assert!(s_live_wanted < 20);
+}

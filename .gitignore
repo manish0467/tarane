@@ -11,6 +11,15 @@ server/node_modules/
 *.jks
 *.keystore
 *.p12
+*.pass
+tools/insta-artist-bridge/session.json
 
 # Cloudflare wrangler cache
 .wrangler
+node_modules/
+.dev.vars*
+.env
+.env.*
+__pycache__/
+*.pyc
+/dist/

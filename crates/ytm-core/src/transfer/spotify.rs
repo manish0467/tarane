@@ -19,6 +19,13 @@ use sha1::Sha1;
 
 use crate::ytmapi::between;
 
+#[path = "spotify_browse.rs"]
+pub mod browse;
+pub use browse::{
+    SPOTIFY_ALBUM_PREFIX, SPOTIFY_ARTIST_PREFIX, SPOTIFY_LIKED_ID, SPOTIFY_PLAYLIST_PREFIX,
+    SPOTIFY_TRACK_PREFIX, SpotifySearchPage,
+};
+
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 const SECRETS_URL: &str = "https://code.thetadev.de/ThetaDev/spotify-secrets/raw/branch/main/secrets/secretDict.json";
 /// Used when the secrets list can't be fetched (SpotAPI's fallback, version 61).
@@ -31,8 +38,23 @@ const PAGE: usize = 343;
 /// Liked Songs and the library come in smaller pages.
 const LIBRARY_PAGE: usize = 50;
 const CDN: &str = "https://open.spotifycdn.com/cdn/build/web-player/";
-/// The persisted queries this reads, found in the web player's bundle.
-const OPERATIONS: [&str; 4] = ["fetchPlaylist", "fetchLibraryTracks", "libraryV3", "profileAttributes"];
+/// The persisted queries and mutations this uses, found in the web player's bundle and lazy chunks.
+const OPERATIONS: [&str; 14] = [
+    "fetchPlaylist",
+    "fetchLibraryTracks",
+    "libraryV3",
+    "profileAttributes",
+    "home",
+    "searchDesktop",
+    "getAlbum",
+    "queryArtistOverview",
+    "getTrack",
+    "areEntitiesInLibrary",
+    "addToLibrary",
+    "removeFromLibrary",
+    "addToPlaylist",
+    "removeFromPlaylist",
+];
 /// Where the query hashes are cached, so a new bundle (several MB) is read once per web-player release.
 const HASH_CACHE: &str = "spotify_queries.json";
 
@@ -51,6 +73,9 @@ pub struct Track {
     /// Length in seconds, when Spotify gives one.
     #[serde(default)]
     pub duration: Option<u32>,
+    /// Playlist item UID (`item["uid"]`), required to remove items from a Spotify playlist.
+    #[serde(default)]
+    pub uid: Option<String>,
 }
 
 impl Track {
@@ -138,6 +163,7 @@ pub struct Client {
     access_token: String,
     client_token: String,
     client_version: String,
+    device_id: String,
     hashes: Hashes,
 }
 
@@ -180,11 +206,46 @@ impl Client {
         let (token, hashes) = tokio::try_join!(access_token(&http, sp_dc, &device_id), query_hashes(&http, &bundle, data_dir))?;
         let (access_token, client_id) = token;
         let client_token = client_token(&http, &client_version, &client_id, &device_id).await?;
-        Ok(Self { http, access_token, client_token, client_version, hashes })
+        Ok(Self { http, access_token, client_token, client_version, device_id, hashes })
     }
 
     fn hash(&self, operation: &str) -> Result<&str> {
         self.hashes.ops.get(operation).map(String::as_str).ok_or_else(|| anyhow!("couldn't find Spotify's {operation} query"))
+    }
+
+    /// One persisted Pathfinder v2 GraphQL POST query with JSON body, retried on 5xx/429.
+    async fn query_v2(&self, operation: &str, variables: Value) -> Result<Value> {
+        let body = json!({
+            "operationName": operation,
+            "variables": variables,
+            "extensions": {
+                "persistedQuery": {
+                    "version": 1,
+                    "sha256Hash": self.hash(operation)?
+                }
+            }
+        });
+        let mut tries = 0;
+        loop {
+            let resp = self
+                .http
+                .post("https://api-partner.spotify.com/pathfinder/v2/query")
+                .bearer_auth(&self.access_token)
+                .header("Client-Token", &self.client_token)
+                .header("Spotify-App-Version", &self.client_version)
+                .header("Accept-Language", "en")
+                .json(&body)
+                .send()
+                .await;
+            tries += 1;
+            match resp.and_then(|r| r.error_for_status()) {
+                Ok(r) => return Ok(r.json().await?),
+                Err(e) if tries < 3 && e.status().is_none_or(|s| s.is_server_error() || s.as_u16() == 429) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(500 * tries)).await;
+                }
+                Err(e) => return Err(e).with_context(|| format!("Spotify's {operation} query failed")),
+            }
+        }
     }
 
     /// One persisted GraphQL query, retried on server errors and rate limits.
@@ -425,7 +486,7 @@ fn parse_track(item: &Value) -> Option<Track> {
     let name = track["name"].as_str()?.trim();
     if track["__typename"] == "LocalTrack" {
         let artists = split_artists(track["artistName"].as_str().unwrap_or_default());
-        return (!name.is_empty()).then(|| Track { uri: None, name: name.to_owned(), artists, local: true, art: None, duration: None });
+        return (!name.is_empty()).then(|| Track { uri: None, name: name.to_owned(), artists, local: true, art: None, duration: None, uid: None });
     }
     let artists = track["artists"]["items"].as_array().or(track["artists"].as_array())?;
     let artists: Vec<String> = artists
@@ -442,7 +503,8 @@ fn parse_track(item: &Value) -> Option<Track> {
         .map(|ms| ((ms + 500) / 1000) as u32);
     let uri = track["uri"].as_str().or(item["itemV2"]["uri"].as_str())
         .filter(|uri| uri.starts_with("spotify:track:")).map(str::to_owned);
-    (!name.is_empty() && !artists.is_empty()).then(|| Track { uri, name: name.to_owned(), artists, local: false, art, duration })
+    let uid = item["uid"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+    (!name.is_empty() && !artists.is_empty()).then(|| Track { uri, name: name.to_owned(), artists, local: false, art, duration, uid })
 }
 
 /// A local file's artist field, which lists every artist in one string.
@@ -542,7 +604,7 @@ async fn query_hashes(http: &reqwest::Client, bundle: &str, data_dir: &Path) -> 
     let cache = data_dir.join(HASH_CACHE);
     if let Some(h) = std::fs::read(&cache).ok().and_then(|b| serde_json::from_slice::<Hashes>(&b).ok())
         && h.bundle == bundle
-        && h.ops.contains_key("fetchPlaylist")
+        && OPERATIONS.iter().all(|op| h.ops.contains_key(*op))
     {
         return Ok(h);
     }
@@ -576,7 +638,8 @@ async fn query_hashes(http: &reqwest::Client, bundle: &str, data_dir: &Path) -> 
 }
 
 fn find_hash(js: &str, operation: &str) -> Option<String> {
-    let hash = between(js, &format!(r#""{operation}","query",""#), "\"")?;
+    let hash = between(js, &format!(r#""{operation}","query",""#), "\"")
+        .or_else(|| between(js, &format!(r#""{operation}","mutation",""#), "\""))?;
     (hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hash.to_owned())
 }
 

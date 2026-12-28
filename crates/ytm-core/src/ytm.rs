@@ -4238,6 +4238,114 @@ mod podcast_tests {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct SongHeatmap {
+    pub points: Vec<f32>,
+    pub best_part_ms: u64,
+}
+
+/// Parses YouTube's public "Most replayed" heatmap markers from a `/youtubei/v1/next` response.
+pub fn parse_heatmap(v: &Value) -> Option<SongHeatmap> {
+    let mut markers: Vec<(u64, f32)> = Vec::new();
+    if let Some(mutations) = v
+        .pointer("/frameworkUpdates/entityBatchUpdate/mutations")
+        .and_then(Value::as_array)
+    {
+        for mutation in mutations {
+            let Some(list) = mutation.pointer("/payload/macroMarkersListEntity/markersList") else {
+                continue;
+            };
+            if list.get("markerType").and_then(Value::as_str) != Some("MARKER_TYPE_HEATMAP") {
+                continue;
+            }
+            if let Some(arr) = list.get("markers").and_then(Value::as_array) {
+                for m in arr {
+                    let start = m
+                        .get("startMillis")
+                        .and_then(|x| x.as_u64().or_else(|| x.as_str().and_then(|s| s.parse().ok())));
+                    let score = m
+                        .get("intensityScoreNormalized")
+                        .and_then(Value::as_f64)
+                        .map(|s| (s as f32).clamp(0.0, 1.0));
+                    if let (Some(ms), Some(sc)) = (start, score) {
+                        markers.push((ms, sc));
+                    }
+                }
+            }
+        }
+    }
+    if markers.is_empty() {
+        // Fallback for older heatMarkerRenderer payloads.
+        let mut stack = vec![v];
+        while let Some(node) = stack.pop() {
+            if let Some(obj) = node.as_object() {
+                if let Some(hm) = obj.get("heatMarkerRenderer") {
+                    let start = hm.get("timeRangeStartMillis").and_then(Value::as_u64);
+                    let score = hm
+                        .get("heatMarkerIntensityScoreNormalized")
+                        .and_then(Value::as_f64)
+                        .map(|s| (s as f32).clamp(0.0, 1.0));
+                    if let (Some(ms), Some(sc)) = (start, score) {
+                        markers.push((ms, sc));
+                    }
+                } else {
+                    for child in obj.values() {
+                        stack.push(child);
+                    }
+                }
+            } else if let Some(arr) = node.as_array() {
+                for child in arr {
+                    stack.push(child);
+                }
+            }
+        }
+        markers.sort_by_key(|(ms, _)| *ms);
+    }
+    if markers.len() < 5 {
+        return None;
+    }
+    // Prefer the strongest peak after the 5-second intro so "Jump to best part" skips the start.
+    let best_part_ms = markers
+        .iter()
+        .filter(|(ms, _)| *ms >= 5_000)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .or_else(|| markers.iter().max_by(|a, b| a.1.total_cmp(&b.1)))
+        .map(|(ms, _)| *ms)
+        .unwrap_or(0);
+    let points = markers.into_iter().map(|(_, sc)| sc).collect();
+    Some(SongHeatmap { points, best_part_ms })
+}
+
+/// Fetches YouTube's public "Most replayed" heatmap anonymously for a video ID.
+pub async fn song_heatmap(api: &Api, video_id: &str) -> anyhow::Result<Option<SongHeatmap>> {
+    if video_id.is_empty() || video_id.starts_with("local:") {
+        return Ok(None);
+    }
+    let body = json!({
+        "context": {
+            "client": {
+                "clientName": "WEB",
+                "clientVersion": "2.20250401.00.00",
+                "hl": "en",
+                "gl": "US"
+            }
+        },
+        "videoId": video_id
+    });
+    let resp = api
+        .http()
+        .post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
+        .timeout(std::time::Duration::from_secs(6))
+        .json(&body)
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Ok(None);
+    }
+    let value: Value = resp.json().await?;
+    Ok(parse_heatmap(&value))
+}
+
 #[cfg(test)]
 mod soundtrack_tests {
     use super::*;
@@ -4249,5 +4357,35 @@ mod soundtrack_tests {
         assert!(!same_album("Strange Days", "Stranger Things, Vol. 1"));
         assert!(names("Stranger Things Soundtrack – Seasons 1–4", "stranger things"));
         assert!(!names("Best of the 80s", "Stranger Things"));
+    }
+
+    #[test]
+    fn parse_heatmap_extracts_points_and_skips_intro_peak() {
+        let payload = json!({
+            "frameworkUpdates": {
+                "entityBatchUpdate": {
+                    "mutations": [{
+                        "payload": {
+                            "macroMarkersListEntity": {
+                                "markersList": {
+                                    "markerType": "MARKER_TYPE_HEATMAP",
+                                    "markers": [
+                                        { "startMillis": "0", "intensityScoreNormalized": 1.0 },
+                                        { "startMillis": "10000", "intensityScoreNormalized": 0.25 },
+                                        { "startMillis": "20000", "intensityScoreNormalized": 0.40 },
+                                        { "startMillis": "30000", "intensityScoreNormalized": 0.92 },
+                                        { "startMillis": "40000", "intensityScoreNormalized": 0.55 }
+                                    ]
+                                }
+                            }
+                        }
+                    }]
+                }
+            }
+        });
+        let hm = parse_heatmap(&payload).expect("expected heatmap");
+        assert_eq!(hm.points.len(), 5);
+        assert_eq!(hm.best_part_ms, 30_000);
+        assert!(parse_heatmap(&json!({})).is_none());
     }
 }

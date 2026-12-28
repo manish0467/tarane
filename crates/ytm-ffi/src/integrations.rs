@@ -93,7 +93,8 @@ impl YtmClient {
     ) -> Result<Vec<SponsorSegment>, YtmError> {
         run(async move {
             require_video_id(&video_id)?;
-            Ok(sponsorblock::segments(&self.api.http(), &video_id)
+            let resolved = self.resolve_ytm_video_id(&video_id).await?;
+            Ok(sponsorblock::segments(&self.api.http(), &resolved)
                 .await?
                 .into_iter()
                 .map(Into::into)

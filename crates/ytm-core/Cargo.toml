@@ -18,7 +18,7 @@ futures-util.workspace = true
 localzone = "0.3.1"
 log.workspace = true
 reqwest.workspace = true
-rquickjs = "0.14.0"
+rquickjs = "0.15.0"
 roxmltree = "0.21.1"
 serde.workspace = true
 sha1.workspace = true
@@ -45,7 +45,7 @@ uuid.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 # rquickjs ships desktop bindings. Generate Android bindings from the NDK headers.
-rquickjs = { version = "0.14.0", features = ["bindgen"] }
+rquickjs = { version = "0.15.0", features = ["bindgen"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

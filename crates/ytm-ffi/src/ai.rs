@@ -578,8 +578,18 @@ impl YtmClient {
                 return Err(YtmError::InvalidArgument);
             }
             let language = ytm_core::i18n::current();
+            let artist_hints: Vec<String> = artist
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect();
+            let resolved_id = self
+                .resolve_ytm_video_id_with_hint(&video_id, Some(&title), &artist_hints, None)
+                .await
+                .unwrap_or_else(|_| video_id.clone());
             let song = ai::about::Song {
-                video_id: &video_id,
+                video_id: &resolved_id,
                 title: &title,
                 artist: &artist,
                 album: album.as_deref(),
