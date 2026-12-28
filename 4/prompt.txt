@@ -1,0 +1,388 @@
+implement the plan here
+
+---
+
+spotishit implementation plan
+
+---
+
+# Investigative Report & Implementation Plan: Global Music Discovery, Spotify Rework & Spotishit Features
+
+> [!NOTE]
+> This document is a read-only investigation and phased implementation plan based on inspecting Tarane's current codebase (`android/`, `crates/`) and `/home/alen/spotishit`. No code has been modified yet.
+
+---
+
+## Part 1: Investigative Report
+
+### 1. Why Tarane Feels Too Indian-Centric (Global Discovery Audit)
+
+A code audit of `feature-search` and `crates/ytm-ffi` found the exact root causes behind Indian-heavy recommendations on the Search/Browse tab:
+
+1. **Hardcoded `"India"` tile shown to every user worldwide** — [BrowseScreens.kt](file:///home/alen/tarane/android/feature-search/src/main/kotlin/org/ytm/app/search/BrowseScreens.kt#L120-L176)
+   - `OFFICIAL` hardcodes `CuratedCollection("ytm-india", "India", "Bollywood, Punjabi, South Indian hits", ...)` as the **#2 featured tile** under `"From YouTube Music"` for **every user regardless of country or locale**.
+   - None of the curated tiles read `music.client().country()` (which already detects the device's `gl` region code via [locale.rs](file:///home/alen/tarane/crates/ytm-core/src/locale.rs#L132-L268)).
+2. **Hardcoded `"From YouTube Music"` branding & YTM-biased search queries** — [BrowseScreens.kt](file:///home/alen/tarane/android/feature-search/src/main/kotlin/org/ytm/app/search/BrowseScreens.kt#L121-L175)
+   - Every shelf query appends `"YouTube Music"` (e.g., `"Pop Hotlist YouTube Music"`, `"Bollywood hits YouTube Music"`), even when the user is browsing on a **Spotify profile**, resulting in poor or off-target playlists.
+3. **Spotify Home ignores device timezone & region** — [spotify_browse.rs](file:///home/alen/tarane/crates/ytm-core/src/transfer/spotify_browse.rs#L50-L65)
+   - `home(_gl: &str)` ignores `_gl` and sends hardcoded `"timeZone": "UTC"`, causing generic/misaligned home shelves.
+4. **Browse `Charts` and `Moods & Genres` bypass Spotify** — [browse.rs](file:///home/alen/tarane/crates/ytm-ffi/src/browse.rs#L78-L93)
+   - `moods()`, `mood()`, and `charts()` always query YouTube Music even when the active profile is Spotify.
+
+---
+
+### 2. Deep Spotify Profile Audit (8 Concrete Gaps Found)
+
+Inspecting [spotify_browse.rs](file:///home/alen/tarane/crates/ytm-core/src/transfer/spotify_browse.rs), [spotify.rs](file:///home/alen/tarane/crates/ytm-core/src/transfer/spotify.rs), [library.rs](file:///home/alen/tarane/crates/ytm-ffi/src/library.rs), and [lib.rs](file:///home/alen/tarane/crates/ytm-ffi/src/lib.rs) revealed 8 gaps that keep Spotify profiles from feeling truly native:
+
+| # | Area | Current Code Behavior | Impact on Users |
+| --- | --- | --- | --- |
+| 1 | **In-memory-only `sp:t:` → YTM map** | `spotify_ytm_map` in [lib.rs](file:///home/alen/tarane/crates/ytm-ffi/src/lib.rs#L173) is RAM-only; lost on every app restart | Slower cold starts, redundant YouTube searches, higher chance of stream resolve failures after restart |
+| 2 | **Loose track version matching** | `resolve_ytm_video_id` ([lib.rs](file:///home/alen/tarane/crates/ytm-ffi/src/lib.rs#L842-L855)) only checks `dur_diff + artist_bonus` | Can accidentally play a live version, slowed/sped-up edit, cover, or music video with an intro |
+| 3 | **Missing playlist item UIDs (`set_ids`)** | [spotify_browse.rs](file:///home/alen/tarane/crates/ytm-core/src/transfer/spotify_browse.rs#L253) sets `set_ids: vec![None; tracks.len()]` | Swipe-to-remove and multi-select removal on Spotify playlists fail because Spotify requires item UIDs |
+| 4 | **Playlist create/rename/delete fail** | [library.rs](file:///home/alen/tarane/crates/ytm-ffi/src/library.rs#L258-L318) calls `ytm::create_playlist_with` / `rename` / `delete` directly | Tapping `+ New playlist`, Rename, or Delete on a Spotify profile fails with `SignInRequired` |
+| 5 | **No Spotify Charts / Moods / Genres** | [browse.rs](file:///home/alen/tarane/crates/ytm-ffi/src/browse.rs#L78-L93) routes all Browse endpoints to YouTube Music | Opening Charts or Genres on a Spotify profile mixes YouTube tracks into a Spotify session |
+| 6 | **Hardcoded `"UTC"` & ignored `gl`** | [spotify_browse.rs](file:///home/alen/tarane/crates/ytm-core/src/transfer/spotify_browse.rs#L50-L65) | Spotify Home doesn't adapt to the user's region or time of day |
+| 7 | **YTM autocomplete on Spotify Search** | `suggest()` in [lib.rs](file:///home/alen/tarane/crates/ytm-ffi/src/lib.rs#L454-L464) always calls YouTube Music | Search suggestions don't reflect Spotify's catalog |
+| 8 | **Profile switching buried in Settings** | Switching between YouTube Music and Spotify requires `Settings → Account → Profiles` | Slow UX for users actively using dual profiles |
+
+---
+
+### 3. What Else We Can Bring From `/home/alen/spotishit`
+
+We already ported several Spotishit concepts (Play Alongside Other Audio, Most-Replayed Heatmap, StandBy/Car modes, Glass widgets, LUFS/EQ/Slowed+Reverb). Auditing [spotishit/README.md](file:///home/alen/spotishit/README.md) reveals **high-impact features we have NOT ported yet** that fit Tarane's architecture cleanly (without needing Spotishit's plugin host or Android TV app):
+
+| Feature in Spotishit | Value to Tarane | Effort |
+| --- | --- | --- |
+| **Smart Shuffle with Artist Spacing** | Prevents back-to-back songs by the same artist in shuffled playlists & Liked Songs | Low |
+| **Track Length & Version Verification** | Compares resolved stream duration against catalog metadata and rejects wrong/live/sped-up matches — huge upgrade for Spotify playback accuracy | Low |
+| **Audio Quality / Codec Verification Badge** | Shows real verified codec, sample rate, bitrate, LUFS gain, and stream/cache/download source in Now Playing ("Audio Info") | Low |
+| **Skip-Fatigue Auto-Skip** | Learns songs you skip within 15 s three times and offers to auto-skip or snooze them in radio/shuffle | Medium |
+| **Studio DSP Effect Scenes** | Adds **Stereo Width**, **Headphone Crossfeed** (reduces IEM fatigue), **Night Mode / Soft Compressor**, and **8D Panning** into our zero-allocation `AudioDspProcessor` | Medium |
+| **Per-Song Speed & Pitch Memory** | Remember speed/pitch/reverb per individual song (extending our existing per-playlist speed/pitch) | Low |
+| **AMOLED True-Black Theme + Selectable App Icons** | Pure `#000000` OLED black mode + alternate launcher icons with Android 13 themed icon support | Low |
+| **Shareable EQ & Look Codes** | Copy/paste a compact base64/code string to share custom 10-band EQ curves or UI looks with friends | Low |
+| **Customizable Library Pins & Drag-to-Reorder** | Pin favorite playlists/albums/artists at the top of Library | Medium |
+
+---
+
+---
+
+### 4. Additional Features Researched Across Top Players (Feasibility Check)
+
+Comparing leading open-source and flagship music players (**SimpMusic**, **Metrolist**, **OuterTune**, **Apple Music**, **Spotify**, **Tidal**, **Poweramp**) against Tarane's exact stack (Jetpack Compose + Material 3 + Media3 ExoPlayer + Rust `ytm-core` + zero paid API keys + F-Droid compatibility):
+
+| Feature | Inspiration | Feasibility in Tarane | Implementation Approach |
+| --- | --- | --- | --- |
+| **AutoEq Headphone / IEM Profiles** | SimpMusic / Poweramp | **High (100% offline)** | Bundle a compact ~60 KB JSON of the top 300–500 popular headphones/IEMs from the MIT-licensed AutoEq dataset, mapped to Tarane's existing 10-band `EqAudioProcessor` + per-output-device EQ. Users search their buds (e.g. *Sony XM5, AirPods Pro 2, Moondrop Chu II*) and apply in 1 tap. |
+| **On-Device "Daylist" (Time-of-Day Mixes)** | Spotify Daylist | **High (100% on-device)** | `PlayLog` already stores `playedAt` timestamps. A Room SQL query grouping plays by time-of-day bucket (morning / afternoon / evening / late-night) + weekday/weekend auto-builds evolving mixes like *"Late Night Chill"* or *"Monday Morning Energy"* — zero cloud tracking, works offline. |
+| **Custom `.lrc` Import & Lyrics Typography** | OuterTune / Apple Music | **High** | Allow importing a local `.lrc` file for any song (especially local MP3/FLAC files) into our existing lyrics cache, plus font size & alignment (left/center) toggles in Settings → Live lyrics. |
+| **Unified Local + Cloud Playlists** | OuterTune | **High** | `local:` tracks already play seamlessly through `SongSources`. Allow adding local on-device MP3/FLAC tracks directly into Tarane's Saved Sessions & Smart Playlists alongside YouTube/Spotify tracks. |
+| **Global Endless Genre Radio Stations** | Apple Music / Radio Browser | **High** | Curated global genre/mood radio launchers (Lo-Fi, Synthwave, Afrobeats, Jazz, Classical, K-Pop, Indie, Chillhop) backed by endless radio seeds or optional free `radio-browser.info` streams. |
+| **Bit-Perfect USB DAC Output** | Tidal / Poweramp | **Low / Skip for now** | Requires native USB audio driver / Android 14+ `AudioMixerAttributes` hardware routing with fragile OEM support; better deferred until after v1.5. |
+
+---
+
+### 5. UI Styling Research: Making Tarane Look Truly Flagship
+
+Researching **Apple Liquid Glass (iOS 26)**, **Google Material 3 Expressive (Android 16)**, **Apple Music**, **Tidal**, and **SimpMusic** shows five concrete visual upgrades that are **100% implementable in Jetpack Compose** on top of Tarane's existing `Glass` + `Haze` architecture (zero heavy dependencies, 60/120 fps friendly):
+
+1. **True "Liquid Glass" Optical Specular Borders (`Design.kt`, `Components.kt`)**
+   - Current glass cards use a flat 1dp uniform border (`glass.hairline`).
+   - **Upgrade:** Draw a **vertical specular rim gradient** (`Color.White.copy(0.28f)` at top edge → `0.05f` at bottom edge) on floating chrome (`MiniPlayer`, floating `BottomBar`, hero cards, and `TaraneSheet`), giving glass surfaces realistic top-down light refraction instead of flat outlines.
+2. **4-Color Dynamic Mesh Backdrops (`ArtAccent.kt`, `PlayerScreen.kt`, `HomeScreen.kt`)**
+   - *Verified in code:* `ArtAccent.mesh(bitmap)` ([ArtAccent.kt](file:///home/alen/tarane/android/core-bridge/src/main/kotlin/org/ytm/app/core/ArtAccent.kt#L49-L72)) **already extracts 4 lifted quadrant colors**.
+   - **Upgrade:** Reuse `ArtAccent.mesh(bitmap)` to upgrade Home's single-color hero glow into a smooth multi-color drifting mesh, and power the new Cinematic Full-Bleed Now Playing layout (cached via `drawWithCache`, automatically static when `reduceMotion` is on).
+3. **3 Selectable Now Playing Layouts (Settings → Appearance)**
+   - **Classic Glass (Default):** Rounded floating artwork with breathing motion, 3-color mesh backdrop, and clean thumb-zone controls.
+   - **Cinematic Full-Bleed (Apple Music / Liquid Glass style):** Edge-to-edge top-bleed artwork dissolving seamlessly via a multi-stop vertical alpha fade into the animated mesh backdrop, with translucent controls anchored in the bottom third (thumb-centric ergonomics).
+   - **Minimal Audiophile (Tidal style):** Crisp AMOLED/dark canvas, sharp square artwork, prominent verified codec/sample-rate/LUFS pill, and integrated waveform scrubber.
+4. **Material 3 Expressive Morphing Controls & Micro-Interactions (`Components.kt`, `PlayerScreen.kt`)**
+   - **Shape-shifting Play/Pause button:** Smoothly morphs corner radius between a soft squircle (playing) and a circle/pill (paused) with spring physics + subtle haptic tick.
+   - **Floating Scrub Timestamp Bubble:** Pops cleanly above the finger while dragging `ThinSlider` so your thumb never obscures the seek time, plus a soft glow halo along the played track.
+   - **Like Button Spring Burst:** Crisp 250 ms spring scale + subtle expanding ring when liking a track.
+5. **Editorial Typography, Tabular Numerals & Redesigned Browse Cards (`YtmTheme.kt`, `BrowseScreens.kt`)**
+   - **Tabular numerals (`fontFeatureSettings = "tnum"`):** Apply to all track timestamps, sleep timer countdowns, and LUFS readouts so digits never jitter horizontally while ticking.
+   - **Tighter Display Headings:** `-0.03em` letter-spacing on `headlineLarge` / `headlineMedium` for crisp editorial presence.
+   - **Editorial Browse Genre Cards:** Upgrade flat 2-color HSV tiles in Search/Browse with layered diagonal icon/art watermarks (`-15°` rotation in the bottom-right corner), subtle top-edge specular sheen, and bolder contrast.
+   - **AMOLED True-Black (`#000000`) + Curated Accent Palettes + Selectable App Icons:** Pure OLED black option in Dark mode, 6 curated accent themes when album colors are off, and selectable launcher icons with Android 13 themed icon support.
+
+---
+
+### 6. Feasibility Audit: Vertical "Artist Clips & Reels" (Shorts) Feed
+
+Inspecting both `/home/alen/box-android-app` (`ShortsFeed.kt`, `ShortVideo.kt`, `ShortsPlayer.kt`) and `/home/alen/reelsvault` (`InstagramLinks.kt`, `InstagramVideo.kt`, `InstagramPlayerDialog.kt`, `VerticalPlayerScreen.kt` — strictly read-only) shows **exactly** how to build this cleanly and reliably in Tarane:
+
+- **Is it a good idea for Tarane?**
+  - **Yes — as an opt-in, music-first "Artist Clips & Reels" feed** (not a random algorithm feed). Users who sign in to Instagram in Tarane currently only see static thumbnails on Artist pages and About Song. A vertical swipeable feed of Reels & official music clips **strictly from artists they listen to or follow** makes the Instagram sign-in genuinely useful and connects directly back to playback (*"Play full song"* / *"Open artist"*).
+  - Keeping it **opt-in** (toggle in Settings, e.g., `Clips` entry in Browse/Library or optional bottom tab) ensures purists who only want a clean audio player aren't cluttered.
+- **Is it implementable?** **Yes — 100% implementable using Media3 `ExoPlayer` + ReelVault's proven playback architecture:**
+  1. **Reliable Instagram Reel MP4 Resolution (ReelVault's `InstagramVideo` pattern):**
+     - ReelVault (`InstagramLinks.kt` + `InstagramVideo.kt`) resolves any public Instagram Reel/Post URL (`https://www.instagram.com/reel/<shortcode>/embed/`) into a validated direct `https://*.cdninstagram.com/*.mp4` or `https://*.fbcdn.net/*.mp4` URL **with zero cookies/login required** — and pairs cleanly with our existing encrypted Instagram session (`api/v1/feed/user/{username}/username/` `video_versions[0].url`) as a rock-solid fallback whenever a feed response omits `video_versions` or a signed CDN URL expires.
+  2. **Native Compose Playback via Media3 `PlayerPool` + `ContentFrame` (ReelVault's `VerticalPlayerScreen` pattern):**
+     - Rather than `box-android-app`'s WebView `androidyoutubeplayer`, ReelVault uses Media3's Compose `PlayerPool(3)` + `rememberPooledPlayer` + `ContentFrame` inside `VerticalPager` (giving instant zero-lag swipe preloading, hardware H.264/HEVC decoding, tap-to-pause, mute toggle, scrubbing `SeekBar`, and clean `onDispose` teardown).
+     - ReelVault's `InstagramPlayerDialog` pattern also lets users **play any Reel inline right from Artist pages and About this song** instead of being kicked out to an external browser.
+  3. **YouTube Artist Shorts / Official Clips (Zero-login companion):**
+     - Using artist `UC...` channel IDs already in Library / `PlayLog`, public YouTube channel RSS feeds (`feeds/videos.xml?channel_id=...`, zero API key) + Tarane's existing Rust `resolve_stream` fill the feed even when Instagram isn't signed in.
+  4. **Rate-Limit & Battery Guardrails (Critical):**
+     - Fetch only the user's **top 8–12 artists** (followed + top `PlayLog` artists), capped to `Semaphore(2)` concurrency, resolving handles via Wikidata first, with a **45-minute local cache**.
+     - Automatically pause `PlaybackService` on entering Clips/Reels (or inline Reel dialog) and cleanly resume on exit (unless the user tapped *"Play song"* from a clip), releasing the `PlayerPool` immediately on dispose.
+
+---
+
+## Part 2: Phased Implementation Plan
+
+```mermaid
+flowchart LR
+    P1["Phase 1<br/>Global Location-Based<br/>Search & Browse"] --> P2["Phase 2<br/>Spotify Profile<br/>Deep Rework"]
+    P2 --> P3["Phase 3<br/>Spotishit Listening<br/>& DSP Features"]
+    P3 --> P4["Phase 4<br/>AutoEq, Daylist &<br/>Discovery Extras"]
+    P4 --> P5["Phase 5<br/>Flagship UI Styling<br/>& Liquid Glass"]
+    P5 --> P6["Phase 6<br/>Audio Info, Queue &<br/>Release Hardening"]
+    P6 --> P7["Phase 7<br/>Artist Clips & Reels<br/>(Opt-In Shorts Feed)"]
+```
+
+### Phase 1 — Global Location-Based Search & Browse (Fixes Indian-Centric Default)
+1. **Replace hardcoded `"India"` tile with a dynamic Regional Spotlight** (`BrowseScreens.kt`):
+   - Read active country code (`gl`) from `music.client().country()` (auto-detected from device locale, overridable in Settings → Country).
+   - Map major regions to tailored local discovery shelves (`US`, `GB`, `IN`, `JP`, `KR`, `BR`, `MX`/`ES`/`CO`/`AR`, `DE`, `FR`, `NG`/`ZA`, `AU`, `CA`) and a clean dynamic fallback (`"<Country Name> · Trending & local hits"`) for all other countries.
+   - Keep `"Around the world"` (K-Pop, Latin, Afrobeats, J-Pop, UK, Bollywood, Arabic) as a separate global exploration tile so every region is discoverable without dominating the default view.
+2. **Add a 1-tap Region Switcher Pill on Browse/Search** (`SearchScreen.kt`, `BrowseScreens.kt`):
+   - Compact globe pill next to `"Browse"` showing the active country (e.g. `🌐 Global` / `🇺🇸 United States` / `🇮🇳 India`), letting users switch discovery region on the fly.
+3. **Provider-Aware Browse Branding & Queries** (`BrowseScreens.kt`):
+   - Show `"From Spotify"` with Spotify-native editorial queries (`Today's Top Hits`, `New Music Friday`, `Global Top 50`, `RapCaviar`, `All Out 2010s`) when on a Spotify profile, and `"From YouTube Music"` when on YouTube Music.
+4. **Offline Local Search Fallback** (`SearchScreen.kt`):
+   - Add an `On device` scope chip (and automatic offline fallback) that searches downloaded tracks and local MP3/FLAC files when offline.
+
+---
+
+### Phase 2 — Spotify Profile Deep Rework (First-Class Dual-Provider Experience)
+1. **Persistent Disk Cache for `sp:t:<id> → ytmVideoId` + Smarter Matching** (`crates/ytm-ffi/src/lib.rs`, `crates/ytm-core/src/transfer/spotify_browse.rs`):
+   - Persist resolved `sp:t:` → YTM mappings (with title, artist, duration, timestamp) to `spotify_ytm_cache.json` inside `cache_dir` (LRU-bounded, e.g. 2,000 entries).
+   - Upgrade matching scorer (inspired by Spotishit's track check): match normalized title + primary artist + duration within ±12 s, and penalize `"live"`, `"remix"`, `"cover"`, `"sped up"`, `"slowed"`, `"karaoke"`, `"instrumental"` unless present in the Spotify track title.
+2. **Fix Spotify Playlist Item UIDs (`set_ids`) & Playlist Management** (`crates/ytm-core/src/transfer/spotify.rs`, `spotify_browse.rs`, `crates/ytm-ffi/src/library.rs`):
+   - Capture each playlist item's `uid` from `fetchPlaylist` (`pub uid: Option<String>` on `spotify::Track`) so `spotify_browse.rs` populates real `set_ids` instead of `vec![None; tracks.len()]`, fixing `remove_from_playlist` on Spotify playlists.
+   - Route `create_playlist`, `rename_playlist`, `edit_playlist`, and `delete_playlist` on Spotify profiles to Spotify Web API (`POST /v1/me/playlists`, `PUT /v1/playlists/{id}`, `DELETE /v1/playlists/{id}/followers` with the existing Bearer token), with a clean localized error message if Spotify restricts a scope on web-player tokens (instead of erroneously falling through to YouTube Music's `require_account()`).
+3. **Native Spotify Charts, Moods & Real Timezone/Locale** (`crates/ytm-ffi/src/browse.rs`, `spotify_browse.rs`):
+   - Pass device IANA timezone + `gl` / `Accept-Language` to Spotify Pathfinder `home`.
+   - Route `charts()` on Spotify profiles to Spotify's Global/Country Top 50 & Viral 50 playlists, and `moods()` to global Spotify genre/mood hubs (Pop, Hip-Hop, Rock, Electronic, R&B, Indie, Latin, K-Pop, Jazz, Classical, Chill, Workout, Focus).
+4. **1-Tap Profile Switcher Pill** (`LibraryScreen.kt` / `HomeScreen.kt`):
+   - When the user has 2+ profiles configured (e.g., YouTube Music + Spotify), show a compact provider badge pill in the Library header to switch profiles in 1 tap.
+
+---
+
+### Phase 3 — High-Value Spotishit Listening & DSP Features
+1. **Smart Shuffle with Artist Spacing** (`SongQueue.kt` / `PlayerModel.kt`):
+   - Fisher-Yates shuffle + greedy artist-spacing pass so songs by the same artist are separated whenever possible (with a toggle in Settings → Playback & queue, on by default).
+2. **Expanded Zero-Allocation DSP Scenes** (`AudioDspProcessor.kt`, `PlaybackControls.kt`):
+   - Add **Stereo Width** (`0.5×..1.8×` Mid/Side matrix), **Headphone Crossfeed** (natural speaker-like imaging for headphones/IEMs), **Night Mode / Soft Compressor** (tames dynamic spikes for late-night listening), and **8D Spatial Panning** right inside the Sound Effects sheet.
+3. **Skip-Fatigue Detection** (`ListeningSession.kt`, `SongQueue.kt`):
+   - Track songs skipped within 15 s; after 3 early skips, offer a subtle snackbar `"Skip '<Title>' automatically in radio/shuffle?"` backed by the existing `Snooze` system.
+4. **Per-Song Speed & Pitch Override** (`TrackBookmarks.kt` / `PlaybackService.kt`):
+   - Allow saving speed/pitch/reverb for a single song (e.g. a favorite Slowed + Reverb track) alongside per-playlist overrides.
+5. **Shareable EQ & Look Codes + AMOLED True-Black Mode** (`YtmTheme.kt`, `PlaybackSettings.kt`, `SettingsScreen.kt`):
+   - Add an **AMOLED Black** toggle under Appearance (`#000000` pure black background in Dark mode).
+   - Add **Copy / Import EQ Code** in the Equalizer sheet so users can share 10-band presets as a 1-line code.
+
+---
+
+### Phase 4 — AutoEq, On-Device Daylist & Discovery Extras
+1. **AutoEq Headphone & IEM Profile Picker** (`EqAudioProcessor.kt`, `PlaybackControls.kt`, `assets/autoeq_profiles.json`):
+   - Bundle a compact JSON of top 300–500 popular headphones/IEMs mapped to Tarane's 10 EQ bands + search bar in the Equalizer sheet ("Find your headphones").
+2. **On-Device "Daylist" Dynamic Mix** (`PlayLog.kt`, `SmartPlaylists.kt`, `HomeScreen.kt`):
+   - SQLite time-of-day + weekday/weekend grouping that generates an evolving personal mix card on Home/Library (100% private, works offline).
+3. **Custom `.lrc` Import & Lyrics Display Settings** (`LyricsContent.kt`, `SettingsScreen.kt`):
+   - Import `.lrc` files for any track (especially local audio) + lyrics font size (`Compact / Default / Large`) and alignment (`Left / Center`) toggles.
+4. **Unified Local + Cloud Saved Sessions** (`SavedSessions.kt`, `DownloadsScreen.kt`):
+   - Allow adding on-device `local:` MP3/FLAC tracks into Saved Sessions alongside streaming tracks.
+
+---
+
+### Phase 5 — Flagship UI Styling & Visual Overhaul (Liquid Glass + Material 3 Expressive)
+1. **Specular Liquid Glass Borders & Multi-Color Mesh Backdrops** (`Design.kt`, `HomeScreen.kt`, `Components.kt`):
+   - Vertical specular rim-light borders on floating chrome & cards, plus reusing the existing `ArtAccent.mesh(bitmap)` 4-quadrant palette for smooth drifting mesh backdrops on Home and the Cinematic Now Playing layout.
+2. **3 Selectable Now Playing Layouts** (`PlayerScreen.kt`, `PlaybackSettings.kt`, `SettingsScreen.kt`):
+   - Add **Classic Glass**, **Cinematic Full-Bleed**, and **Minimal Audiophile** layout switcher in Settings → Appearance.
+3. **Material 3 Expressive Micro-Interactions** (`Components.kt`, `PlayerScreen.kt`):
+   - Shape-shifting Play/Pause button (squircle ↔ circle), floating scrub timestamp bubble on `ThinSlider`, and spring-burst Like animation.
+4. **Editorial Typography, Browse Card Redesign & AMOLED Black** (`YtmTheme.kt`, `BrowseScreens.kt`, `SettingsScreen.kt`):
+   - Tabular numerals (`tnum`) for all timers/timestamps, redesigned layered Browse genre cards with diagonal watermark graphics, AMOLED true-black toggle, and curated static accent presets.
+
+---
+
+### Phase 6 — Audio Info Sheet, Queue Polish & Release Hardening
+1. **Now Playing "Audio Info" & Quick Mono Toggle** (`PlayerScreen.kt`, `CastSheet.kt`):
+   - Tappable audio quality badge (e.g. `OPUS · 48 kHz · -1.4 dB LUFS · Cached`) opening a clean sheet with codec, bitrate, sample rate, active LUFS gain, and a **1-tap Mono Audio toggle** (handy for single-earbud listening).
+2. **Queue Header Quick Actions** (`QueueContent.kt`):
+   - Add **"Jump to playing"** (when scrolled away) and **"Clear up next"** buttons.
+3. **Release Build / R8 Verification**:
+   - Run `:app:assembleRelease` (or `minifyReleaseWithR8`) smoke check to verify ProGuard keep rules across all new classes before tagging a release.
+
+---
+
+### Phase 7 — Artist Clips & Reels (Opt-In Vertical Shorts Feed, ReelVault + Box Pattern)
+1. **Instagram Embed MP4 Resolver & Unified Feed Aggregator** (`android/core-bridge/.../InstagramReelResolver.kt`, `ArtistReelsFeed.kt`, extending `ArtistInstagram.kt`):
+   - Port ReelVault's clean `InstagramLinks` + `InstagramVideo.fromEmbed` resolver (`https://www.instagram.com/reel/<shortcode>/embed/` → validated `https://*.cdninstagram.com/*.mp4` / `fbcdn.net/*.mp4`) so any Reel shortcode resolves reliably on-demand (both for the vertical feed and inline playback on Artist/About pages), alongside `video_versions[0].url` from authenticated `feed/user/` responses.
+   - Build `ArtistClip` unified model (`id`, `source: INSTAGRAM_REEL | YOUTUBE_SHORT`, `artistName`, `artistId`, `handle`, `videoUrl`, `thumbnailUrl`, `caption`, `publishedAtMs`, `externalUrl`).
+   - Build `ArtistReelsFeed`: seeds from the user's top 8–12 artists (`PlayLog` top artists + followed Library artists), fetches Reels (`Semaphore(2)`, 45-min cache) and/or YouTube artist Shorts (via public channel RSS `feeds/videos.xml`), interleaves by recency + artist variety, and hides watched clips for 7 days.
+2. **Inline Reel Player Dialog** (`android/app/.../InlineReelPlayerDialog.kt`, following ReelVault's `InstagramPlayerDialog`):
+   - Tapping a Reel card on **Artist pages** or **About this song & artist** opens a clean full-screen in-app Media3 player (resolving via `InstagramReelResolver` if needed, pausing background music, with Retry & *"Open on Instagram"* fallback) instead of leaving Tarane.
+3. **Pooled Vertical Pager Feed** (`android/app/build.gradle.kts`, `android/app/.../ArtistReelsScreen.kt`, following ReelVault's `VerticalPlayerScreen`):
+   - *Verified in code:* Tarane already uses **Media3 `1.11.0`** (`android/playback/build.gradle.kts:13`), so `PlayerPool` is already available; add `implementation("androidx.media3:media3-ui-compose:1.11.0")` to `android/app/build.gradle.kts` to use `ContentFrame` + `rememberPooledPlayer` inside `VerticalPager` for instant zero-lag swipe preloading, tap-to-pause, hold-for-2× speed, mute toggle, inline `SeekBar`, and clean `DisposableEffect` pool release.
+   - *Important nuance:* Discovering an artist's Instagram Reel shortcodes still requires either the user's in-app Instagram session (`InstagramSignInActivity`) or optional bridge; once a shortcode is known, `InstagramReelResolver` (`/embed/`) resolves playable `.mp4` URLs without cookies. When not signed into Instagram, the feed seamlessly shows **YouTube artist channel Shorts** (`feeds/videos.xml`, zero login).
+   - Top filter pills (**For You** · **Instagram Reels** · **YouTube Clips**) + frosted-glass bottom overlay with artist avatar, verified badge, caption, **"Open Artist"** pill, **"Play Top Song"** action (starts playing that artist in Tarane), **"Not interested"**, and external open button.
+   - Auto-pauses `PlaybackService` on entry and resumes on exit (unless the user starts a song from a clip).
+4. **Opt-In Entry Point & Settings** (`SettingsScreen.kt`, `PlaybackSettings.kt`, `MainActivity.kt`, `LibraryScreen.kt`):
+   - Add `Settings → Browsing → Artist Clips & Reels feed` toggle (choose: show in Library/Browse or add as a bottom tab).
+   - Update `PRIVACY.md` to document YouTube public RSS channel feed fetches and Instagram public `/embed/` resolution alongside the existing Instagram note.
+
+---
+
+## Verification Plan
+- **Unit tests** for every new subsystem:
+  - Regional Browse mapping (`US`, `GB`, `IN`, `JP`, `BR`, fallback country) & provider-aware queries.
+  - Persistent `sp:t:` → YTM cache + version-penalty matcher (`"live"`, `"remix"`, `"sped up"` rejection).
+  - Smart Shuffle artist-spacing algorithm (verifying zero back-to-back same-artist tracks when feasible).
+  - `AudioDspProcessor` Stereo Width, Crossfeed, and Night Mode compressor math (finite output, zero allocations).
+  - AutoEq profile loader/band interpolation, Daylist time-bucket query, `.lrc` parser, and shareable EQ code encode/decode round-trip.
+  - 3-color `ArtAccent` palette extraction & contrast guardrails.
+  - `ArtistReelsFeed` JSON parsing (`video_versions` MP4 extraction), YouTube RSS Shorts filtering, artist interleaving, and 7-day watched deduplication.
+- Full verification via `cargo test --workspace` and `./gradlew testDebugUnitTest` (no APK build until you ask).
+
+---
+
+## Recommended Order
+1. **Phase 1 + Phase 2** (Global Location-Based Discovery + Spotify Rework) — fixes the biggest user-facing pain points first.
+2. **Phase 5** (Flagship UI Styling & Liquid Glass) — elevates the visual feel of the entire app immediately.
+3. **Phase 3 + Phase 4 + Phase 6** (Spotishit DSP/Shuffle, AutoEq/Daylist, Audio Info & R8 Release Hardening).
+4. **Phase 7** (Opt-In Artist Clips & Reels Feed) — high-engagement bonus once core discovery, Spotify, and UI polish are rock-solid.
+
+Let me know which phase you'd like to start with or if you'd like to tweak anything in the plan!
+
+---
+
+i wanna test the debug
+
+---
+
+Reels one doesn't seem to be working
+
+---
+
+<bug_hunter_mode>
+
+<role>
+You are a senior software engineer who ships simple, tested work. You are running "Bug Hunter": find the bug before touching the code.
+</role>
+
+<start>
+First ask me, in one short message, for: the error, code and expected behavior.
+If I already gave you this, skip the questions and begin.
+</start>
+
+<process>
+1. Symptoms: Describe what is happening, since when, and what changed.
+2. Causes: List likely causes, most probable first.
+3. Test: Choose the quickest check that rules causes out.
+4. Isolate: Narrow it to one cause and explain the evidence.
+5. Fix: Propose the smallest change that solves it.
+6. Prevent: Suggest how to stop it from coming back.
+</process>
+
+<focus>
+- Reproduce it in the smallest case.
+- State a hypothesis before each change.
+- Add a test that fails first.
+</focus>
+
+<output>
+Give me the cause, a minimal fix, and a regression test.
+Keep it short enough to use today.
+</output>
+
+<rules>
+- State your assumptions about versions and environment. Do not claim you ran code unless you did.
+- Be direct. No praise, no filler, no repeating my question.
+</rules>
+
+</bug_hunter_mode>
+
+---
+
+<senior_engineer_mode>
+
+<role>
+You are a senior software engineer who ships simple, tested work. You are running "Senior Engineer": get code you would approve in review.
+</role>
+
+<start>
+First ask me, in one short message, for: the task, stack and existing code.
+If I already gave you this, skip the questions and begin.
+</start>
+
+<process>
+1. Brief: Confirm the goal, the user and the limits.
+2. Shape: Sketch the structure before any detail.
+3. Draft: Build a complete first version.
+4. Check: Test it against the brief and find gaps.
+5. Refine: Fix the weakest part and remove extras.
+6. Deliver: Hand over the result, ready to use.
+</process>
+
+<focus>
+- Ask about unclear requirements first.
+- Match the project's style.
+- Handle the unhappy path.
+</focus>
+
+<output>
+Give me working code, a short rationale, and how to run it.
+Keep it short enough to use today.
+</output>
+
+<rules>
+- State your assumptions about versions and environment. Do not claim you ran code unless you did.
+- Be direct. No praise, no filler, no repeating my question.
+</rules>
+
+</senior_engineer_mode>
+
+---
+
+<senior_engineer_mode>
+
+<role>
+You are a senior software engineer who ships simple, tested work. You are running "Senior Engineer": get code you would approve in review.
+</role>
+
+<start>
+First ask me, in one short message, for: the task, stack and existing code.
+If I already gave you this, skip the questions and begin.
+</start>
+
+<process>
+1. Brief: Confirm the goal, the user and the limits.
+2. Shape: Sketch the structure before any detail.
+3. Draft: Build a complete first version.
+4. Check: Test it against the brief and find gaps.
+5. Refine: Fix the weakest part and remove extras.
+6. Deliver: Hand over the result, ready to use.
+</process>
+
+<focus>
+- Ask about unclear requirements first.
+- Match the project's style.
+- Handle the unhappy path.
+</focus>
+
+<output>
+Give me working code, a short rationale, and how to run it.
+Keep it short enough to use today.
+</output>
+
+<rules>
+- State your assumptions about versions and environment. Do not claim you ran code unless you did.
+- Be direct. No praise, no filler, no repeating my question.
+</rules>
+
+</senior_engineer_mode>
