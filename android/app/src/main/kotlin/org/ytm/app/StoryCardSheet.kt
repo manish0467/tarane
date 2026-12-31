@@ -102,7 +102,7 @@ internal fun StoryCardSheet(song: MediaItem, lyrics: Lyrics, first: Int, close: 
     ModalBottomSheet(onDismissRequest = { making?.cancel(); close() }, containerColor = glass.page) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Lyric card", style = MaterialTheme.typography.titleLarge, color = glass.ink)
+            Text("Lyric video", style = MaterialTheme.typography.titleLarge, color = glass.ink)
             val shown = preview
             if (shown != null) Image(shown.asImageBitmap(), "Preview of the card",
                 Modifier.height(340.dp).aspectRatio(StoryCard.WIDTH / StoryCard.HEIGHT.toFloat()).clip(Shapes.card))
@@ -150,5 +150,5 @@ private fun shareVideo(context: Context, file: java.io.File, text: String) {
         .putExtra(Intent.EXTRA_TEXT, text)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     send.clipData = ClipData.newRawUri("", uri)
-    context.startActivity(Intent.createChooser(send, "Share lyric card").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.startActivity(Intent.createChooser(send, "Share lyric video").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }

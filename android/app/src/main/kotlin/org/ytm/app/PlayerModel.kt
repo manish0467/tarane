@@ -546,6 +546,42 @@ internal class PlayerModel(app: Application) : AndroidViewModel(app), SongAction
     val edit = playlistEdit.asStateFlow()
     fun closePlaylistEdit() { playlistEdit.value = null }
 
+    private val storyState = MutableStateFlow<StoryRequest?>(null)
+    val story = storyState.asStateFlow()
+    fun closeStory() { storyState.value = null }
+    fun emitMessage(text: String) { viewModelScope.launch { messages.emit(text) } }
+
+    override fun shareStory(track: Track) {
+        val loaded = lyricsState.value?.takeIf { it.first == track.id }?.second as? LoadState.Ready
+        storyState.value = StoryRequest(
+            videoId = track.id,
+            title = track.title,
+            artist = track.artists.joinToString { it.name },
+            album = track.album?.name,
+            coverUrl = Covers.url(track.thumbs, Covers.HUGE),
+            lyricLines = LyricSelection.extractLines(loaded?.value),
+        )
+    }
+
+    fun shareCurrentStory(initialRawLyricIndex: Int? = null) {
+        val current = state.value.current ?: return
+        val id = current.mediaId.substringBefore('/')
+        val loaded = lyricsState.value?.takeIf { it.first == id }?.second as? LoadState.Ready
+        val lyrics = loaded?.value
+        val lines = LyricSelection.extractLines(lyrics)
+        val initialIndex = LyricSelection.mapRawIndex(lyrics, initialRawLyricIndex)
+        val meta = current.mediaMetadata
+        storyState.value = StoryRequest(
+            videoId = id,
+            title = meta.title?.toString().orEmpty(),
+            artist = meta.artist?.toString().orEmpty(),
+            album = meta.albumTitle?.toString(),
+            coverUrl = meta.artworkUri?.toString(),
+            lyricLines = lines,
+            initialLyricIndex = initialIndex,
+        )
+    }
+
     override fun addToPlaylist(track: Track) { playlistEdit.value = SongPlaylistEdit.Add(track) }
 
     override fun addManyToPlaylist(tracks: List<Track>) {

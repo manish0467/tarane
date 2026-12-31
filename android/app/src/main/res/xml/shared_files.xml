@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Files Tarane hands to other apps through its file provider: lyric story cards. -->
+<!-- Files Tarane hands to other apps through its file provider: lyric video cards and share images. -->
 <paths>
     <cache-path name="cards" path="cards/" />
+    <cache-path name="stories" path="stories/" />
 </paths>

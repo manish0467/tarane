@@ -347,7 +347,8 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit, openHelp:
     }
     if (licences) {
         val context = LocalContext.current
-        val text = remember { runCatching { context.assets.open("licenses/Inter-OFL.txt").bufferedReader().readText() }.getOrDefault("") }
+        val interLicense = remember { runCatching { context.assets.open("licenses/Inter-OFL.txt").bufferedReader().use { it.readText() } }.getOrDefault("") }
+        val gasoekLicense = remember { runCatching { context.assets.open("licenses/GasoekOne-OFL.txt").bufferedReader().use { it.readText() } }.getOrDefault("") }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { licences = false },
             title = { Text("Licences") },
@@ -356,7 +357,9 @@ internal fun SettingsScreen(music: MusicRepository, close: () -> Unit, openHelp:
                     Text("Tarane is free software under the GNU General Public License v3.0. " +
                         "It is built on ytm-rs by grapedjuice (GPL-3.0). " +
                         "Parts of the player's design follow BitChord (GPL-3.0).\n\nInter", style = MaterialTheme.typography.bodyMedium)
-                    Text(text, style = MaterialTheme.typography.bodySmall)
+                    Text(interLicense, style = MaterialTheme.typography.bodySmall)
+                    Text("\nGasoek One", style = MaterialTheme.typography.bodyMedium)
+                    Text(gasoekLicense, style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = { TextButton(onClick = { licences = false }) { Text("Close") } },

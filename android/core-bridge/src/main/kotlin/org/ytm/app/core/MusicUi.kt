@@ -314,6 +314,7 @@ interface SongActions {
         tracks.firstOrNull()?.let(::addToPlaylist)
     }
     fun removeFromPlaylist(track: Track, playlistId: String, setId: String)
+    fun shareStory(track: Track) {}
     /** Takes a song or an artist out of rotation for a while (see [Snooze]). */
     fun snooze(snooze: Snooze) {}
 }
@@ -435,7 +436,6 @@ private fun SongMenuSheet(
 ) {
     val actions = LocalSongActions.current
     val openTarget = LocalOpenTarget.current
-    val context = androidx.compose.ui.platform.LocalContext.current
     val requestNotifications = LocalDownloadNotificationPermission.current
     val glass = LocalGlass.current
     val downloaded = track.id in LocalDownloadedSongs.current
@@ -508,7 +508,7 @@ private fun SongMenuSheet(
                 }
                 ActionSheetTile(Icons.Filled.Share, "Share", Modifier.weight(1f)) {
                     onDismiss()
-                    share(context, track.title, Links.song(track.id))
+                    actions.shareStory(track)
                 }
             }
             HorizontalDivider(color = glass.hairline, modifier = Modifier.padding(bottom = 4.dp))

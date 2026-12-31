@@ -270,6 +270,7 @@ private fun App(
 ) {
     val model: PlayerModel = viewModel()
     val jamSheet by model.jamSheet.collectAsStateWithLifecycle()
+    val storyRequest by model.story.collectAsStateWithLifecycle()
     val feedback = remember { FeedbackController() }
     val tabReselect = remember { MutableSharedFlow<String>(extraBufferCapacity = 1) }
     val pins by music.homeLayout.pins.collectAsStateWithLifecycle()
@@ -280,6 +281,7 @@ private fun App(
     }
     CompositionLocalProvider(LocalFeedback provides feedback) {
         jamSheet?.let { JamSheet(model, it) }
+        storyRequest?.let { req -> StoryShareSheet(req, onMessage = model::emitMessage, close = model::closeStory) }
     }
     // Opening Tarane, or coming back to it, looks for an update when the last answer is a few hours old.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { org.ytm.app.update.Updater.checkIfDue(appContext) }

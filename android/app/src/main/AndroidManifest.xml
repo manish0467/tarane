@@ -2,9 +2,24 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Saving story cards/videos to the gallery on Android 8-9 (MediaStore handles API 29+). -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- The self-updater hands new releases to Android's installer, which asks before installing. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <queries>
+        <package android:name="com.instagram.android" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <intent>
+            <action android:name="com.instagram.share.ADD_TO_STORY" />
+            <data android:mimeType="image/png" />
+        </intent>
+        <intent>
+            <action android:name="com.instagram.share.ADD_TO_STORY" />
+            <data android:mimeType="video/mp4" />
+        </intent>
+    </queries>
     <application android:name="org.ytm.app.core.YtmApplication" android:label="@string/app_name" android:icon="@mipmap/tarane_icon" android:roundIcon="@mipmap/tarane_icon_round"
         android:allowBackup="true" android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules" android:theme="@style/Theme.Ytm">
@@ -37,7 +52,7 @@
             </intent-filter>
         </activity>
         <receiver android:name=".update.UpdateReceiver" android:exported="false" />
-        <!-- Lyric story cards, shared to Instagram, WhatsApp and the like. -->
+        <!-- Share images and lyric story cards, shared to Instagram, WhatsApp and the like. -->
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files"
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_files" />

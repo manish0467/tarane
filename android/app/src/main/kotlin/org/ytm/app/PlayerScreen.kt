@@ -100,8 +100,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.ui.platform.LocalContext
-import org.ytm.app.core.Links
-import org.ytm.app.core.share
 import org.ytm.app.playback.toTrack
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.selected
@@ -559,7 +557,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                         }
                         ActionSheetTile(Icons.Filled.Share, "Share", Modifier.weight(1f)) {
                             options = false
-                            share(context, song.mediaMetadata.title?.toString().orEmpty(), Links.song(id))
+                            model.shareCurrentStory()
                         }
                     }
                     HorizontalDivider(color = glass.hairline, modifier = Modifier.padding(bottom = 4.dp))
@@ -573,7 +571,7 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                     ActionSheetRow(Icons.Filled.Snooze, "Snooze…", { options = false; snoozing = true })
                     ActionSheetRow(Icons.Filled.Lyrics, "Full-screen lyrics", { options = false; fullLyrics = true })
                     if (cardLyrics != null) {
-                        ActionSheetRow(Icons.Filled.Movie, "Lyric card", {
+                        ActionSheetRow(Icons.Filled.Movie, "Lyric video", {
                             options = false
                             val timed = cardLyrics.lines.sortedBy { it.startMs }
                             cardLine = timed.indexOfLast { it.startMs.toLong() <= position }.coerceAtLeast(0)
@@ -723,7 +721,14 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                 }
                 // Between lyrics and the queue the cover stays put and only the content swaps.
                 Crossfade(panelKind, Modifier.weight(1f).fillMaxWidth().nestedScroll(lyricsScroll), tween(Motion.STANDARD), label = "panel") { shown ->
-                    if (shown == PlayerMode.LYRICS) LyricsContent(id, response, lyricPosition, lyricSong, playing = state.playing, togglePlay = model::toggle, addOns = lyricAddOns, card = { cardLine = it }) {
+                    if (shown == PlayerMode.LYRICS) LyricsContent(
+                        id, response, lyricPosition, lyricSong,
+                        playing = state.playing,
+                        togglePlay = model::toggle,
+                        addOns = lyricAddOns,
+                        card = { lineIndex -> model.shareCurrentStory(initialRawLyricIndex = lineIndex) },
+                        onShareStory = { lineIndex -> model.shareCurrentStory(initialRawLyricIndex = lineIndex) },
+                    ) {
                         position = it
                         model.seek(it)
                     } else Box(Modifier.fillMaxSize().fadeEdges()) { InlineQueue(model, state) }
@@ -854,7 +859,14 @@ internal fun PlayerScreen(model: PlayerModel, sheet: PlayerSheet, layer: CoverLa
                     GlassIconButton(Icons.Filled.CloseFullscreen, "Close full-screen lyrics", size = 40.dp) { fullLyrics = false }
                 }
                 Box(Modifier.weight(1f)) {
-                    LyricsContent(id, response, lyricPosition, lyricSong, playing = state.playing, togglePlay = model::toggle, addOns = lyricAddOns, card = { cardLine = it }) {
+                    LyricsContent(
+                        id, response, lyricPosition, lyricSong,
+                        playing = state.playing,
+                        togglePlay = model::toggle,
+                        addOns = lyricAddOns,
+                        card = { lineIndex -> model.shareCurrentStory(initialRawLyricIndex = lineIndex) },
+                        onShareStory = { lineIndex -> model.shareCurrentStory(initialRawLyricIndex = lineIndex) },
+                    ) {
                         position = it
                         model.seek(it)
                     }
